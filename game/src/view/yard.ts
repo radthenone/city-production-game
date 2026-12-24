@@ -96,7 +96,8 @@ export class Yard {
     // skoszone jest tylko to, co za przodem maszyny, więc zboże przed nią nigdy na nią nie nachodzi
     const cut = Math.floor((p.front + 0.4) / 2) * 2;
     const box: Machine['box'] = p.turn === 1 ? [x, y + 0.1, w + 1 + Math.max(p.front - long, cut) - 0.05, y + bd - 0.1] : p.turn === 3 ? [w + 1 + this.length - Math.max(cut, p.front - long) + 0.05, y + 0.1, x + bw, y + bd - 0.1] : [x, y, x + bw, y + bd];
-    return { m: { sprite: `${comb ? 'harvester' : 'tractor'}_${p.turn}`, x, y, box }, wide, row: p.row, front: cut };
+    // model ciągnika stoi o ćwierć obrotu inaczej niż kombajn
+    return { m: { sprite: comb ? `harvester_${p.turn}` : `tractor_${(p.turn + 3) % 4}`, x, y, box }, wide, row: p.row, front: cut };
   }
 
   /** Płaskie rzeczy pod wszystkim: zagony bez wysokich roślin. Wysokie trafiają do listy sortowanej razem z ludźmi. */
