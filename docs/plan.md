@@ -7,11 +7,13 @@ Każda część to osobny PR i nowa wersja do zagrania. Po skończeniu przenieś
 - Świat, miasta, drogi i kolej; firma, centrala, konkurenci, menu; wnętrza z trybem budowy; port, lotnisko, zlecenia zagraniczne; rosnące miasta, tramwaje, reklama.
 - Farmy z ludźmi i maszynami, mleczarnie, pakowalnie, liczba odbiorców zależna od poziomu.
 - Kwadratowe pola i linie produkcyjne według poziomu, nowe towary, wnętrza i ludzie zrobieni od nowa.
+- Przeładunek: suwnice, rampy z cofającymi ciężarówkami, tragarze, wózki widłowe i palety w kolorach firm.
 
 ## Dalej, w tej kolejności
 
-1. **Przeładunek.** Suwnica w porcie zdejmuje kontenery ze statku prosto na tiry. Na lotnisku wózki widłowe wożą paczki w kolorach firm, z naklejkami, między samolotem, magazynem i ciężarówkami. Na stacji ludzie rozładowują wagony. Wszędzie są stanowiska, do których cofają ciężarówki gracza i konkurentów.
-2. **Branże jak w Capitalism.** Hodowla świń, bydła i owiec, ubojnia, zakłady mięsne, wełna i ubrania, elektronika i inne.
-3. **Handel jak w Capitalism.** Mały sklep wystawia półki. Supermarket może się wyspecjalizować (meble, budowlany, spożywczy, odzież). Centrum handlowe jest od razu duże, a wykupuje się w nim jeden lub kilka lokali. Licytacje punktów wystawionych przez konkurentów i oferty wykupu, na które mogą się zgodzić.
-4. **Świat cztery razy większy** (480 na 480 pól), płynny na telefonie, z autostradami, węzłami, wiaduktami, mostami i billboardami przy nich.
-5. **Żywsze i bogatsze miasta.** Statki na jeziorach, plaże, molo, główna ulica, hotele, luksusowe centrum, kina, teatr, parki, place, zabytki, atrakcje. Miasta portowe bardziej przemysłowe. Każde ma się czymś wyróżniać, a nazwy zostają losowe.
+1. **Farma mleczna** na zewnątrz jak farma: obora z karmidłem i dojarkami obok pastwisk z krowami, rośnie z poziomem. **Fabryka narzędzi**: hala produkcyjna i magazynowa według poziomów, dużo więcej wyrobów (jak w markecie budowlanym).
+2. **Układ sklepów** bardziej prawdziwy: rząd kas przy wejściu, równe alejki, pełne ściany.
+3. **Branże jak w Capitalism.** Hodowla świń, bydła i owiec, ubojnia, zakłady mięsne, wełna i ubrania, elektronika i inne.
+4. **Handel jak w Capitalism.** Mały sklep wystawia półki. Supermarket może się wyspecjalizować (meble, budowlany, spożywczy, odzież). Centrum handlowe jest od razu duże, a wykupuje się w nim jeden lub kilka lokali. Licytacje punktów wystawionych przez konkurentów i oferty wykupu, na które mogą się zgodzić.
+5. **Świat cztery razy większy** (480 na 480 pól), płynny na telefonie, z autostradami, węzłami, wiaduktami, mostami i billboardami przy nich.
+6. **Żywsze i bogatsze miasta.** Statki na jeziorach, plaże, molo, główna ulica, hotele, luksusowe centrum, kina, teatr, parki, place, zabytki, atrakcje. Miasta portowe bardziej przemysłowe. Każde ma się czymś wyróżniać, a nazwy zostają losowe.

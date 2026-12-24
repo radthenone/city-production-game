@@ -10,16 +10,22 @@ import type { List, Scene } from './scene';
 export interface Flight {
   draw: (day: number, scene: Scene, sheets: Atlas['sheets'], list: List, lift: number) => void;
 }
-type Point = [number, number];
-const [W, D] = [FOOT.airport[0] * TILE, FOOT.airport[1] * TILE];
+export type Point = [number, number];
+const W = FOOT.airport[0] * TILE;
 const RUNWAY = 13; // oś pasa i drogi kołowania na obrazku z Blendera (works.py), w metrach od frontu
 const TAXI = 40;
-const STAND = 52; // przed magazynem towarowym
+const STAND = 34; // przed magazynem towarowym
 const TOUCH = 14;
 const LIFTOFF = 122;
 
+/** Metry na obrazku z Blendera (x od lewego frontu, y w głąb działki) -> metry na mapie. */
+export const onSite = (p: { x: number; y: number; w: number; d: number; turn: number }) => {
+  const [w, d] = p.turn ? [p.d * TILE, p.w * TILE] : [p.w * TILE, p.d * TILE];
+  return ([x, y]: Point): Point => (p.turn ? [p.x * TILE + d - y, p.y * TILE + w - x] : [p.x * TILE + x, p.y * TILE + d - y]);
+};
+
 /** Łamana z zaokrąglonymi rogami. */
-function smooth(pts: Point[], r: number): Path {
+export function smooth(pts: Point[], r: number): Path {
   const out: Point[] = [pts[0]!];
   for (let i = 1; i < pts.length - 1; i++) {
     const [p, q, o] = [pts[i - 1]!, pts[i]!, pts[i + 1]!];
@@ -40,8 +46,7 @@ function smooth(pts: Point[], r: number): Path {
 }
 
 export function flight(p: Place): Flight {
-  // metry na obrazku -> metry na mapie
-  const at = ([x, y]: Point): Point => (p.turn ? [p.x * TILE + D - y, p.y * TILE + W - x] : [p.x * TILE + x, p.y * TILE + D - y]);
+  const at = onSite(p);
   const come = smooth([[TOUCH, RUNWAY], [W - 11, RUNWAY], [W - 11, TAXI], [STAND, TAXI]].map((q) => at(q as Point)), 11);
   const go = smooth([[STAND, TAXI], [11, TAXI], [11, RUNWAY], [26, RUNWAY]].map((q) => at(q as Point)), 10);
   const [o, e] = [at([0, RUNWAY]), at([1, RUNWAY])];

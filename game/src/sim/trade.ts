@@ -206,13 +206,13 @@ export function deck(sim: Sim, k: number): (string | null)[] {
   const at = shipPhase(k, day);
   const born = Math.floor(day) - Math.floor(at); // dzień, w którym ten statek wypłynął na horyzont
   const out: (string | null)[] = [];
-  const add = (list: Order[], part: number) => {
-    const all = list.flatMap((o) => [...Array<string>(o.own).fill(sim.company(o.owner).color), ...Array<null>(o.rented).fill(null)]);
-    out.push(...all.slice(0, Math.ceil(all.length * part)));
+  const add = (list: Order[]) => {
+    out.push(...list.flatMap((o) => [...Array<string>(o.own).fill(sim.company(o.owner).color), ...Array<null>(o.rented).fill(null)]));
   };
-  if (at < SHIPS.unload) add(orders.filter((o) => o.way === 'sea' && o.dir === 'import' && o.phase === 'away' && Math.abs(o.until - born - SHIPS.unload) <= 1), at < SHIPS.dock ? 1 : 1 - (at - SHIPS.dock) / (SHIPS.unload - SHIPS.dock));
-  else if (at < SHIPS.leave) add(orders.filter((o) => o.way === 'sea' && o.phase === 'ready'), (at - SHIPS.unload) / (SHIPS.leave - SHIPS.unload));
-  else add(orders.filter((o) => o.way === 'sea' && o.dir === 'export' && (o.phase === 'away' || o.phase === 'back') && Math.abs(o.left - born - SHIPS.leave) <= 1), 1);
+  // ile z tego już zdjęto albo załadowano, pokazują suwnice (view/cranes.ts)
+  if (at < SHIPS.unload) add(orders.filter((o) => o.way === 'sea' && o.dir === 'import' && o.phase === 'away' && Math.abs(o.until - born - SHIPS.unload) <= 1));
+  else if (at < SHIPS.leave) add(orders.filter((o) => o.way === 'sea' && o.phase === 'ready'));
+  else add(orders.filter((o) => o.way === 'sea' && o.dir === 'export' && (o.phase === 'away' || o.phase === 'back') && Math.abs(o.left - born - SHIPS.leave) <= 1));
   return out;
 }
 

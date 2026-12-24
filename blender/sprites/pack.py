@@ -62,6 +62,11 @@ puff[..., :3] = 255
 puff[..., 3] = (np.clip(1 - r, 0, 1) ** 1.3 * 230).astype(np.uint8)
 jobs.append((puff, ("sprites", "puff", {"x": -32, "y": -32, "w": 1, "d": 1})))
 
+# liny suwnicy, rozciągane w grze do potrzebnej długości
+rope = np.zeros((32, 20, 4), np.uint8)
+rope[:, [1, 2, 17, 18]] = (38, 40, 42, 255)
+jobs.append((rope, ("sprites", "rope", {"x": -10, "y": 0, "w": 1, "d": 1})))
+
 atlas = Atlas(SIZE, PAD)
 for img, (group, name, info) in sorted(jobs, key=lambda j: (-j[0].shape[0], -j[0].shape[1])):
     layer, u, v = atlas.add(img)
