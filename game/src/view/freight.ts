@@ -9,7 +9,9 @@ import { hash } from '../world/rng';
 import { TILE, type Path, type Pose } from '../world/route';
 import type { View } from './ambient';
 import type { Atlas, Sheet } from './assets';
+import { Chase } from './chase';
 import { onSite, smooth, type Point } from './flight';
+import { Lots } from './lots';
 import { px, py, tint, type List, type Scene, type Tint } from './scene';
 
 const TRAILER = 7.6; // od środka ciągnika do środka naczepy
@@ -41,13 +43,6 @@ interface Truck {
   stay: number;
   loads: boolean; // towar idzie na ciężarówkę, a nie z niej
   /** Przesunięcie względem miejsca, w którym stała na drodze; szybko maleje. */
-  dx: number;
-  dy: number;
-}
-/** Pojazd, który wyjechał z rampy i dogania swoje prawdziwe miejsce na trasie. */
-interface Late {
-  path: Path;
-  s: number;
   dx: number;
   dy: number;
 }
@@ -125,7 +120,8 @@ class Yard {
 
 export class Freight {
   private readonly yards: Yard[];
-  private readonly late = new Map<number, Late>();
+  private readonly chase = new Chase();
+  private readonly lots: Lots;
   private clock = 0;
   private count = 0;
 
@@ -134,6 +130,7 @@ export class Freight {
       ...map.places.filter((p) => p.type === 'port' || p.type === 'airport').map((p) => new Yard(p.type as Kind, p)),
       ...map.stations.map((p) => new Yard('station', p)),
     ];
+    this.lots = new Lots(map, atlas, scene, this.chase);
   }
 
   private docked(id: number): { yard: Yard; bay: Bay; truck: Truck } | null {
@@ -146,14 +143,11 @@ export class Freight {
     if (v.kind === 'wagon') return null;
     const q = this.docked(v.id);
     if (q) return this.spot(q.bay, q.truck, back);
-    const l = this.late.get(v.id);
-    if (!l) return null;
-    const p = l.path.at(l.s - back);
-    return { x: p.x + l.dx, y: p.y + l.dy, heading: p.heading };
+    return this.lots.pose(v.id, back) ?? this.chase.pose(v.id, back);
   }
 
-  /** Rysunek stoi przy rampie, więc na mapie nie wolno go powtórzyć. */
-  owns = (v: Vehicle): boolean => !!this.docked(v.id);
+  /** Rysunek jest na placu, więc na mapie nie wolno go powtórzyć. */
+  owns = (v: Vehicle): boolean => this.lots.has(v.id) || !!this.docked(v.id);
 
   private spot(bay: Bay, t: Truck, back = 0): Pose {
     const path = t.stage === 'inn' ? bay.inn : t.stage === 'out' ? bay.out : bay.back;
@@ -192,10 +186,17 @@ export class Freight {
   update(dt: number, rush: number, sim: Sim, view: View): void {
     this.clock += dt;
     const here = new Map<string, Vehicle[]>();
+    const coming = new Map<string, Vehicle[]>();
     const alive = new Map<number, Vehicle>();
     for (const v of sim.state.vehicles) {
       if (v.kind === 'wagon') continue;
       alive.set(v.id, v);
+      const end = v.phase === 'loading' || v.phase === 'toPickup' ? v.from : v.to;
+      if (this.lots.known(end) && (v.phase === 'loading' || v.phase === 'unloading' || sim.path(v).length - v.s < 90)) {
+        const l = coming.get(end);
+        if (l) l.push(v);
+        else coming.set(end, [v]);
+      }
       const id = v.phase === 'loading' ? v.from : v.phase === 'unloading' ? v.to : '';
       if (id !== 'port' && id !== 'airport') continue;
       const l = here.get(id);
@@ -220,7 +221,7 @@ export class Freight {
         const free = [...yard.bays].sort((a, b) => hash(p.x, a.x, this.count) - hash(p.x, b.x, this.count));
         for (const v of list) {
           const b = free.pop();
-          if (b && !this.late.has(v.id)) b.truck = this.adopt(sim, b, v, true);
+          if (b && !this.chase.has(v.id)) b.truck = this.adopt(sim, b, v, true);
         }
         for (let i = 0; i < yard.plan.crowd && free.length > 1; i++) {
           const b = free.pop()!;
@@ -231,7 +232,7 @@ export class Freight {
       if (!dt) continue;
       const free = yard.bays.filter((b) => !b.truck);
       if (free.length && !yard.moving) {
-        const v = list.find((q) => !this.docked(q.id) && !this.late.has(q.id));
+        const v = list.find((q) => !this.docked(q.id) && !this.chase.has(q.id));
         const b = free[Math.floor(hash(this.count, p.x, 9) * free.length)]!;
         if (v) b.truck = this.adopt(sim, b, v, false);
         else if ((yard.next -= dt) < 0 && free.length > 1 && yard.bays.filter((q) => q.truck?.id === -1).length < yard.plan.crowd) {
@@ -241,20 +242,8 @@ export class Freight {
       }
       for (const b of yard.bays) if (b.truck) this.move(dt, rush, sim, yard, b, b.truck, alive);
     }
-    for (const [id, l] of this.late) {
-      const v = alive.get(id);
-      if (!v) {
-        this.late.delete(id);
-        continue;
-      }
-      const path = sim.path(v);
-      const goal = path === l.path ? v.s : l.path.length;
-      l.s = Math.min(goal, l.s + 17 * (1 + 1.3 * rush) * dt);
-      const k = Math.exp(-dt * 1.2);
-      l.dx *= k;
-      l.dy *= k;
-      if (l.s >= goal && Math.hypot(l.dx, l.dy) < 0.3) this.late.delete(id);
-    }
+    this.lots.update(dt, rush, sim, view, coming, alive);
+    if (dt) this.chase.update(dt, rush, sim, alive, this.lots);
   }
 
   private adopt(sim: Sim, bay: Bay, v: Vehicle, there: boolean): Truck {
@@ -289,15 +278,13 @@ export class Freight {
       if (t.s < bay.out.length) return;
       bay.truck = null;
       if (!v) return;
-      const p = this.spot(bay, t);
-      const path = sim.path(v);
       // stoi już u celu albo jest w drodze: rysunek dogania go od początku trasy
-      const q = path.at(0);
-      this.late.set(v.id, { path, s: 0, dx: p.x - q.x, dy: p.y - q.y });
+      this.chase.add(sim, v, this.spot(bay, t));
     }
   }
 
   draw(list: List, sim: Sim, view: View): void {
+    this.lots.draw(list, view);
     const { sheets } = this.atlas;
     for (const yard of this.yards) {
       if (!yard.shown) continue;

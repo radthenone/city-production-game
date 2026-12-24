@@ -46,6 +46,7 @@ for name, turn in jobs[i::n]:
         continue
     t = time.time()
     g = Mesh(f"{name}")
+    g.turn = turn
     fn(g, k)
     obs = [g.build(label, sc.collection)] + studio.spawn(g, sc.collection)
     from mathutils import Matrix

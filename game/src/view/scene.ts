@@ -5,6 +5,7 @@ import { fbm, hash } from '../world/rng';
 import { TILE } from '../world/route';
 import type { Atlas, Sheet } from './assets';
 import { HH, HW, STRIDE, type Camera } from './gl';
+import { hasLot } from './lanes';
 import { Town } from './town';
 
 /** Pola -> piksele świata. */
@@ -204,9 +205,16 @@ export class Scene {
     const tram = new Map(map.cities.flatMap((c) => c.tram.map(([x, y]) => [y * n + x, c.tram[0]![1] === c.tram[1]?.[1] ? 10 : 5] as const)));
     for (const f of map.fields) this.sprite(g, f.sprite, f.x, f.y, f.x + f.y);
     for (const p of map.plots) if (p.kind === 'pasture') for (let j = 0; j < p.d; j++) for (let i = 0; i < p.w; i++) this.sprite(g, `pasture${1 + ((i * 3 + j) % 2)}_0`, p.x + i, p.y + j, p.x + i + p.y + j);
+    // droga dochodzi do samej bramy, choć dla tras kończy się przed działką
+    const arms = new Map<number, number>();
+    for (const p of [...map.places, ...map.stations]) if (hasLot(p) || p.type === 'port' || p.type === 'airport' || p.type === 'station') {
+      const [x, y] = p.gate;
+      const arm = y === p.y - 1 ? 4 : x === p.x + p.w ? 8 : y === p.y + p.d ? 1 : 2;
+      arms.set(y * n + x, (arms.get(y * n + x) ?? 0) | arm);
+    }
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       const q = y * n + x;
-      const road = roads[q]!;
+      const road = roads[q]! && (roads[q]! | (arms.get(q) ?? 0));
       const rail = map.rail[q]!;
       const wet = map.land[q]! <= 0.3;
       if (road && rail) this.sprite(g, road === 10 ? 'crossing1_0' : 'crossing2_0', x, y, x + y + 0.5);
