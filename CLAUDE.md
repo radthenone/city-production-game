@@ -32,7 +32,7 @@ node tools/kod.mjs game/src/sim/sim.ts load unload   # tylko te funkcje, metody 
 ```
 
 - Nie czytaj drugi raz tego, co już jest w rozmowie, ani pliku, który właśnie zmieniłeś. Po streszczeniu rozmowy wróć tylko do funkcji, które teraz zmieniasz.
-- `game/public/assets/*.json` i `package-lock.json` są generowane: nie wypisuj ich, a w `grep` pomijaj.
+- Szukaj przez `rg` albo `git grep`, nie `grep -r`: ten wypisuje też `node_modules` i pliki generowane. `game/public/assets/*.json` i `package-lock.json` są generowane, więc ich nie wypisuj.
 
 ## Komendy
 
