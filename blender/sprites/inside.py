@@ -15,6 +15,7 @@ from kit import Mesh, lin, mat
 from mathutils import Matrix, Vector
 
 import store
+import wares  # przed odczytem SHELVES, bo dopisuje tam swoje półki
 from shop import PLAIN, SHELVES, clear, trolley
 
 ap = argparse.ArgumentParser()
@@ -88,6 +89,8 @@ for _n, (_w, _d, _fn) in {**SHELVES, **store.STORE}.items():
         ITEMS[_n + _k], FRAMES[_n + _k] = (_w, _d, lambda g, fn=_fn, q=_q: fn(g, q)), 1
 for _n, (_w, _d, _fn) in {**PLAIN, **store.PLAIN}.items():
     ITEMS[_n], FRAMES[_n] = (_w, _d, _fn), 1
+for _n, (_w, _d, _fn, _k) in wares.MACHINES.items():
+    ITEMS[_n], FRAMES[_n] = (_w, _d, lambda g, fn=_fn: fn(g, FRAME / 4)), _k
 
 WHITE, DARK, STEEL = "#eceae4", "#2c3136", "#9aa3a8"
 
@@ -1039,7 +1042,7 @@ def equipment(name, turn, frame=0):
         o.matrix_world = m @ o.matrix_world
     if args.icons:
         bpy.context.view_layer.update()
-        studio.icon(f"{args.out}/{name if name.startswith('goods_') else f'item_{name}'}.png", obs, 336, 240, args.samples)
+        studio.icon(f"{args.out}/{name if name.startswith(('goods_', 'form_')) else f'item_{name}'}.png", obs, 336, 240, args.samples)
         for o in obs:
             bpy.data.objects.remove(o, do_unlink=True)
         return
@@ -1058,15 +1061,17 @@ def flooring(name):
     bpy.data.objects.remove(ob, do_unlink=True)
 
 
-TURNS = {**{n: 1 for n in store.STORE if n.startswith("pallet")}, "yard_trough": 2, "yard_barn": 1, "yard_house": 1, "yard_silo": 1, "yard_scarecrow": 1, "yard_bale": 2, "yard_fence": 2, "yard_tree": 1, "yard_crates": 1, "yard_flowers": 2, "yard_hedge": 2, **{f"field_{k}": 2 for k in FIELDS}}  # reszta w czterech obrotach
+TURNS = {**{n: 1 for n in store.STORE if n.startswith("pallet")}, **{f"rack_{n}": 2 for n in wares.PACKED}, "yard_trough": 2, "yard_barn": 1, "yard_house": 1, "yard_silo": 1, "yard_scarecrow": 1, "yard_bale": 2, "yard_fence": 2, "yard_tree": 1, "yard_crates": 1, "yard_flowers": 2, "yard_hedge": 2, **{f"field_{k}": 2 for k in FIELDS}}  # reszta w czterech obrotach
 jobs = [("item", n, (t, f)) for n in ITEMS for t in range(TURNS.get(n.partition(".")[0], 4)) for f in range(FRAMES[n])]
 jobs += [("wall", f"wall_{s}_{side}_{k}", (s, side, k)) for s in WALLS for side in (0, 1) for k in ("plain", "window", "door", "back", "clock", "board", "safety", *(("pipes",) if s in ("steel", "brick") else GLASS))]
 jobs += [("floor", f, 0) for f in FLOORS] + [("person", p, 0) for p in PEOPLE] + [("carts", "cart_sheet", 0), ("lifts", "lift_sheet", 0)] + [("beast", b, 0) for b in BEASTS]
 if args.icons:
     from goods import GOODS
-    jobs = [("item", n, (0, 0)) for n in ITEMS if "." not in n and not n.startswith(("yard_", "field_", "harvester"))]
+    jobs = [("item", n, (0, 0)) for n in ITEMS if "." not in n and "~" not in n and not n.startswith(("yard_", "field_", "harvester"))]
     ITEMS.update({f"goods_{n}": (1, 1, fn) for n, fn in GOODS.items()})
     jobs += [("item", f"goods_{n}", (0, 0)) for n in GOODS]
+    ITEMS.update({f"form_{n}": (1, 1, fn) for n, fn in wares.FORMS.items()})
+    jobs += [("item", f"form_{n}", (0, 0)) for n in wares.FORMS]
 if args.only:
     jobs = [j for j in jobs if any(p in (f"{j[0]}:", f"{j[1]}=") or j[1].startswith(p) for p in args.only.split(","))]
 i, n = map(int, args.shard.split("/"))
