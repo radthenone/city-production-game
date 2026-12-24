@@ -20,6 +20,19 @@ Ten plik ma zostać krótki. Szczegóły są w `docs/`, po jednym temacie na pli
 | [docs/grafika.md](docs/grafika.md) | dodajesz lub zmieniasz obrazki na mapie, pojazdy, ludzi, modele 3D |
 | [docs/wnetrza.md](docs/wnetrza.md) | zmieniasz wnętrza sklepów i fabryk albo farmę z bliska |
 | [docs/wydanie.md](docs/wydanie.md) | sprawdzasz grę, robisz PR albo wgrywasz nową wersję |
+| [docs/tokeny.md](docs/tokeny.md) | zmieniasz sposób pracy agentów albo szukasz, gdzie uciekają tokeny |
+
+## Czytanie kodu
+
+Czytanie plików z kodem zużywa tu najwięcej tokenów. Pliku powyżej 300 wierszy nie wypisuj w całości (`cat`, długie `sed -n`):
+
+```bash
+node tools/kod.mjs game/src/sim/sim.ts               # spis z numerami wierszy, około 9% rozmiaru pliku
+node tools/kod.mjs game/src/sim/sim.ts load unload   # tylko te funkcje, metody albo stałe
+```
+
+- Nie czytaj drugi raz tego, co już jest w rozmowie, ani pliku, który właśnie zmieniłeś. Po streszczeniu rozmowy wróć tylko do funkcji, które teraz zmieniasz.
+- `game/public/assets/*.json` i `package-lock.json` są generowane: nie wypisuj ich, a w `grep` pomijaj.
 
 ## Komendy
 
