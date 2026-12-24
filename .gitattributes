@@ -1,0 +1,3 @@
+# Pliki generowane: git diff nie wypisuje ich treści
+game/public/assets/*.json -diff
+game/package-lock.json -diff
