@@ -13,6 +13,7 @@ import { Hud, type Selection } from './ui/hud';
 import { Minimap } from './ui/minimap';
 import { Ambient, type View } from './view/ambient';
 import { Farms } from './view/farm';
+import { Freight } from './view/freight';
 import { loadAssets, Thumbs } from './view/assets';
 import { MapCamera } from './view/camera';
 import { HH, HW, Renderer } from './view/gl';
@@ -63,13 +64,14 @@ async function start(): Promise<void> {
   let sim!: Sim;
   let scene!: Scene;
   let ambient!: Ambient;
+  let freight!: Freight;
   let farms!: Farms;
   const moving = new List(4096);
   let drawn: Float32Array = new Float32Array(0);
   const minimap = new Minimap($('minimap') as HTMLCanvasElement, (x, y) => cam.focus(px(x, y), py(x, y)));
   const cam = new MapCamera(canvas, () => ({ x0: -sim.map.n * HW, x1: sim.map.n * HW, y0: 0, y1: 2 * sim.map.n * HH }), (sx, sy) => {
     const p = cam.toWorld(sx, sy);
-    const v = pickVehicle(sim, p, cam.zoom);
+    const v = pickVehicle(sim, freight, p, cam.zoom);
     if (v !== null) return select({ kind: 'vehicle', id: v });
     const seen = sim.map.places.flatMap((q) => {
       const l = look(q);
@@ -155,6 +157,7 @@ async function start(): Promise<void> {
     series++;
     scene = new Scene(atlas, map, sim.state.cities.map((c) => c.population));
     ambient = new Ambient(map, atlas, scene);
+    freight = new Freight(map, atlas, scene);
     farms = new Farms(map, atlas, scene);
     ambient.brand = (city, r) => sim.street(city, r);
     ambient.abroad = { day: () => sim.state.day, deck: (k) => deck(sim, k) };
@@ -293,7 +296,7 @@ async function start(): Promise<void> {
       const { id } = hud.selection;
       const v = sim.state.vehicles.find((o) => o.id === id);
       if (v) {
-        const p = sim.pose(v);
+        const p = freight.pose(v) ?? sim.pose(v);
         cam.focus(px(p.x / TILE, p.y / TILE), py(p.x / TILE, p.y / TILE));
       }
     }
@@ -324,11 +327,14 @@ async function start(): Promise<void> {
     const view: View = { x0: a.x, y0: a.y, x1: b.x, y1: b.y, zoom: cam.zoom };
     rebuild();
     moving.n = 0;
-    const steam = drawVehicles(sim, atlas, scene, moving);
     const pace = 1 + Math.max(0, speed - 1) * 0.35;
-    const trucks = sim.state.vehicles.filter((v) => v.kind !== 'wagon' && v.moving).map((v) => ({ ...sim.pose(v), speed: (VEHICLES[v.kind].speed * speed) / pace }));
-    ambient.update(speed || founding || !sim.me.hq ? dt * pace : 0, view, working, steam, trucks);
+    const anim = speed || founding || !sim.me.hq ? dt * pace : 0;
+    freight.update(anim, speed / pace, sim, view);
+    const steam = drawVehicles(sim, atlas, scene, moving, freight);
+    const trucks = sim.state.vehicles.filter((v) => v.kind !== 'wagon' && v.moving && !freight.owns(v)).map((v) => ({ ...sim.pose(v), speed: (VEHICLES[v.kind].speed * speed) / pace }));
+    ambient.update(anim, view, working, steam, trucks);
     ambient.draw(moving, view, adColor);
+    freight.draw(moving, sim, view);
     farms.draw(moving, view, sim.state.day, (id) => sim.def(id).recipes!.map((r, k) => ({ crop: r.out, sown: sim.site(id).sown[k]! })));
     const c = { x: cam.x, y: cam.y, zoom: cam.zoom * dpr };
     const out = scene.compose(moving, c, w, h, drawn);
@@ -364,7 +370,7 @@ async function start(): Promise<void> {
   };
   if (location.hash !== '#test') requestAnimationFrame(loop);
   if (import.meta.env.DEV || location.hash === '#test') {
-    Object.assign(window, { game: { get sim() { return sim; }, get scene() { return scene; }, get ambient() { return ambient; }, hud, cam, select, tick, open, renderer, found, play } });
+    Object.assign(window, { game: { get sim() { return sim; }, get scene() { return scene; }, get ambient() { return ambient; }, get freight() { return freight; }, hud, cam, select, tick, open, renderer, found, play } });
   }
 }
 

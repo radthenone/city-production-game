@@ -458,80 +458,125 @@ def depot(g, k):
 
 @item("site", 4, 2)
 def station(g, k):
-    """Stacja towarowa: budynek, rampa i plac."""
+    """Stacja towarowa: budynek z lewej, z prawej plac, na którym ciężarówki cofają pod długi peron."""
     lot(g, 4, 2, "pave")
     wall, trim, fr = mat("brick", "#a3563d"), mat("stone", "#ddd1b8"), mat("flat", FRAME, 0.6)
-    b = (12, 6, 30, 15)
+    g.rect(17.5, 0.2, 47.8, 19, 0.03, mat("asphalt", "#5d5e60"))
+    b = (2, 6, 15, 14.5)
     walls(g, b, 0, lambda W: W.windows(0, 4.4, 2, 3, wall, fr, (1.5, 2.7), 0.8, 0.3, 2, 2, trim, True))
     hip(g, b, 8.8, 4, mat("tiles", "#50565b"), 0.7)
-    t = (18.6, 4.6, 23.4, 9)
+    t = (6.4, 4.6, 11.2, 9)
     walls(g, t, 0, lambda W: W.windows(0, 4.4, 3, 4.8, wall, fr, (1.6, 2.7), 0.8, 0.3, 2, 2, trim, True))
     hip(g, t, 13.4, 3.6, mat("tiles", "#50565b"), 0.4)
-    g.box(20.3, 4.5, 10.4, 21.7, 4.62, 11.8, mat("flat", "#f6f2e6", 0.4))
-    s = (33, 8, 46, 17)
-    hall(g, s, 5.4, mat("wood", "#7f5a3a"), None, "gable", 4.3)
-    g.box(1, 19.4, 0, 47, 23.6, 1.0, mat("concrete", "#bdb8ac", 3.0, 3.0))  # peron od strony torów
+    g.box(8.1, 4.5, 10.4, 9.5, 4.62, 11.8, mat("flat", "#f6f2e6", 0.4))
+    g.box(1, 19.2, 0, 47, 25.4, 1.0, mat("concrete", "#bdb8ac", 3.0, 3.0))  # peron od strony torów
+    white, yellow = mat("flat", "#eceae2", 0.8), mat("flat", "#d9b23a", 0.8)
+    g.rect(1, 24.9, 47, 25.15, 1.02, yellow)
     post, roof = mat("flat", "#3f5a50", 0.5), mat("seam", "#6f7f78", 0.5)
-    for x in range(4, 31, 5):
+    for x in range(3, 18, 5):
         g.beam((x, 21.6, 1), (x, 21.6, 4.6), 0.22, post)
-    g.quad([(2, 19.8, 4.9), (31, 19.8, 4.9), (31, 21.6, 4.5), (2, 21.6, 4.5)], roof)
-    g.quad([(31, 23.4, 4.9), (2, 23.4, 4.9), (2, 21.6, 4.5), (31, 21.6, 4.5)], roof)
-    for x, y in ((3, 8), (5, 8), (3, 10.5), (36, 21), (39, 21.4), (43, 21)):
-        g.model(g.r.choice(["timber-crate", "freight-crate-and-sack", "material-pallet"]), x, y, g.r.uniform(0, 60), 1, 1.0 if y > 19 else 0)
-    parking(g, 1, 0.6, 14, 5.4, 0.6)
-    g.model("delivery-truck", 38, 4, 90, 1, 0.03)
-    for x, y in ((16, 2), (26, 2), (31, 3), (9, 13), (2, 15)):
-        tree(g, x, y, 6)
+    g.quad([(1.5, 19.8, 4.9), (18, 19.8, 4.9), (18, 21.6, 4.5), (1.5, 21.6, 4.5)], roof)
+    g.quad([(18, 23.4, 4.9), (1.5, 23.4, 4.9), (1.5, 21.6, 4.5), (18, 21.6, 4.5)], roof)
+    rubber = mat("flat", "#23272a", 0.8)
+    for x in (21, 25, 29.3, 33.2, 36.8, 40.3):  # stanowiska przy rampie
+        g.rect(x - 0.08, 8.5, x + 0.08, 19, 0.05, white)
+    for x in (23, 27, 31.5, 35, 38.5):
+        for s in (-1.1, 0.8):
+            g.box(x + s, 19.02, 0.45, x + s + 0.3, 19.2, 0.95, rubber)
+    for x, y in ((20.3, 22), (30, 22.4), (45.2, 22.2)):
+        g.model(g.r.choice(["timber-crate", "freight-crate-and-sack", "material-pallet"]), x, y, g.r.uniform(0, 60), 1, 1.0)
+    for x, y in ((2, 2), (6, 1.8), (13, 2), (16.6, 8)):
+        tree(g, x, y, 5)
+
+
+PAINTS = ["#a63a2c", "#2f5f8f", "#d0872f", "#3f7a5a", "#7d8488", "#c9c4b6", "#5b3f6f"]
 
 
 @item("site", 5, 4)
 def port(g, k):
-    """Terminal portowy: nabrzeże, suwnice, kontenery. Strona wody to -Y i +X."""
+    """Terminal portowy: nabrzeże, place i magazyn z rampami; suwnice rysuje gra. Strona wody to -Y i +X."""
     lot(g, 5, 4, "concrete")
     r = g.r
-    quay = mat("concrete", "#8f8b82", 3.0, 2.0)
+    quay, tar = mat("concrete", "#8f8b82", 3.0, 2.0), mat("asphalt", "#66676a")
     g.box(-0.05, -0.05, -3, 60.05, 1.6, 0.35, quay)
     for x in range(3, 60, 5):
         g.cyl(x, 0.8, 0.35, 0.9, 0.28, mat("flat", "#2c2f31", 0.6), n=10)
     rail = mat("flat", "#4a4e50", 0.4, 0.7)
+    white, yellow = mat("flat", "#eceae2", 0.8), mat("flat", "#d9b23a", 0.8)
+    # pas pod suwnicami, objazd i plac manewrowy
+    g.rect(0.3, 5.6, 59.7, 12, 0.03, tar)
+    g.rect(0.3, 12, 4.6, 15, 0.03, tar)
+    g.rect(0.3, 15, 59.7, 19.6, 0.03, tar)
+    g.rect(30, 19.6, 59.7, 37, 0.03, tar)
     for y in (3.2, 14.4):
-        g.rect(0, y, 60, y + 0.25, 0.05, rail)
-    paints = ["#a63a2c", "#2f5f8f", "#d0872f", "#3f7a5a", "#7d8488", "#c9c4b6", "#5b3f6f"]
-    for cx in (9, 32):  # suwnice nabrzeżowe
-        m = mat("flat", "#c9a13a" if cx < 20 else "#b33a2c", 0.5)
-        for sx in (-4, 4):
-            for y in (3.3, 14.5):
-                g.beam((cx + sx, y, 0), (cx + sx, y, 26), 0.8, m)
-            g.beam((cx + sx, 3.3, 12), (cx + sx, 14.5, 12), 0.7, m)
-            g.beam((cx + sx, 3.3, 12), (cx + sx, 14.5, 25), 0.4, m)
-            g.beam((cx + sx * 0.5, -13, 26), (cx + sx * 0.5, 22, 26), 0.8, m)
-            g.beam((cx + sx * 0.5, -11, 26.4), (cx, 3.3, 36), 0.25, m)
-            g.beam((cx + sx * 0.5, 20, 26.4), (cx, 3.3, 36), 0.25, m)
-            g.beam((cx + sx, 3.3, 26), (cx, 3.3, 36), 0.6, m)
-        for y in (3.3, 14.5):
-            g.beam((cx - 4, y, 25), (cx + 4, y, 25), 0.7, m)
-            g.beam((cx - 4, y, 12), (cx + 4, y, 12), 0.6, m)
-        for y in range(-12, 22, 3):
-            g.beam((cx - 2, y, 26), (cx + 2, y, 26), 0.3, m)
-        g.box(cx - 2.2, 15, 26.4, cx + 2.2, 20, 29.4, mat("seam", "#dfe1e0", 0.5))
-        g.box(cx - 1.2, -6, 23.4, cx + 1.2, -3.6, 25.6, mat("flat", "#e8e6e0", 0.5))
-        for sx in (-0.8, 0.8):
-            g.beam((cx + sx, -5, 23.4), (cx + sx, -5, 14), 0.08, mat("flat", "#222222", 0.5))
-        g.box(cx - 1.3, -11, 11.6, cx + 1.3, 1, 14, mat("seam", paints[cx % 7], 0.3))
-    for bx in range(3):  # place składowe
-        for row in range(2):
-            for i in range(3):
-                x, y = 2.5 + bx * 14, 19 + row * 10 + i * 2.7
-                for z in range(r.choice([1, 2, 3, 3])):
-                    g.box(x, y, z * 2.6, x + 12, y + 2.45, z * 2.6 + 2.55, mat("seam", r.choice(paints), 0.3))
-    hall(g, (45, 18, 58, 45), 8.5, mat("seam", "#8fa3ad", 0.6), None, "gable")
-    o = (3, 40, 17, 46.6)
+        g.rect(0, y, 60, y + 0.25, 0.06, rail)
+    for x in range(5, 58, 6):
+        g.rect(x, 8.7, x + 3, 8.9, 0.05, yellow)
+    for bx in (4, 16.6):  # kontenery na placu
+        for i in range(4):
+            y = 21 + i * 2.7
+            for z in range(r.choice([1, 2, 3, 3])):
+                g.box(bx, y, z * 2.6, bx + 6, y + 2.45, z * 2.6 + 2.55, mat("seam", r.choice(PAINTS), 0.3))
+            for z in range(1 if bx > 10 else r.choice([1, 2, 2, 3])):
+                g.box(bx + 6.15, y, z * 2.6, bx + 12.15, y + 2.45, z * 2.6 + 2.55, mat("seam", r.choice(PAINTS), 0.3))
+    hall(g, (31, 41, 57, 47.6), 6.4, mat("seam", "#8fa3ad", 0.6), None, "gable", doors=False)
+    g.box(31, 37, 0, 57, 41, 1.1, mat("concrete", "#b5b1a6", 3.0, 3.0))  # rampa
+    door, fr, rubber = mat("seam", "#d5dadc", 0.35), mat("flat", "#3a4046", 0.5), mat("flat", "#23272a", 0.8)
+    for x in (34, 38.6, 43.2, 47.8, 52.4):
+        g.box(x - 1.6, 40.86, 1.1, x + 1.6, 41, 4.6, fr)
+        g.box(x - 1.4, 40.8, 1.1, x + 1.4, 41, 4.4, mat("flat", "#20262a", 0.9))
+        g.box(x - 1.4, 40.74, 3.7, x + 1.4, 40.82, 4.4, door)
+        g.box(x - 1.8, 40.2, 4.7, x + 1.8, 41, 4.9, mat("flat", "#c9a13a", 0.5))
+        for s in (-2.25, 2.25):
+            g.rect(x + s - 0.08, 25, x + s + 0.08, 37, 0.05, white)
+        for s in (-1.1, 0.8):
+            g.box(x + s, 36.85, 0.5, x + s + 0.3, 37, 1.05, rubber)
+    o = (4, 38, 18, 46.6)
     walls(g, o, 0, lambda W: W.ribbon(0, 3.4, 3, mat("plaster", "#e4e0d6"), mat("flat", "#3a4046", 0.5), mat("glass", "#26343f", 1)))
     flat_roof(g, o, 10.2, mat("plaster", "#e4e0d6"), 0.7)
     rooftop(g, o, 10.2, 1)
-    g.model("flatbed-delivery-lorry", 24, 42.5, 90, 1, 0.03)
-    g.model("delivery-truck", 34, 42.5, 90, 1, 0.03)
-    g.model("flatbed-delivery-lorry", 20, 10, 90, 1, 0.03)
+    parking(g, 19, 38, 29, 44, 0.7)
+
+
+def crane_parts(g, part):
+    """Suwnica nabrzeżowa ze środkiem w x = 6; y liczone jak w porcie. Trzy obrazki, bo tiry jeżdżą między nogami, a statek stoi pod wysięgnikiem."""
+    m, red, cx = mat("flat", "#e0dcd0", 0.5), mat("flat", "#c8452f", 0.5), 6
+    if part == "top":
+        for sx in (-4, 4):
+            g.beam((cx + sx * 0.5, -20, 26.6), (cx + sx * 0.5, 24, 26.6), 0.8, red)
+            g.beam((cx + sx * 0.5, -18, 27), (cx, 3.3, 36), 0.25, m)
+            g.beam((cx + sx * 0.5, 22, 27), (cx, 3.3, 36), 0.25, m)
+            g.beam((cx + sx, 3.3, 25), (cx, 3.3, 36), 0.6, m)
+            g.beam((cx + sx, 14.5, 25), (cx + sx, 14.5, 27), 0.8, m)
+        for y in (3.3, 14.5):
+            g.beam((cx - 4, y, 25), (cx + 4, y, 25), 0.7, m)
+        for y in range(-20, 25, 4):
+            g.beam((cx - 2, y, 26.6), (cx + 2, y, 26.6), 0.3, red)
+        g.box(cx - 2.2, 16, 27, cx + 2.2, 21, 30, mat("seam", "#dfe1e0", 0.5))
+        return
+    y = 3.3 if part == "front" else 14.5
+    for sx in (-4, 4):
+        g.beam((cx + sx, y, 0.6), (cx + sx, y, 25), 0.8, m)
+        g.box(cx + sx - 0.9, y - 0.5, 0, cx + sx + 0.9, y + 0.5, 0.8, red)
+        if part == "back":
+            g.beam((cx + sx, 3.3, 14.6), (cx + sx, 14.5, 14.6), 0.6, m)
+            g.beam((cx + sx, 3.3, 14.6), (cx + sx, 14.5, 25), 0.4, m)
+    g.beam((cx - 4, y, 14), (cx + 4, y, 14), 0.6, m)
+
+
+@item("prop")
+def craneb(g, k):
+    crane_parts(g, "back")
+
+
+@item("prop")
+def cranef(g, k):
+    crane_parts(g, "front")
+
+
+@item("prop")
+def cranet(g, k):
+    crane_parts(g, "top")
 
 
 @item("site", 12, 7)
@@ -574,33 +619,48 @@ def airport(g, k):
     # od lewej: hangar, magazyn towarowy, terminal z wieżą
     g.rect(1.5, 62, W - 0.06, D - 0.06, 0.025, mat("asphalt", "#5d5e60"))
     g.model("vehicle-depot-hangar", 12, 71.5, 0, 1.12, 0.02)
-    hall(g, (25, 63, 61, 80), 8.2, mat("seam", "#9fb0b8", 0.6), None, "gable")
+    # magazyn cargo: z lewej bramy dla wózków widłowych, z prawej cofnięta rampa dla ciężarówek
+    shell = mat("seam", "#9fb0b8", 0.6)
+    hall(g, (44, 73.6, 63, 80.4), 6.0, shell, None, "gable", doors=False)
+    hall(g, (22, 64, 44, 80), 7.4, shell, None, "gable", doors=False)
+    door, dark, rubber = mat("seam", "#d5dadc", 0.35), mat("flat", "#3a4046", 0.5), mat("flat", "#23272a", 0.8)
+    for x in (26, 33, 40):
+        g.box(x - 2, 63.86, 0, x + 2, 64, 4.4, dark)
+        g.box(x - 1.8, 63.82, 0, x + 1.8, 64, 4.2, mat("flat", "#20262a", 0.9))
+    g.box(44, 69.5, 0, 63, 73.6, 1.1, mat("concrete", "#b5b1a6", 3.0, 3.0))
+    for x in (50.5, 55, 59.5):
+        g.box(x - 1.6, 73.46, 1.1, x + 1.6, 73.6, 4.6, dark)
+        g.box(x - 1.4, 73.4, 1.1, x + 1.4, 73.6, 4.4, mat("flat", "#20262a", 0.9))
+        g.box(x - 1.4, 73.34, 3.7, x + 1.4, 73.42, 4.4, door)
+        g.box(x - 1.8, 72.8, 4.7, x + 1.8, 73.6, 4.9, mat("flat", "#c9a13a", 0.5))
+        for s in (-1.1, 0.8):
+            g.box(x + s, 69.36, 0.5, x + s + 0.3, 69.5, 1.05, rubber)
+    for x in (48.25, 52.75, 57.25, 61.75):
+        g.rect(x - 0.08, 56, x + 0.08, 69.4, 0.05, white)
     glass, frame, wall = mat("glass", "#22303a", 1), mat("flat", "#d9dcdc", 0.4), mat("plaster", "#ece8de")
-    t = (70, 64, 114, 76)
+    t = (80, 64, 120, 76)
     walls(g, t, 0, lambda q: q.ribbon(0, 4.2, 2, wall, frame, glass))
     flat_roof(g, t, 8.4, wall, 0.8)
     rooftop(g, t, 8.4, 1)
     sign = mat("flat", "#2f5f8f", 0.5)
-    g.box(84, 63.4, 8.6, 100, 63.9, 11.4, sign)
-    g.box(86, 63.25, 9.5, 98, 63.4, 10.5, white)
-    for x in (78, 104):  # rękawy
+    g.box(92, 63.4, 8.6, 108, 63.9, 11.4, sign)
+    g.box(94, 63.25, 9.5, 106, 63.4, 10.5, white)
+    for x in (88, 112):  # rękawy
         g.box(x, 57.5, 2.6, x + 2.6, 64, 5.4, mat("seam", "#dfe1e0", 0.6))
         for y in (58.2, 61.5):
             g.beam((x + 1.3, y, 0), (x + 1.3, y, 2.6), 0.5, frame)
-    g.model("control-tower", 121, 71, 0, 0.62, 0.02)
+    g.model("control-tower", 128, 71, 0, 0.62, 0.02)
     # samoloty na postoju, wózki i kontenery
-    g.model("business-jet", 91, 52.5, 180, 0.92, 0.05)
+    g.model("business-jet", 98, 52.5, 180, 0.92, 0.05)
     g.model("single-engine-light-aircraft", 113, 52, 200, 1.0, 0.05)
     g.model("single-engine-light-aircraft", 14, 53, 165, 1.0, 0.05)
-    paints = ["#a63a2c", "#2f5f8f", "#d0872f", "#3f7a5a", "#7d8488"]
-    for i in range(4):
-        g.model("container-dolly", 28 + i * 4.4, 60.3, 90, 1, 0.03)
-        if i % 2:
-            g.box(27 + i * 4.4, 59.2, 0.9, 29.4 + i * 4.4, 61.3, 2.8, mat("seam", r.choice(paints), 0.4))
-    for x in (30, 38, 46):
-        g.model("delivery-truck", x, 81.6, 90, 1, 0.03)
-    parking(g, 72, 78, 106, 83.4, 0.7)
-    for x, y in ((3, 28), (24, 29), (66, 28.5), (110, 29), (134, 60), (138, 70), (3, 50)):
+    for i in range(3):
+        g.model("container-dolly", 14.5, 56 - i * 0.1 + i * 2.6, 0, 1, 0.03)
+    for i in range(4):  # paczki czekające na lot
+        x, y = 28.4 + i * 1.8, 61.4
+        g.box(x, y, 0.05, x + 1.4, y + 1.4, 0.2, mat("wood", "#a8855a"))
+        g.box(x + 0.08, y + 0.08, 0.2, x + 1.32, y + 1.32, 1.3, mat("flat", g.r.choice(["#bd9460", "#a63a2c", "#2f5f8f", "#d0872f"]), 0.8))
+    for x, y in ((3, 28), (24, 29), (66, 28.5), (110, 29), (134, 58), (3, 50)):
         tree(g, x, y, 4)
     mast = mat("flat", "#d9dcdd", 0.4, 0.5)
     g.cyl(60, 29, 0, 6, 0.12, mast, 0.08, 8)

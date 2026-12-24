@@ -292,6 +292,93 @@ def container(g, y0=-3.05, z=0.0):
 
 turntable("own_box", lambda: model("flatbed-wagon", z=0.08)() + [(built(lambda g: container(g))()[0][0], Matrix.Translation((0, 0, 1.75)))], 9, height=4.6)
 turntable("container", built(container), 6.1, height=2.7)
+
+
+def chassis(g):
+    """Podkontenerowa naczepa: sama rama z kołami."""
+    fr, dark, tyre = mat("flat", KEY, 0.5), mat("flat", "#3a4046", 0.5), mat("flat", "#1c1e20", 0.9)
+    for x in (-0.45, 0.3):
+        g.box(x, -5.2, 1.0, x + 0.15, 5.2, 1.25, fr)
+    for y in (-5.1, -3.1, -1, 1, 3.05, 5.0):
+        g.box(-1.2, y, 1.05, 1.2, y + 0.16, 1.25, dark)
+    for y in (2.2, 3.5):
+        for x in (-1.22, 0.8):
+            wheel(g, x, y, 0.5, 0.42, tyre)
+    g.box(-1.2, 5.16, 0.55, 1.2, 5.3, 0.9, fr)
+
+
+def wheel(g, x, y, r, w, m):
+    n = 12
+    c = [(y + r * math.cos(2 * math.pi * i / n), r + 0.02 + r * math.sin(2 * math.pi * i / n)) for i in range(n)]
+    for (y0, z0), (y1, z1) in zip(c, c[1:] + c[:1]):
+        g.quad([(x, y0, z0), (x + w, y0, z0), (x + w, y1, z1), (x, y1, z1)], m)
+    for q in (x, x + w):
+        p = [(q, a, b) for a, b in c]
+        g.quad(p if q == x else p[::-1], mat("flat", "#6a7074", 0.5))
+
+
+def forklift(g):
+    """Wózek widłowy; widły w stronę -Y. Na mapie o ćwierć większy, żeby było go widać."""
+    yel, dark, tyre = mat("flat", "#e8a820", 0.45), mat("flat", "#2c3136", 0.6), mat("flat", "#1c1e20", 0.9)
+    g.box(-0.6, -0.5, 0.35, 0.6, 1.2, 0.95, yel)
+    g.box(-0.6, 0.6, 0.95, 0.6, 1.3, 1.3, dark)
+    g.box(-0.3, 0.0, 0.95, 0.3, 0.5, 1.15, dark)
+    for x in (-0.55, 0.47):
+        for y in (-0.42, 0.95):
+            g.beam((x + 0.04, y, 0.95), (x + 0.04, y, 2.2), 0.08, dark)
+        g.beam((x + 0.04, -0.75, 0.15), (x + 0.04, -0.75, 2.5), 0.12, dark)
+        g.box(x - 0.02, -1.9, 0.12, x + 0.14, -0.75, 0.2, dark)
+    g.box(-0.62, -0.5, 2.18, 0.62, 1.05, 2.26, yel)
+    for x in (-0.68, 0.46):
+        wheel(g, x, -0.35, 0.32, 0.22, tyre)
+        wheel(g, x, 0.95, 0.28, 0.22, tyre)
+    # kierowca w kasku
+    g.box(-0.2, 0.05, 1.15, 0.2, 0.32, 1.7, mat("flat", "#e0662a", 0.8))
+    g.cyl(0, 0.18, 1.7, 1.95, 0.12, mat("flat", "#e0b090", 0.8), n=10)
+    g.cyl(0, 0.18, 1.88, 2.04, 0.15, mat("flat", "#f2f0e8", 0.5), 0.08, 10)
+
+
+def pallet(g):
+    """Paleta paczek w kolorze firmy, z białymi naklejkami."""
+    r, white, w = g.r, mat("flat", "#f7f3ea", 0.7), mat("wood", "#a8855a")
+    for x in (-0.6, -0.08, 0.44):
+        g.box(x, -0.6, 0.0, x + 0.16, 0.6, 0.14, w)
+    g.box(-0.62, -0.62, 0.14, 0.62, 0.62, 0.18, w)
+    tan = mat("flat", "#c49a62", 0.85)
+    for i, (x, y, z, a, b, h, m) in enumerate(((-0.6, -0.6, 0.18, 0.62, 0.6, 0.55, 0), (0.04, -0.6, 0.18, 0.56, 0.6, 0.45, 1), (-0.6, 0.02, 0.18, 0.56, 0.58, 0.5, 1), (0.0, 0.02, 0.18, 0.6, 0.58, 0.6, 0),
+                                                   (-0.55, -0.55, 0.73, 0.6, 0.55, 0.45, 1), (0.08, -0.5, 0.63, 0.5, 0.5, 0.5, 0), (-0.5, 0.05, 0.68, 0.45, 0.5, 0.4, 0), (0.02, 0.05, 0.78, 0.5, 0.5, 0.35, 1))):
+        box = mat("flat", KEY, 0.7) if m == 0 else tan
+        tape = white if m == 0 else mat("flat", KEY, 0.7)
+        g.box(x, y, z, x + a, y + b, z + h, box)
+        for q in ((x + a * 0.25, y - 0.012, z + h * 0.3, x + a * 0.75, y, z + h * 0.8), (x + a, y + b * 0.25, z + h * 0.3, x + a + 0.012, y + b * 0.75, z + h * 0.8), (x - 0.012, y + b * 0.25, z + h * 0.3, x, y + b * 0.75, z + h * 0.8), (x + a * 0.25, y + b, z + h * 0.3, x + a * 0.75, y + b + 0.012, z + h * 0.8)):
+            g.box(*q, tape)
+
+
+def spreader(g):
+    """Wózek suwnicy i chwytak nad kontenerem; liny dorysowuje gra."""
+    m = mat("flat", "#e8a820", 0.5)
+    for x in (-1.1, 0.95):
+        g.box(x, -3.0, 0, x + 0.15, 3.0, 0.22, m)
+    for y in (-3.0, -0.15, 2.85):
+        g.box(-1.1, y, 0, 1.1, y + 0.18, 0.22, m)
+    g.box(-0.5, -0.6, 0.2, 0.5, 0.6, 0.55, mat("flat", "#2c3136", 0.6))
+
+
+def trolley(g):
+    g.box(-1.7, -1.4, 0, 1.7, 1.4, 0.7, mat("flat", "#2c3136", 0.6))
+    g.box(0.5, -2.6, -1.9, 1.7, -1.3, 0.1, mat("flat", "#e8e6e0", 0.4))
+    g.box(0.55, -2.66, -1.6, 1.65, -2.58, -0.6, mat("flat", "#26343f", 0.2))
+
+
+def big(fn, k):
+    return lambda: [(me, m @ Matrix.Scale(k, 4)) for me, m in built(fn)()]
+
+
+turntable("chassis", built(chassis), 10.6, height=1.4)
+turntable("forklift", big(forklift, 1.3), 4.2, height=3.4)
+turntable("pallet", big(pallet, 1.3), 2.2, height=2.0, n=8)
+turntable("spreader", built(spreader), 6.2, height=0.8)
+turntable("trolley", lambda: [(me, Matrix.Translation((0, 0, 2)) @ m) for me, m in built(trolley)()], 5, height=3.2, n=8)
 for part, name in (("body", "plane"), ("shadow", "plane_shadow")):
     turntable(name, lambda: [(studio.tinted("cargo-freighter", None), Matrix.Translation((0, 0, 0.05)) @ Matrix.Scale(0.8, 4))], 35, height=13, part=part)
 turntable("tractor", model("compact-tractor"), 2.8, height=2.1)
@@ -426,6 +513,37 @@ def crew():
     return looks
 
 
+def porters():
+    """Tragarz z dwukołowym wózkiem: rząd z paczkami i rząd pusty, po 4 kroki."""
+    from rig import Rig
+    r = Rig("groundworker")
+    rows = [[], []]
+    for k in range(4):
+        r.use("Walk", k / 4)
+        r.arms((0.1, -0.5, -0.8), (-0.02, -0.95, -0.2))
+        man = r.bake()
+        for row, load in zip(rows, (True, False)):
+            g = Mesh("wozek")
+            fr, tyre = mat("flat", "#c8452f", 0.5), mat("flat", "#1c1e20", 0.9)
+            for x in (-0.28, 0.24):
+                g.beam((x + 0.02, -0.5, 1.12), (x + 0.02, -1.0, 0.12), 0.06, fr)
+                wheel(g, x - 0.06, -0.95, 0.17, 0.1, tyre)
+            g.box(-0.3, -1.45, 0.08, 0.3, -1.0, 0.13, fr)
+            if load:
+                g.box(-0.34, -1.55, 0.14, 0.34, -0.95, 0.62, mat("flat", KEY, 0.75))
+                g.box(-0.16, -1.565, 0.26, 0.16, -1.55, 0.52, mat("flat", "#f7f3ea", 0.7))
+                g.box(-0.3, -1.45, 0.62, 0.3, -0.85, 1.0, mat("flat", "#c49a62", 0.85))
+                g.box(-0.14, -1.465, 0.7, 0.14, -1.45, 0.92, mat("flat", KEY, 0.7))
+            ob = g.build("wozek", sc.collection)
+            row.append([(me, Matrix.Identity(4)) for me in man + [ob.data]])
+            bpy.data.objects.remove(ob)
+    r.drop()
+    return rows
+
+
+if not args.only or "porter" in args.only:
+    sheet("porter", [[(row[p], 2 * math.pi * d / 8, 1.25) for d in range(8) for p in range(4)] for row in porters()],
+          (56, 56), (26, 18), args.samples, {"dirs": 8, "phases": 4, "looks": 2})
 if not args.only or "cow" in args.only:
     sheet("cow", [[([(me, Matrix.Identity(4)) for me in look[p]], 2 * math.pi * d / 8, 1.15) for d in range(8) for p in range(8)] for look in herd()],
           (44, 44), (20, 14), args.samples, {"dirs": 8, "phases": 8, "looks": 2})

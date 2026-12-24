@@ -1,11 +1,11 @@
 // Życie na mapie poza firmami: auta, linie autobusów i tramwajów, przechodnie, statki, dym. Bez wpływu na ekonomię.
 import { shipPhase } from '../sim/trade';
 import { SHIPS } from '../sim/config';
-import { hash } from '../world/rng';
 import type { MapData } from '../world/gen';
 import { DIRS, lanePath, Path, TILE, type Cell } from '../world/route';
 import type { Atlas } from './assets';
 import { List, px, py, tint, type Emitter, type Scene } from './scene';
+import { Cranes } from './cranes';
 import { flight, type Flight } from './flight';
 
 const LANE = 1.8;
@@ -58,9 +58,6 @@ const CORNER: Cell[] = [[1.15, 1.15], [10.85, 1.15], [10.85, 10.85], [1.15, 10.8
 const CARS = ['car1', 'car2', 'car3', 'car4', 'car5', 'car6', 'car7', 'car8', 'car9', 'car10', 'car1', 'car3', 'car5', 'car2', 'car4', 'taxi', 'taxi', 'garbage', 'truck_small'];
 
 const SEA = 1e4; // morze i niebo są zawsze przed lądem
-/** Miejsca na kontenery w górnych warstwach kontenerowca: do przodu, w bok i w górę od środka, w metrach. */
-const SLOTS = [11.9, 14.4].flatMap((z) => [0, 1, 2, 3].flatMap((bay) => [0, 1, 2, 3, 4].map((row) => ({ along: 16.35 - bay * 6.6, side: (row - 2) * 2.46, z }))));
-const RENTED = ['#a63a2c', '#2f5f8f', '#d0872f', '#3f7a5a', '#8a9094', '#c9c4b6', '#7f2f3f'].map(tint);
 const REACH = 1150; // tyle metrów przed portem statek wyłania się z morza
 
 export interface View {
@@ -84,6 +81,7 @@ export class Ambient {
   /** Tor ogólnych kontenerowców; ich położenie wynika z rozkładu, a nie z czasu animacji. */
   private readonly voyage: Path;
   private readonly flight: Flight | null;
+  private readonly cranes: Cranes;
   /** Dzień gry i kolory kontenerów na statku; null = wynajęty. */
   abroad: { day: () => number; deck: (ship: number) => (string | null)[] } = { day: () => 0, deck: () => [] };
   private readonly turns = new Map<string, Path>();
@@ -126,6 +124,7 @@ export class Ambient {
     this.voyage = lane(edge + 0.95, 1, n + 14, 88);
     const place = map.places.find((p) => p.type === 'airport');
     this.flight = place ? flight(place) : null;
+    this.cranes = new Cranes(map.places.find((p) => p.type === 'port')!, scene, atlas.sheets, atlas.sprites);
     const out = lane(far + 3, -1);
     this.ships.push({ sheet: 'ship_bulk', path: out, s: out.length * 0.45 });
     for (let i = 0; i < 4; i++) {
@@ -422,6 +421,7 @@ export class Ambient {
       if (sh) this.scene.frame(sh, list, p.x, p.y, p.heading, 1, undefined, SEA);
     }
     this.liners(list);
+    this.cranes.draw(list, this.abroad.day(), (k) => SEA + k * 100, SEA + 800, (k) => this.abroad.deck(k));
     this.flight?.draw(this.abroad.day(), this.scene, sheets, list, SEA * 1.5);
     const puff = sprites.puff;
     if (puff) for (const p of this.puffs) {
@@ -445,17 +445,8 @@ export class Ambient {
       const p = this.voyage.at(this.voyage.length / 2 + REACH * (after ** 1.7 - before ** 1.7));
       const alpha = Math.min(1, (at / SHIPS.dock) * 12, ((SHIPS.gone - at) / (SHIPS.gone - SHIPS.leave)) * 12);
       this.scene.frame(hull, list, p.x, p.y, p.heading, 1, undefined, SEA + k * 100, null, 0, alpha);
-      const own = this.abroad.deck(k);
       const [cos, sin] = [Math.cos(p.heading), Math.sin(p.heading)];
-      const trip = Math.floor((day - at) / SHIPS.every + 0.5);
-      // obce kontenery dopełniają pokład; kolejność miejsc zależy od rejsu, więc nie skacze między klatkami
-      const few = 24 + Math.floor(hash(trip, k, 5) * 8);
-      const order = Array.from({ length: Math.min(SLOTS.length, Math.max(few, own.length)) }, (_, i) => i).sort((a, b) => hash(trip, k, a) - hash(trip, k, b));
-      order.forEach((slot, i) => {
-        const { along, side, z } = SLOTS[slot]!;
-        const color = own[i] ? tint(own[i]!) : RENTED[Math.floor(hash(trip + 7, k, slot) * RENTED.length)]!;
-        this.scene.frame(container, list, p.x + cos * along - sin * side, p.y + sin * along + cos * side, p.heading, 1, undefined, SEA + k * 100 + 1, color, z, alpha);
-      });
+      for (const { slot: { along, side, z }, color } of this.cranes.deck(k, day, this.abroad.deck(k))) this.scene.frame(container, list, p.x + cos * along - sin * side, p.y + sin * along + cos * side, p.heading, 1, undefined, SEA + k * 100 + 1, color, z, alpha);
     }
   }
 }

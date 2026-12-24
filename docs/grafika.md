@@ -53,6 +53,11 @@ Pojedynczy budynek: `render_all.py build/obrazki --only tenement1 --force`, a po
 - Kierunek postaci i pojazdów: 0 to +x, dalej rośnie ku +y.
 - Postaci mają szkielety, a pozy układa `rig.py`.
 
+## Port, lotnisko i stacje przy pracy
+
+- Obrazek portu nie ma suwnic. Każda to trzy osobne obrazki (`craneb`, `cranef`, `cranet`), bo tiry jeżdżą między nogami, a statek stoi pod wysięgnikiem.
+- Stanowiska, rampy i pasy ciężarówek w `works.py` muszą się zgadzać z liczbami w `view/freight.ts` i `view/cranes.ts` (metry na działce). Zmiana jednego wymaga zmiany drugiego.
+
 ## Modele
 
 Gotowe modele pochodzą z biblioteki Polyfork (CC BY 4.0), z paczek npm `pengcut-models-1` do `pengcut-models-10`. Leżą w `assets/models/`. Każdy użyty model trzeba dopisać do `assets/CREDITS.md`, a nieużywanych nie trzymamy w repo. Proste bryły (hale, regały, suwnice) układa się ze skryptu klasą `Mesh` z `kit.py`.
