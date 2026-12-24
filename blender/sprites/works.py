@@ -608,16 +608,16 @@ def airport(g, k):
 
 
 # --- pola, sady i lasy ------------------------------------------------------------------------
-def rows(g, soil, colors, step, w, h, gap=0.0, jitter=0.12):
+def rows(g, soil, colors, step, w, h, gap=0.0, jitter=0.12, size=T):
     """Łan z kępek ustawionych w rzędy."""
     r = g.r
     e = 0.05
-    g.rect(-e, -e, T + e, T + e, 0.0, mat("soil", soil))
+    g.rect(-e, -e, size + e, size + e, 0.0, mat("soil", soil))
     ms = [mat("flat", c, 0.95) for c in colors]
     y = step / 2
-    while y < T:
+    while y < size:
         x = 0.0
-        while x < T - 0.05:
+        while x < size - 0.05:
             if r.random() > gap:
                 a, hh = r.uniform(-0.5, 0.5), h * r.uniform(0.75, 1.15)
                 cx, cy = x + r.uniform(0, 0.25), y + r.uniform(-jitter, jitter)
@@ -627,6 +627,106 @@ def rows(g, soil, colors, step, w, h, gap=0.0, jitter=0.12):
                     g.quad([(cx - dx * 0.6, cy - dy * 0.6, 0), (cx + dx * 0.6, cy + dy * 0.6, 0), (cx + dx * 1.2, cy + dy * 1.2, hh), (cx - dx * 1.2, cy - dy * 1.2, hh)], m)
             x += w * 0.8
         y += step
+
+
+def ridges(g, soil, size, step=0.75, h=0.24):
+    """Redliny wzdłuż X."""
+    m = mat("soil", soil)
+    e = 0.05
+    n = round(size / step)
+    for i in range(n):
+        y0, y1 = i * step - (e if i == 0 else 0), (i + 1) * step + (e if i == n - 1 else 0)
+        c = (y0 + y1) / 2
+        g.quad([(-e, y0, 0), (size + e, y0, 0), (size + e, c, h), (-e, c, h)], m, [(0, y0), (size, y0), (size, c), (0, c)])
+        g.quad([(-e, c, h), (size + e, c, h), (size + e, y1, 0), (-e, y1, 0)], m, [(0, c), (size, c), (size, y1), (0, y1)])
+
+
+def blob(g, x, y, z, r, m, k=0.8):
+    """Mała kula z kilku ścian: kapusta albo krzak ziemniaka."""
+    a0 = g.r.uniform(0, 1)
+    n = 6
+    ring = lambda q, zz: [(x + math.cos(a0 + 2 * math.pi * i / n) * q, y + math.sin(a0 + 2 * math.pi * i / n) * q, zz) for i in range(n)]
+    a, b = ring(r, z + r * k * 0.5), ring(r * 0.6, z + r * k * 1.25)
+    lo = ring(r * 0.7, z)
+    for i in range(n):
+        j = (i + 1) % n
+        g.quad([lo[i], lo[j], a[j], a[i]], m)
+        g.quad([a[i], a[j], b[j], b[i]], m)
+    g.quad(b, m)
+
+
+def crop(g, kind, size):
+    """Jedna uprawa na kwadracie o danym boku; te same reguły dla całego pola mapy i dla małych kawałków."""
+    r = g.r
+    if kind == "wheat":
+        rows(g, "#a08146", ["#c9a550", "#d6b55e", "#b8923f", "#dcc070"], 0.42, 0.42, 0.8, size=size)
+    elif kind == "rye":  # wyższe i jaśniejsze od pszenicy, z zielonkawym odcieniem
+        rows(g, "#8f8250", ["#b7b27a", "#c5bd88", "#a3a468", "#cfc79a"], 0.5, 0.36, 1.25, size=size)
+    elif kind == "stubble":
+        rows(g, "#a98f5a", ["#d3bb78", "#c4a866", "#dcc98d"], 0.375, 0.16, 0.16, 0.25, 0.05, size=size)
+    elif kind == "sprout":
+        rows(g, "#664c33", ["#6fa044", "#7fb04f", "#5f8f3a"], 0.5, 0.26, 0.22, 0.12, 0.04, size=size)
+    elif kind == "soil":
+        ridges(g, "#6b5036", size)
+    elif kind == "potato":
+        ridges(g, "#664b32", size)
+        ms = [mat("flat", c, 0.95) for c in ("#3f6f2c", "#4d8035", "#355f26")]
+        flower = mat("flat", "#efe9f2", 0.9)
+        for i in range(round(size / 0.75)):
+            x = 0.2
+            while x < size - 0.1:
+                blob(g, x + r.uniform(-0.06, 0.06), (i + 0.5) * 0.75 + r.uniform(-0.05, 0.05), 0.18, r.uniform(0.24, 0.32), r.choice(ms), 1.1)
+                if r.random() < 0.3:
+                    g.box(x, (i + 0.5) * 0.75, 0.55, x + 0.1, (i + 0.5) * 0.75 + 0.1, 0.62, flower)
+                x += 0.5
+    elif kind == "veg":  # na przemian kapusta, marchew i sałata
+        g.rect(-0.05, -0.05, size + 0.05, size + 0.05, 0, mat("soil", "#6b4f34"))
+        beds = [("#8fbf6a", "#7fae5c", 0.27, 0.6), ("#4f8a36", "#5f9a40", 0.16, 0.375), ("#7d4a6a", "#8c5878", 0.24, 0.6), ("#a5c94f", "#96bb45", 0.22, 0.5)]
+        for i in range(round(size / 0.75)):
+            a, b, q, step = beds[(i // 2) % 4]
+            x = step / 2
+            while x < size:
+                blob(g, x, (i + 0.5) * 0.75 + r.uniform(-0.04, 0.04), 0, q * r.uniform(0.85, 1.1), mat("flat", r.choice([a, b]), 0.9), 0.9 if q > 0.2 else 1.8)
+                x += step
+
+
+CROPS = ("wheat", "rye", "potato", "veg", "sprout", "soil", "stubble")
+for _name in CROPS:  # całe pole mapy i kawałek 3 x 3 m, którym gra pokazuje postęp żniw
+    ITEMS[f"crop_{_name}"] = (1, 1, "ground", lambda g, k, c=_name: crop(g, c, T), 0, 2)
+    ITEMS[f"bit_{_name}"] = (0.25, 0.25, "ground", lambda g, k, c=_name: crop(g, c, T / 4), 0, 2)
+
+
+@item("ground", n=2, turns=1)
+def pasture(g, k):
+    """Pastwisko: jaśniejsza trawa z wydeptanymi miejscami."""
+    r = g.r
+    e = 0.05
+    g.rect(-e, -e, T + e, T + e, 0, mat("grass", "#5c7a34"))
+    for i in range(5):
+        x, y, q = r.uniform(2, 10), r.uniform(2, 10), r.uniform(0.6, 1.5)
+        g.quad([(x + math.cos(a * 0.7) * q * r.uniform(0.8, 1.2), y + math.sin(a * 0.7) * q * 0.7, 0.012 + i * 0.004) for a in range(9)], mat("soil", "#7f7248"))
+    ms = [mat("flat", c, 0.95) for c in ("#6f9040", "#7d9c48", "#587a30")]
+    for _ in range(70):
+        x, y = r.uniform(0.2, T - 0.2), r.uniform(0.2, T - 0.2)
+        g.quad([(x - 0.12, y, 0), (x + 0.12, y, 0), (x + 0.2, y + 0.05, 0.3), (x - 0.18, y - 0.03, 0.3)], r.choice(ms))
+
+
+@item("prop", turns=2)
+def paddock(g, k):
+    """Odcinek płotu wzdłuż tylnej krawędzi pola."""
+    from kit import fence
+    fence(g, 0, T - 0.1, T, T - 0.1, 1.15, "#a88f6c", 1.5)
+
+
+@item("prop", turns=2)
+def trough(g, k):
+    """Paśnik z sianem i koryto z wodą."""
+    wood = mat("wood", "#7c5c3c")
+    g.box(3, 5.4, 0, 7, 6.6, 0.55, wood, mat("soil", "#cfae5a"))
+    for x in (3.1, 4.4, 5.7, 6.9):
+        g.beam((x, 5.4, 0.5), (x, 5.9, 1.5), 0.1, wood)
+        g.beam((x, 6.6, 0.5), (x, 6.1, 1.5), 0.1, wood)
+    g.box(8.4, 5.2, 0, 10.6, 6.2, 0.7, mat("flat", "#9aa3a8", 0.4, 0.5), mat("water", "#4f93ad"))
 
 
 @item("field", n=2, turns=2)

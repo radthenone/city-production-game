@@ -177,6 +177,28 @@ def shoot(path, rect, samples, scale=1.0):
     bpy.ops.render.render(write_still=True)
 
 
+def icon(path, obs, width, height, samples):
+    """Duży obrazek do okien gry: obiekt z miękkim cieniem, wpisany w podany rozmiar."""
+    lo, hi = bounds(obs)
+    w, h = hi[0] - lo[0], hi[1] - lo[1]
+    k = min(width / (w * 1.12), height / (h * 1.08))
+    pad = (width / k - w) / 2, (height / k - h) / 2
+    ground = bpy.data.objects["ground"]
+    ground.is_shadow_catcher = ground.visible_camera = True
+    ground.hide_render = False
+    x0, y0, w, h = lo[0] - pad[0], lo[1] - pad[1], width / k, height / k
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    sc = bpy.context.scene
+    sc.render.resolution_x, sc.render.resolution_y, sc.render.resolution_percentage = width, height, 100
+    cam = sc.camera
+    cam.data.ortho_scale = max(w, h) / S
+    cx, cy = (x0 + w / 2) / S, (y0 + h / 2) / S
+    cam.location = tuple(RIGHT[j] * cx + UP[j] * cy - FWD[j] * 800 for j in range(3))
+    sc.cycles.samples = samples
+    sc.render.filepath = path
+    bpy.ops.render.render(write_still=True)
+
+
 def sprite(out, name, obs, footprint, samples=72):
     """Dwa ujęcia: obiekt z kanałem alfa i sam cień na ziemi (w ćwiartce rozdzielczości)."""
     lo, hi = bounds(obs)

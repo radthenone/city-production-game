@@ -12,6 +12,7 @@ import { FoundForm } from './ui/found';
 import { Hud, type Selection } from './ui/hud';
 import { Minimap } from './ui/minimap';
 import { Ambient, type View } from './view/ambient';
+import { Farms } from './view/farm';
 import { loadAssets, Thumbs } from './view/assets';
 import { MapCamera } from './view/camera';
 import { HH, HW, Renderer } from './view/gl';
@@ -62,6 +63,7 @@ async function start(): Promise<void> {
   let sim!: Sim;
   let scene!: Scene;
   let ambient!: Ambient;
+  let farms!: Farms;
   const moving = new List(4096);
   let drawn: Float32Array = new Float32Array(0);
   const minimap = new Minimap($('minimap') as HTMLCanvasElement, (x, y) => cam.focus(px(x, y), py(x, y)));
@@ -153,6 +155,7 @@ async function start(): Promise<void> {
     series++;
     scene = new Scene(atlas, map, sim.state.cities.map((c) => c.population));
     ambient = new Ambient(map, atlas, scene);
+    farms = new Farms(map, atlas, scene);
     ambient.brand = (city, r) => sim.street(city, r);
     ambient.abroad = { day: () => sim.state.day, deck: (k) => deck(sim, k) };
     renderer.setMap(map);
@@ -326,6 +329,7 @@ async function start(): Promise<void> {
     const trucks = sim.state.vehicles.filter((v) => v.kind !== 'wagon' && v.moving).map((v) => ({ ...sim.pose(v), speed: (VEHICLES[v.kind].speed * speed) / pace }));
     ambient.update(speed || founding || !sim.me.hq ? dt * pace : 0, view, working, steam, trucks);
     ambient.draw(moving, view, adColor);
+    farms.draw(moving, view, sim.state.day, (id) => ({ crop: sim.def(id).recipe!.out, sown: sim.site(id).sown }));
     const c = { x: cam.x, y: cam.y, zoom: cam.zoom * dpr };
     const out = scene.compose(moving, c, w, h, drawn);
     drawn = out.data;

@@ -58,6 +58,13 @@ Wnętrza powstają osobno i gra pobiera je dopiero po wejściu do budynku:
 .venv/bin/python blender/sprites/pack_inside.py build/wnetrza game/public/assets
 ```
 
+Duże obrazki do okien gry (zakłady, pojazdy, wyposażenie i towary) powstają z tych samych modeli z opcją `--icons`:
+
+```bash
+for skrypt in render_all actors inside; do .venv/bin/python blender/sprites/$skrypt.py build/ikony --icons --samples 40; done
+.venv/bin/python blender/sprites/pack_icons.py build/ikony game/public/assets/icons
+```
+
 Pojedynczy budynek: `render_all.py build/obrazki --only tenement1 --force`, a potem `pack.py`.
 
 | Miejsce | Co robi |
@@ -66,6 +73,8 @@ Pojedynczy budynek: `render_all.py build/obrazki --only tenement1 --force`, a po
 | `blender/sprites/firms.py` | sklepy, siedziba i nowe fabryki; purpura oznacza miejsca malowane w grze na kolor firmy |
 | `blender/sprites/town.py` | centrale, place budowy, billboardy, przystanki, metro i tory tramwajowe |
 | `blender/sprites/inside.py` | meble, maszyny, ściany, podłogi i ludzie do wnętrz |
+| `blender/sprites/goods.py` | obrazki towarów do okien gry |
+| `blender/sprites/rig.py`, `harvester.py` | układanie póz ludzi i krów, czerwony kombajn |
 | `blender/sprites/studio.py` | światło, kamera i skala wspólne dla wszystkich obrazków |
 | `game/src/world/` | generator świata |
 | `game/src/sim/` | ekonomia i transport, bez grafiki; liczby gry są w `config.ts`, decyzje konkurentów w `rivals.ts`, wyposażenie wnętrz w `room.ts`, pociągi w `trains.ts`, handel zagraniczny w `trade.ts` |

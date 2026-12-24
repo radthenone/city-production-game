@@ -1,8 +1,10 @@
 // Widok wnętrza punktu: sala z obrazków z Blendera, klienci i obsługa. Rysowany w zwykłym canvasie 2D.
 import type { Product, Retail } from '../sim/config';
-import { doorOf, edge, footprint, isDecor, isShelf, ITEMS, occupied, reach, usable, type Item, type Room, type Turn } from '../sim/room';
+import { doorOf, edge, footprint, isDecor, isShelf, isYard, ITEMS, occupied, reach, usable, type Item, type Room, type Turn } from '../sim/room';
 import type { Sim } from '../sim/sim';
-import { ASSETS, tint } from './assets';
+import { Yard, TOP, type Thing } from './yard';
+import { hash } from '../world/rng';
+import { ASSETS, sharpen, tint } from './assets';
 
 type Box = [layer: number, u: number, v: number, w: number, h: number, x: number, y: number];
 interface Meta {
@@ -19,7 +21,7 @@ const WALL = 176; // wysokość ściany w pikselach
 /** Atlasy wnętrz, pobierane przy pierwszym wejściu do budynku i malowane na kolor firmy. */
 export class InsideArt {
   private readonly thumbs = new Map<string, string>();
-  private constructor(readonly meta: Meta, private readonly layers: HTMLCanvasElement[], private readonly q: number) {}
+  private constructor(readonly meta: Meta, private readonly layers: HTMLCanvasElement[], private readonly q: number, private readonly color: string) {}
 
   static async load(color: string, half: boolean): Promise<InsideArt> {
     const get = async (name: string) => {
@@ -43,7 +45,7 @@ export class InsideArt {
       g.putImageData(img, 0, 0);
       return c;
     }));
-    return new InsideArt(meta, layers, q);
+    return new InsideArt(meta, layers, q, color);
   }
 
   draw(g: CanvasRenderingContext2D, b: Box, x: number, y: number): void {
@@ -69,6 +71,7 @@ export class InsideArt {
       g.setTransform(k, 0, 0, k, (168 - b[3] * k) / 2, (120 - b[4] * k) / 2);
       this.draw(g, b, -b[5], -b[6]);
       this.thumbs.set(kind, (url = c.toDataURL()));
+      void sharpen(`item_${kind}`, this.color, url, (sharp) => this.thumbs.set(kind, sharp));
     }
     return url;
   }
@@ -101,6 +104,8 @@ interface Person {
 }
 /** Kierunek patrzenia na przedmiot, gdy stoi się przed jego przodem. */
 const FACE: Record<Turn, number> = { 0: 6, 1: 4, 2: 2, 3: 0 };
+/** Roślina na polu według towaru farmy. */
+const FIELD: Partial<Record<Product, string>> = { grain: 'wheat', rye: 'rye', potato: 'potato', veg: 'veg' };
 const RURAL = ['farm', 'dairy', 'sawmill'];
 
 /** Ludzie w sali. Ich liczba wynika z prawdziwej sprzedaży i załogi, ale sami nie zmieniają stanu gry. */
@@ -325,13 +330,6 @@ export interface Ghost {
   moving: number; // numer przestawianego przedmiotu, -1 = nowy
   ok: boolean;
 }
-interface Thing {
-  x0: number;
-  y0: number;
-  x1: number;
-  y1: number;
-  draw: () => void;
-}
 const behind = (a: Thing, b: Thing) => (a.x1 <= b.x0 + 1e-3 || a.y1 <= b.y0 + 1e-3) && !(b.x1 <= a.x0 + 1e-3 || b.y1 <= a.y0 + 1e-3);
 
 export class InsideView {
@@ -342,9 +340,14 @@ export class InsideView {
   private floorKey = '';
   private room!: Room;
   readonly crowd: Crowd;
+  /** Podwórze i pole; null = zwykła sala ze ścianami. */
+  private readonly yard: Yard | null;
+  private grass: HTMLCanvasElement | null = null;
+  private clock = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly art: InsideArt, private readonly sim: Sim, private readonly id: string) {
     this.crowd = new Crowd(sim, id);
+    this.yard = isYard(sim.type(id)) ? new Yard() : null;
     this.load();
     this.fit();
     for (let i = 0; i < 260; i++) this.crowd.update(0.12); // sala od razu żyje
@@ -353,11 +356,29 @@ export class InsideView {
   load(): void {
     this.room = this.sim.room(this.id);
     this.crowd.load(this.room);
+    this.yard?.load(this.sim.stats(this.id).machines);
+    this.grass = null;
+  }
+
+  update(dt: number): void {
+    this.clock += dt;
+    this.crowd.update(dt);
+    const { sim, id } = this;
+    this.yard?.update(dt, sim.site(id).running > 0.08, FIELD[sim.def(id).recipe!.out] ?? 'wheat', sim.site(id).sown > sim.state.day);
   }
 
   /** Cała sala w kadrze. */
   fit(): void {
     const { w, d } = this.room;
+    if (this.yard) {
+      // podwórze i pole zajmują szeroki pas, więc na telefonie widać na początek ich środek
+      const long = w + this.yard.reach;
+      const { clientWidth: cw, clientHeight: ch } = this.canvas;
+      this.zoom = Math.min(1.2, Math.max(cw < 700 ? 0.36 : 0.3, Math.min(cw / ((long + d + 7) * CX), ch / ((long + d + 6) * CY + 470))));
+      [this.x, this.y] = [((long - d) * CX) / 2, ((long + d - 5) * CY - 330) / 2];
+      if (cw < 700) [this.x, this.y] = [sx(w - 1, d / 2 - 1), sy(w - 1, d / 2 - 1) - 60];
+      return;
+    }
     const { clientWidth: cw, clientHeight: ch } = this.canvas;
     this.zoom = Math.min(1.5, Math.max(0.2, Math.min(cw / ((w + d) * CX + 60), ch / ((w + d) * CY + WALL + 70))));
     [this.x, this.y] = [((w - d) * CX) / 2, ((w + d) * CY - WALL) / 2];
@@ -365,8 +386,9 @@ export class InsideView {
 
   pan(dx: number, dy: number): void {
     const { w, d } = this.room;
-    this.x = Math.min(w * CX, Math.max(-d * CX, this.x - dx / this.zoom));
-    this.y = Math.min((w + d) * CY, Math.max(-WALL, this.y - dy / this.zoom));
+    const more = this.yard?.reach ?? 0;
+    this.x = Math.min((w + more) * CX, Math.max(-d * CX, this.x - dx / this.zoom));
+    this.y = Math.min((w + more + d) * CY, Math.max(-WALL * (more ? 2 : 1), this.y - dy / this.zoom));
   }
 
   scale(k: number, px: number, py: number): void {
@@ -411,6 +433,51 @@ export class InsideView {
     return (this.floor = c);
   }
 
+  /** Klatka ruchu maszyny, która ma animację: krowy przeżuwają, a kartony jadą po taśmie. */
+  private frame(i: Item, n: number): Box {
+    const { sprites } = this.art.meta;
+    const base = `${i.kind}_${i.turn}`;
+    const f = this.sim.site(this.id).running > 0.08 || i.kind === 'milking' ? Math.floor(this.clock * (i.kind === 'milking' ? 1.4 : 5) + n * 1.7) % 4 : 0;
+    return (f && sprites[`${base}.${f}`]) || sprites[base]!;
+  }
+
+  /** Trawa dookoła podwórza i pola, z plamami, żeby nie było widać powtórzeń. */
+  private meadow(g: CanvasRenderingContext2D, yard: Yard): void {
+    const { w, d } = this.room;
+    const [x0, y0, x1, y1] = [-6, -12, w + yard.reach + 5, d + 6];
+    const [ox, oy] = [sx(x0, y1), sy(x0, y0)];
+    if (!this.grass) {
+      const c = document.createElement('canvas');
+      const k = 0.5; // to tylko tło
+      [c.width, c.height] = [(sx(x1, y0) - ox) * k, (sy(x1, y1) - oy) * k];
+      const q = c.getContext('2d')!;
+      q.setTransform(k, 0, 0, k, -ox * k, -oy * k);
+      const b = this.art.meta.sprites.floor_grass;
+      if (b) for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) this.art.draw(q, b, sx(x, y), sy(x, y));
+      q.globalCompositeOperation = 'source-atop';
+      for (let i = 0; i < 70; i++) {
+        const [x, y] = [x0 + hash(i, 1, 5) * (x1 - x0), y0 + hash(i, 2, 5) * (y1 - y0)];
+        const r = 60 + hash(i, 3, 5) * 190;
+        const f = q.createRadialGradient(0, 0, 0, 0, 0, r);
+        const color = i % 2 ? '40,58,18' : '196,196,96';
+        f.addColorStop(0, `rgba(${color},.16)`);
+        f.addColorStop(1, `rgba(${color},0)`);
+        q.save();
+        q.translate(sx(x, y), sy(x, y));
+        q.scale(1, 0.5);
+        q.fillStyle = f;
+        q.fillRect(-r, -r, 2 * r, 2 * r);
+        q.restore();
+      }
+      this.grass = c;
+    }
+    g.drawImage(this.grass, ox, oy, sx(x1, y0) - ox, sy(x1, y1) - oy);
+    // ziemia dookoła zagonów
+    this.poly(g, w + 0.8, TOP - 0.2, yard.reach - 1.6, 8.4);
+    g.fillStyle = '#5e4a31';
+    g.fill();
+  }
+
   private poly(g: CanvasRenderingContext2D, x: number, y: number, w: number, d: number): void {
     g.beginPath();
     for (const [a, b] of [[x, y], [x + w, y], [x + w, y + d], [x, y + d]] as const) g.lineTo(sx(a, b), sy(a, b));
@@ -425,7 +492,7 @@ export class InsideView {
     if (canvas.width !== cw || canvas.height !== ch) [canvas.width, canvas.height] = [cw, ch];
     const g = canvas.getContext('2d')!;
     g.setTransform(1, 0, 0, 1, 0, 0);
-    g.fillStyle = '#4b5653';
+    g.fillStyle = this.yard ? '#5d7434' : '#4b5653';
     g.fillRect(0, 0, cw, ch);
     const k = this.zoom * dpr;
     g.setTransform(k, 0, 0, k, cw / 2 - this.x * k, ch / 2 - this.y * k);
@@ -441,13 +508,16 @@ export class InsideView {
       g.fillStyle = color;
       g.fill();
     };
-    side(0, d, w, d, '#8d857a');
-    side(w, d, w, 0, '#6f685f');
+    if (this.yard) this.meadow(g, this.yard);
+    else {
+      side(0, d, w, d, '#8d857a');
+      side(w, d, w, 0, '#6f685f');
+    }
     g.drawImage(this.paintFloor(look.floor), -d * CX, 0);
     const wall = (s: 0 | 1, x: number, y: number, kind: string) => art.draw(g, art.meta.sprites[`wall_${look.wall}_${s}_${kind}`]!, sx(x, y), sy(x, y));
     const door = doorOf(room)[1];
-    for (let x = 0; x < w; x++) wall(0, x, 0, x % 3 === 1 ? 'window' : 'plain');
-    for (let y = 0; y < d; y++) wall(1, 0, y + 1, y === door ? 'door' : y % 3 === 1 && y < door - 1 ? 'window' : 'plain');
+    if (!this.yard) for (let x = 0; x < w; x++) wall(0, x, 0, x % 3 === 1 ? 'window' : 'plain');
+    if (!this.yard) for (let y = 0; y < d; y++) wall(1, 0, y + 1, y === door ? 'door' : y % 3 === 1 && y < door - 1 ? 'window' : 'plain');
     if (o.grid) {
       g.strokeStyle = '#20191a30';
       g.lineWidth = 1 / this.zoom;
@@ -480,18 +550,32 @@ export class InsideView {
     if (o.selected >= 0 && room.items[o.selected] && !o.ghost) mark(room.items[o.selected]!, '#ffffff55', '#ffffff');
     if (o.ghost) mark(o.ghost.item, o.ghost.ok ? '#2fae6a88' : '#d23b2f88', o.ghost.ok ? '#1c8a50' : '#a61f16');
     const things: Thing[] = [];
-    const put = (i: Item, alpha: number) => {
+    const put = (i: Item, alpha: number, n = 0) => {
       const [iw, id] = footprint(i);
       things.push({ x0: i.x, y0: i.y, x1: i.x + iw, y1: i.y + id, draw: () => {
         g.globalAlpha = alpha;
-        art.draw(g, art.meta.sprites[`${i.kind}_${i.turn}`]!, sx(i.x, i.y), sy(i.x, i.y));
+        art.draw(g, this.frame(i, n), sx(i.x, i.y), sy(i.x, i.y));
         g.globalAlpha = 1;
       } });
     };
+    // pierwszy ciągnik jest w polu, a wraca na podwórze, gdy się je urządza
+    const out = this.yard?.away && !o.grid ? room.items.findIndex((i, n) => i.kind === 'tractor' && !o.blocked[n]) : -1;
     room.items.forEach((i, n) => {
-      if (o.ghost?.moving !== n) put(i, 1);
+      if (o.ghost?.moving !== n && n !== out) put(i, 1, n);
     });
     if (o.ghost) put(o.ghost.item, 0.8);
+    if (this.yard) {
+      const at = (name: string, x: number, y: number) => {
+        const b = art.meta.sprites[name];
+        if (b) art.draw(g, b, sx(x, y), sy(x, y));
+      };
+      this.yard.buildings(w, d, door, at, things);
+      this.yard.field(w, at, things, (p) => {
+        const m = art.meta.people[p.sheet]!;
+        const f = p.act === 'walk' ? Math.floor(p.gone * 5.2) % m.walk : m.walk + 1 + (Math.floor(p.gone * 4) % m.work);
+        things.push({ x0: p.x - 0.15, y0: p.y - 0.15, x1: p.x + 0.15, y1: p.y + 0.15, draw: () => art.draw(g, m.frames[p.dir * m.cols + f]!, sx(p.x, p.y), sy(p.x, p.y)) });
+      });
+    }
     for (const p of this.crowd.people) {
       const m = art.meta.people[p.sheet]!;
       const f = p.act === 'walk' ? Math.floor(p.gone * 5.2) % m.walk : p.act === 'work' ? m.walk + 1 + (Math.floor(p.gone * 4) % m.work) : m.walk;

@@ -54,6 +54,7 @@ export class Minimap {
       if (map.land[q]! < 0) c = map.land[q]! < -2.5 ? [44, 92, 118] : [72, 124, 142];
       else if (map.forest[q]! > 0.4) c = [74, 108, 58];
       else if (fields.has(q)) c = [206, 182, 98];
+      if (map.used[q] === 6) c = [214, 176, 78];
       if (town.built[q]) c = [178, 122, 104];
       if (map.used[q] === 3) c = [120, 74, 66];
       if (town.road[q]) c = map.street[q] ? [226, 218, 212] : [240, 236, 226];

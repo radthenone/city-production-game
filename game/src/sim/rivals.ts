@@ -1,16 +1,15 @@
 // Decyzje firm konkurencyjnych. Grają według tych samych zasad co gracz: kupują, wożą i sprzedają za własne pieniądze.
-import { AD_DAYS, HQ, CARS, CAR_IDS, IMPORTS, LOAN_MAX, PARTNER_IDS, RETAIL, RETAIL_IDS, SITES, VEHICLES, type Partner, type Product, type Retail, type CarModel, type VehicleKind } from './config';
+import { AD_DAYS, HQ, CARS, CAR_IDS, IMPORTS, LOAN_MAX, MAKERS, PARTNER_IDS, RETAIL, RETAIL_IDS, VEHICLES, defOf, type Partner, type Product, type Retail, type CarModel, type VehicleKind } from './config';
 import { isHub, type Works } from '../world/catalog';
 import { daysOf, freeBoxes, ordersOf, place, quote, type Deal } from './trade';
 import { total, type Company, type Route, type Sim, type Vehicle } from './sim';
-
-/** Zakład, który robi dany towar. */
-export const MAKER = Object.fromEntries(Object.entries(SITES).filter(([, d]) => d.recipe).map(([t, d]) => [d.recipe!.out, t])) as Record<Product, Works>;
 
 const RESERVE = 25_000;
 
 interface Plan {
   buy: string[];
+  /** Linie kupowanych zakładów, które mają wybór. */
+  lines: Record<string, number>;
   legs: Route[];
   cost: number;
 }
@@ -137,9 +136,9 @@ function deliveries(sim: Sim, c: Company): void {
   const mine = sim.sitesOf(c.id);
   const fleet = sim.state.vehicles.filter((v) => v.owner === c.id);
   const fill = (id: string, p: Product) => (sim.site(id).stock[p] ?? 0) / sim.capacity(id, p);
-  const goal = (from: string, product: Product, busy: Vehicle[]) =>
+  const goal = (from: string, product: Product, busy: Vehicle[], moved = -1) =>
     mine
-      .filter((q) => q.id !== from && sim.def(q.id).accepts.includes(product) && fill(q.id, product) < 0.45)
+      .filter((q) => q.id !== from && sim.canServe(from, q.id, c.id, moved) && sim.def(q.id).accepts.includes(product) && fill(q.id, product) < 0.45)
       .map((q) => ({ id: q.id, w: (1 + busy.filter((v) => v.to === q.id).length) * (400 + sim.far(from, q.id)) * (0.3 + fill(q.id, product)) }))
       .sort((a, b) => a.w - b.w)[0]?.id;
   // firma pod kreską nie dokupuje aut bez końca
@@ -157,7 +156,7 @@ function deliveries(sim: Sim, c: Company): void {
   }
   for (const v of fleet) {
     if (v.phase !== 'unloading' || v.wait < 25 || isHub(sim.type(v.to))) continue;
-    const to = goal(v.from, v.product, fleet);
+    const to = goal(v.from, v.product, fleet, v.id);
     if (to && to !== v.to && (!VEHICLES[v.kind].rail || sim.place(v.from).city !== sim.place(to).city)) sim.reroute(v.id, { from: v.from, to, product: v.product });
   }
 }
@@ -171,7 +170,7 @@ function supply(sim: Sim, c: Company): void {
       if ((sim.site(f.id).stock[p] ?? 0) > 6) continue;
       const fleet = sim.state.vehicles.filter((v) => v.owner === c.id && v.to === f.id && v.product === p);
       const own = fleet.find((v) => v.from !== 'port')?.from;
-      if (own && (sim.site(own).stock[p] ?? 0) < 20) {
+      if (own && ((sim.site(own).stock[p] ?? 0) < 20 || !sim.canServe(own, f.id, c.id))) {
         const cost = sim.upgradePrice(own);
         if (cost !== null) {
           if (cost + RESERVE < c.money) sim.upgrade(own, c.id);
@@ -199,6 +198,12 @@ function expand(sim: Sim, c: Company): boolean {
     const lying = (st.stock[p] ?? 0) / sim.capacity(f.id, p);
     const sales = shops.reduce((a, q) => a + (sim.site(q.id).sales[p] ?? 0), 0);
     if (lying > 0.4 || (st.running > 0.8 && sales < sim.rate(f.id) * 0.6)) {
+      // punkt na swoim poziomie nie obsłuży kolejnego sklepu, więc najpierw rozbudowa
+      if (sim.outlets(f.id, c.id).length >= st.level) {
+        const cost = sim.upgradePrice(f.id);
+        if (cost !== null && !st.build && cost + RESERVE < c.money) return sim.upgrade(f.id, c.id);
+        continue;
+      }
       const shop = bestShop(sim, c, p, f.id);
       if (shop && sim.def(shop).price + VEHICLES.truck_small.price + RESERVE < c.money && sim.buySite(shop, c.id)) {
         sim.buyVehicle(van(sim, c, f.id, shop), { from: f.id, to: shop, product: p }, c.id, 2);
@@ -240,14 +245,14 @@ function chain(sim: Sim, c: Company): void {
     const plan = design(sim, c, p);
     if (!plan || plan.cost > budget || plan.buy.length > room) continue;
     while (c.money < plan.cost + RESERVE && c.loan < LOAN_MAX * 0.6) sim.borrow(1, c.id);
-    for (const id of plan.buy) if (!sim.buySite(id, c.id)) return;
+    for (const id of plan.buy) if (!sim.buySite(id, c.id, plan.lines[id])) return;
     for (const leg of plan.legs) sim.buyVehicle('truck_small', leg, c.id);
     return;
   }
 }
 
 function design(sim: Sim, c: Company, product: Retail): Plan | null {
-  const plan: Plan = { buy: [], legs: [], cost: 0 };
+  const plan: Plan = { buy: [], lines: {}, legs: [], cost: 0 };
   const home = c.hq!;
   const free = (type: Works, near: string) =>
     sim.map.places
@@ -263,10 +268,12 @@ function design(sim: Sim, c: Company, product: Retail): Plan | null {
     plan.cost += VEHICLES.truck_small.price;
   };
   const build = (p: Product, near: string): string | null => {
-    const id = free(MAKER[p], near);
+    const { type, line } = MAKERS[p];
+    const id = free(type, near);
     if (!id) return null;
     add(id);
-    for (const q of Object.keys(sim.def(id).recipe!.in) as Product[]) {
+    plan.lines[id] = line;
+    for (const q of Object.keys(defOf(type, line).recipe!.in) as Product[]) {
       // gdy własna kopalnia za droga albo zajęta, surowiec płynie z importu
       const cheap = c.money < 500_000 && IMPORTS.includes(q) && (q === 'steel' || q === 'plastic');
       const src = cheap ? null : build(q, id);

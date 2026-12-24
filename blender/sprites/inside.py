@@ -20,6 +20,7 @@ ap.add_argument("--only", default="")
 ap.add_argument("--shard", default="0/1")
 ap.add_argument("--samples", type=int, default=48)
 ap.add_argument("--force", action="store_true")
+ap.add_argument("--icons", action="store_true", help="zamiast wnętrz duże obrazki wyposażenia i towarów do okien gry")
 args = ap.parse_args()
 os.makedirs(args.out, exist_ok=True)
 
@@ -35,12 +36,17 @@ bg = sc.world.node_tree.nodes["Background"]
 bg.inputs[0].default_value, bg.inputs[1].default_value = lin("#f1ece2"), 0.95
 ground = bpy.data.objects["ground"]
 
-ITEMS = {}
+ITEMS, FRAMES = {}, {}
+FRAME = 0  # klatka ruchu, którą właśnie rysuje przedmiot z animacją
 
 
 class Kit(Mesh):
     """Każdy kolejny klocek jest o włos większy, żeby stykające się ściany nie migotały."""
     n = 0
+
+    def __init__(self, seed=0):
+        super().__init__(seed)
+        self.meshes = []  # gotowe siatki z położeniem
 
     def box(self, x0, y0, z0, x1, y1, z1, *a):
         self.n += 1
@@ -48,9 +54,10 @@ class Kit(Mesh):
         super().box(x0 - e, y0 - e, z0, x1 + e, y1 + e, z1 + e, *a)
 
 
-def item(w, d):
+def item(w, d, frames=1):
     def deco(fn):
         ITEMS[fn.__name__] = (w, d, fn)
+        FRAMES[fn.__name__] = frames
         return fn
     return deco
 
@@ -120,6 +127,75 @@ def milk(g):
                 g.box(x, y, z, x + 0.1, y + 0.1, z + 0.24, flat("#f6f6f2", 0.4), flat(c, 0.4))
                 g.box(x - 0.002, y - 0.002, z + 0.07, x + 0.102, y + 0.102, z + 0.16, flat(c, 0.4))
             x += 0.125
+
+
+@item(2, 1)
+def greens(g):
+    """Stoisko z warzywami w skrzynkach pod daszkiem."""
+    wood, dark = mat("wood", "#a97c4c"), mat("wood", "#6f4d2f")
+    r = g.r
+    g.box(0.05, 0.3, 0, 1.95, 0.9, 0.35, dark)
+    for x in (0.06, 1.88):
+        g.beam((x + 0.03, 0.9, 0), (x + 0.03, 0.9, 2.0), 0.06, dark)
+        g.beam((x + 0.03, 0.9, 1.98), (x + 0.03, 0.15, 1.84), 0.05, dark)
+    for i in range(8):  # pasiasta markiza
+        a = 0.02 + i * 0.245
+        g.quad([(a, 0.1, 1.84), (a + 0.245, 0.1, 1.84), (a + 0.245, 0.94, 2.08), (a, 0.94, 2.08)], flat(KEY if i % 2 else "#f4f0e6", 0.8))
+        g.quad([(a, 0.1, 1.7), (a + 0.245, 0.1, 1.7), (a + 0.245, 0.1, 1.84), (a, 0.1, 1.84)], flat(KEY if i % 2 else "#f4f0e6", 0.8))
+    kinds = [("#8fbf6a", 0.085), ("#d9601f", 0.05), ("#c8332a", 0.06), ("#5f9a40", 0.075), ("#7d4a6a", 0.08), ("#e2b23a", 0.055)]
+    for row in range(2):
+        for k in range(3):
+            x0, y0, z = 0.09 + k * 0.61, 0.12 + row * 0.4, 0.36 + row * 0.32
+            if row:
+                g.box(x0, y0, 0.35, x0 + 0.58, y0 + 0.38, z, dark)
+            for a in ((x0, y0, x0 + 0.58, y0 + 0.02), (x0, y0 + 0.36, x0 + 0.58, y0 + 0.38), (x0, y0, x0 + 0.02, y0 + 0.38), (x0 + 0.56, y0, x0 + 0.58, y0 + 0.38)):
+                g.box(a[0], a[1], z, a[2], a[3], z + 0.17, wood)
+            c, q = kinds[(k + row * 3) % 6]
+            for _ in range(int(0.16 / q ** 2 * 0.45)):
+                x, y = r.uniform(x0 + 0.05 + q, x0 + 0.53 - q), r.uniform(y0 + 0.04 + q * 0.6, y0 + 0.34 - q * 0.6)
+                ball(g, x, y, z + r.uniform(0.1, 0.19), q, flat(c, 0.6))
+            g.box(x0 + 0.2, y0 - 0.015, z + 0.03, x0 + 0.38, y0, z + 0.13, flat("#f7f3ea", 0.7))
+
+
+def ball(g, x, y, z, q, m, n=7):
+    for a in range(4):
+        t0, t1 = math.pi * a / 4, math.pi * (a + 1) / 4
+        for k in range(n):
+            p0, p1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
+            p = lambda t, f: (x + q * math.sin(t) * math.cos(f), y + q * math.sin(t) * math.sin(f), z + q * math.cos(t))
+            g.quad([p(t1, p0), p(t1, p1), p(t0, p1), p(t0, p0)], m)
+
+
+@item(2, 1)
+def spuds(g):
+    """Ziemniaki w siatkach i workach na drewnianych paletach."""
+    r = g.r
+    wood = mat("wood", "#a5814f")
+    for x in (0.08, 1.04):
+        for k in range(4):
+            g.box(x, 0.14 + k * 0.2, 0.1, x + 0.88, 0.26 + k * 0.2, 0.14, wood)
+        for y in (0.14, 0.44, 0.76):
+            g.box(x, y, 0, x + 0.88, y + 0.08, 0.1, wood)
+    sack = [flat(c, 0.95) for c in ("#b9935a", "#c29d66", "#ad874f")]
+    for x0, top in ((0.08, 4), (1.04, 3)):
+        for z in range(top):
+            for i in range(2):
+                for j in range(2):
+                    x, y = x0 + 0.03 + i * 0.42 + r.uniform(-0.01, 0.01), 0.16 + j * 0.35 + r.uniform(-0.01, 0.01)
+                    b, h = 0.14 + z * 0.19, 0.18
+                    m = r.choice(sack)
+                    lo = [(x + 0.04, y + 0.03), (x + 0.38, y + 0.03), (x + 0.38, y + 0.3), (x + 0.04, y + 0.3)]
+                    mid = [(x, y), (x + 0.41, y), (x + 0.41, y + 0.33), (x, y + 0.33)]
+                    for q in range(4):
+                        k = (q + 1) % 4
+                        g.quad([(*lo[q], b), (*lo[k], b), (*mid[k], b + h * 0.5), (*mid[q], b + h * 0.5)], m)
+                        g.quad([(*mid[q], b + h * 0.5), (*mid[k], b + h * 0.5), (*lo[k], b + h), (*lo[q], b + h)], m)
+                    g.quad([(*p, b + h) for p in lo], m)
+                    if j == 0:
+                        g.box(x + 0.12, y - 0.004, b + 0.05, x + 0.3, y + 0.01, b + 0.14, flat(KEY, 0.8))
+    g.beam((1.0, 0.9, 0), (1.0, 0.9, 1.9), 0.05, flat(DARK))
+    g.box(0.5, 0.87, 1.5, 1.5, 0.93, 1.95, flat(KEY))
+    g.box(0.6, 0.86, 1.6, 1.4, 0.87, 1.85, flat("#f7f3ea"))
 
 
 @item(3, 2)
@@ -226,17 +302,23 @@ def lounge(g):
 
 
 # --- zakłady -------------------------------------------------------------------------------
-def cow(g, x, y, c):
-    m, d, pink = flat(c, 0.9), flat("#2a2320", 0.9), flat("#d9a090", 0.9)
-    g.beam((x, y - 0.8, 1.05), (x, y + 0.85, 1.08), 0.62, m)
-    g.beam((x + 0.03, y - 0.2, 1.1), (x + 0.03, y + 0.35, 1.12), 0.66, d)
-    g.beam((x, y - 0.75, 1.25), (x, y - 1.15, 1.42), 0.32, m)
-    g.beam((x, y - 1.1, 1.42), (x, y - 1.32, 1.26), 0.24, d)
-    g.box(x - 0.16, y + 0.35, 0.62, x + 0.16, y + 0.65, 0.8, pink)
-    for a in (-0.22, 0.22):
-        for b in (-0.62, 0.7):
-            g.beam((x + a, y + b, 0), (x + a, y + b, 0.8), 0.13, m)
-        g.beam((x + a * 0.7, y - 1.05, 1.56), (x + a * 1.3, y - 1.05, 1.68), 0.06, flat("#e8dcc0"))
+def cow(g, x, y, part, dark):
+    """Krowa ze szkieletem: przeżuwa, schyla się po siano i macha ogonem; part 0..1 to miejsce w cyklu."""
+    from rig import Rig
+    r = Rig("cow-base")
+    r.use("Idle", part)
+    s = math.sin(2 * math.pi * part)
+    r.aim("Neck", (0.1 * s, -0.75, -0.35 - 0.35 * s), "Head")
+    r.turn("Head", 14 * s)
+    r.turn("Tail", 22 * math.sin(2 * math.pi * part + 1), "Y")
+    for me in r.bake():
+        if dark:
+            a = me.color_attributes[0]
+            for c in a.data:
+                if c.color[0] > c.color[2] * 1.6:
+                    c.color = (*lin("#1f1b19")[:3], 1)
+        g.meshes.append((me, Matrix.Translation((x, y, 0.06)) @ Matrix.Scale(1.05, 4)))
+    r.drop()
 
 
 @item(3, 2)
@@ -244,21 +326,165 @@ def tractor(g):
     g.model("compact-tractor", 1.5, 1.0, 90, 1.0, 0.0, "#b3282d")
 
 
-@item(3, 3)
+def tuft(g, x, y, h, lean, stem, ear, r, thick=0.013):
+    a = r.uniform(0, 6.28)
+    tx, ty = x + math.cos(a) * lean, y + math.sin(a) * lean
+    g.beam((x, y, 0.02), (tx, ty, h), thick, stem)
+    if ear:
+        g.beam((tx, ty, h - 0.02), (tx + math.cos(a) * 0.03, ty + math.sin(a) * 0.03, h + 0.12), thick * 2.6, ear)
+
+
+def soil(g, color, ridge=0.045):
+    """Ziemia w redlinach wzdłuż osi x; zagon wystaje o włos, żeby sąsiednie się stykały."""
+    m, r = mat("soil", color), g.r
+    n = 8
+    for i in range(n):
+        y0, y1 = i * 2 / n - 0.004, (i + 1) * 2 / n + 0.004
+        c = (y0 + y1) / 2
+        g.quad([(-0.01, y0, 0), (2.01, y0, 0), (2.01, c, ridge), (-0.01, c, ridge)], m)
+        g.quad([(-0.01, c, ridge), (2.01, c, ridge), (2.01, y1, 0), (-0.01, y1, 0)], m)
+    for _ in range(60):
+        x, y, q = r.uniform(0, 1.95), r.uniform(0, 1.95), r.uniform(0.015, 0.04)
+        g.box(x, y, 0, x + q, y + q, ridge + q, m)
+
+
+def field(kind):
+    def fn(g):
+        r = g.r
+        cs = lambda *c: [flat(q, 0.95) for q in c]
+        if kind in ("wheat", "rye"):
+            soil(g, "#8a6c3e", 0.02)
+            stem = cs("#c9a650", "#bd9844", "#d3b460") if kind == "wheat" else cs("#a9a86a", "#9a9c5c", "#b7b57c")
+            ear = cs("#e0bd62", "#d4ab4a", "#ecd084") if kind == "wheat" else cs("#c9c48c", "#d5cf9c", "#bdb97c")
+            h, lean = (0.72, 0.05) if kind == "wheat" else (1.05, 0.12)
+            for i in range(16):
+                for k in range(34):
+                    tuft(g, (k + r.uniform(0, 1)) * 2 / 34, (i + 0.5) * 2 / 16 + r.uniform(-0.03, 0.03), h * r.uniform(0.86, 1.08), lean, r.choice(stem), r.choice(ear), r)
+        elif kind == "stubble":
+            soil(g, "#9c7f4c", 0.02)
+            ms = cs("#d3bb78", "#c4a866", "#dcc98d")
+            for i in range(16):
+                for k in range(20):
+                    tuft(g, (k + r.uniform(0, 1)) / 10, (i + 0.5) / 8, r.uniform(0.08, 0.15), 0.01, r.choice(ms), None, r, 0.016)
+            for _ in range(90):
+                x, y, a = r.uniform(0.1, 1.9), r.uniform(0.1, 1.9), r.uniform(0, 3.14)
+                g.beam((x, y, 0.04), (x + math.cos(a) * 0.16, y + math.sin(a) * 0.16, 0.06), 0.012, r.choice(ms))
+        elif kind == "sprout":
+            soil(g, "#674c33")
+            ms = cs("#7fb04f", "#6fa044", "#93c05e")
+            for i in range(8):
+                for k in range(18):
+                    for _ in range(3):
+                        tuft(g, (k + 0.5) / 9 + r.uniform(-0.02, 0.02), (i + 0.5) / 4, r.uniform(0.11, 0.18), 0.06, r.choice(ms), None, r, 0.018)
+        elif kind == "soil":
+            soil(g, "#6b5036", 0.07)
+        elif kind == "potato":
+            soil(g, "#664b32", 0.12)
+            ms, white = cs("#3f6f2c", "#4d8035", "#5a8f3e"), flat("#f2ecf4", 0.9)
+            for i in range(4):
+                for k in range(5):
+                    x, y = (k + 0.5) * 0.4 + r.uniform(-0.03, 0.03), (i + 0.5) / 2
+                    for _ in range(9):
+                        ball(g, x + r.uniform(-0.13, 0.13), y + r.uniform(-0.12, 0.12), r.uniform(0.14, 0.36), r.uniform(0.06, 0.1), r.choice(ms), 5)
+                    if r.random() < 0.5:
+                        ball(g, x + 0.03, y - 0.05, 0.46, 0.035, white, 5)
+        else:  # warzywa: kapusta, marchew, czerwona kapusta, sałata
+            soil(g, "#6b4f34")
+            for i, (a, b, q, step) in enumerate((("#8fbf6a", "#7fae5c", 0.17, 0.4), ("#4f8a36", "#68a548", 0.0, 0.14), ("#7d4a6a", "#94607f", 0.16, 0.4), ("#a5c94f", "#b7d862", 0.14, 0.34))):
+                y, x = (i + 0.5) / 2, step / 2
+                while x < 2:
+                    if q:
+                        ball(g, x, y, q * 0.75, q * 0.8, flat(a, 0.8), 8)
+                        for k in range(7):
+                            t = k * 0.9
+                            g.quad([(x + math.cos(t - 0.45) * q * 0.6, y + math.sin(t - 0.45) * q * 0.6, 0.05), (x + math.cos(t + 0.45) * q * 0.6, y + math.sin(t + 0.45) * q * 0.6, 0.05),
+                                    (x + math.cos(t + 0.35) * q * 1.4, y + math.sin(t + 0.35) * q * 1.4, q * 1.0), (x + math.cos(t - 0.35) * q * 1.4, y + math.sin(t - 0.35) * q * 1.4, q * 1.0)], flat(b, 0.8))
+                    else:
+                        g.cyl(x, y, 0.02, 0.09, 0.028, flat("#d9702a", 0.7), n=7)
+                        for _ in range(6):
+                            tuft(g, x, y, r.uniform(0.2, 0.34), 0.09, flat(r.choice([a, b]), 0.9), None, r, 0.016)
+                    x += step
+    return fn
+
+
+FIELDS = ("wheat", "rye", "potato", "veg", "sprout", "soil", "stubble")
+for _k in FIELDS:  # zagon 2 x 2 m na polu za podwórzem farmy; dwa obroty to dwa wyglądy
+    ITEMS[f"field_{_k}"] = (2, 2, field(_k))
+    FRAMES[f"field_{_k}"] = 1
+
+
+def big(name, w, d, model, scale, turn=0):
+    def fn(g):
+        g.model(model, w / 2, d / 2, turn, scale)
+    ITEMS[name] = (w, d, fn)
+    FRAMES[name] = 1
+
+
+big("yard_barn", 6, 7, "red-barn", 0.95)
+big("yard_house", 6, 5, "gabled-farmhouse", 0.95)
+big("yard_silo", 3, 3, "grain-silo", 1)
+big("yard_scarecrow", 1, 1, "scarecrow", 0.9)
+big("yard_bale", 1, 1, "hay-bale", 1)
+
+
+@item(1, 1)
+def yard_fence(g):
+    """Metr płotu wzdłuż tylnej krawędzi pola."""
+    m = mat("wood", "#a88f6c")
+    g.beam((0.5, 0.96, 0), (0.5, 0.96, 1.05), 0.08, m)
+    for z in (0.45, 0.85):
+        g.beam((-0.01, 0.96, z), (1.01, 0.96, z), 0.06, m)
+
+
+@item(4, 6)
+def harvester(g):
+    """Ten sam czerwony kombajn co na mapie, zmniejszony do skali podwórza."""
+    from harvester import combine
+    combine(g)
+    g.v = [(2 + x * 0.62, 2.95 + y * 0.62, z * 0.62) for x, y, z in g.v]
+
+
+@item(3, 3, frames=4)
 def milking(g):
-    """Stanowisko udojowe."""
-    m = flat(STEEL, 0.35, 0.7)
-    g.box(0.05, 0.05, 0, 2.95, 2.95, 0.03, flat("#c9b27a", 0.95))
-    for x in (0.1, 1.05, 2.0):
-        g.rail(x, 0.5, x, 2.7, 0, 1.15, m, 1.1)
-    cow(g, 0.58, 1.75, "#efeae0")
-    cow(g, 1.53, 1.75, "#7a4a30")
-    g.cyl(2.5, 1.9, 0.2, 1.5, 0.36, flat("#dfe4e6", 0.25, 0.6), n=24)
-    g.cyl(2.5, 1.9, 1.5, 1.66, 0.36, flat("#dfe4e6", 0.25, 0.6), 0.1, 24)
-    g.beam((0.4, 2.6, 1.5), (2.5, 2.6, 1.5), 0.07, m)
-    g.beam((2.5, 2.6, 1.5), (2.5, 1.9, 1.62), 0.07, m)
-    g.model("milk-churn", 2.3, 0.7, 0, 1.0)
-    g.model("milk-churn", 2.7, 0.9, 0, 1.0)
+    """Dwa stanowiska dla krów: ściółka, przegrody, żłób z sianem i dojarka rurociągowa."""
+    m, conc = flat("#b4bcc0", 0.3, 0.8), mat("concrete", "#a9a59b", 2.0, 2.0)
+    r = g.r
+    g.box(0.03, 0.05, 0, 2.97, 2.95, 0.05, conc)
+    g.box(0.08, 0.95, 0.05, 2.92, 2.85, 0.07, mat("soil", "#c9a860"))
+    straw = [flat(c, 0.95) for c in ("#d9bd74", "#c7a558", "#e6cf92")]
+    for _ in range(260):
+        x, y, a = r.uniform(0.15, 2.85), r.uniform(1.0, 2.8), r.uniform(0, 3.14)
+        dx, dy = math.cos(a) * 0.11, math.sin(a) * 0.11
+        g.beam((x - dx, y - dy, 0.08), (x + dx, y + dy, 0.08 + r.uniform(0, 0.05)), 0.012, r.choice(straw))
+    # żłób
+    g.box(0.05, 0.1, 0.05, 2.95, 0.18, 0.42, conc)
+    g.box(0.05, 0.72, 0.05, 2.95, 0.8, 0.5, conc)
+    for x in (0.05, 1.46, 2.87):
+        g.box(x, 0.18, 0.05, x + 0.08, 0.72, 0.42, conc)
+    for _ in range(300):
+        x, y, a = r.uniform(0.15, 2.85), r.uniform(0.22, 0.68), r.uniform(0, 3.14)
+        dx, dy, z = math.cos(a) * 0.09, math.sin(a) * 0.05, r.uniform(0.2, 0.44)
+        g.beam((x - dx, y - dy, z), (x + dx, y + dy, z + r.uniform(-0.04, 0.06)), 0.013, flat(r.choice(["#8f9a4a", "#a8a85a", "#c2b468"]), 0.95))
+    # przegrody z rur i karczownik
+    for x in (0.08, 1.5, 2.92):
+        g.beam((x, 0.8, 0.05), (x, 0.8, 1.75), 0.05, m)
+        g.beam((x, 0.8, 1.15), (x, 2.3, 1.15), 0.045, m)
+        g.beam((x, 2.3, 1.15), (x, 2.45, 0.95), 0.045, m)
+        g.beam((x, 2.45, 0.95), (x, 2.3, 0.6), 0.045, m)
+        g.beam((x, 2.3, 0.6), (x, 0.8, 0.6), 0.045, m)
+    g.beam((0.08, 0.8, 1.3), (2.92, 0.8, 1.3), 0.045, m)
+    # rurociąg mleczny z aparatami
+    g.beam((0.08, 0.8, 1.72), (2.92, 0.8, 1.72), 0.06, flat("#e9eef0", 0.15, 0.6))
+    for x in (1.5,):
+        g.cyl(x + 0.02, 0.95, 1.2, 1.55, 0.1, flat("#eef3f5", 0.1, 0.1), n=16)
+        g.cyl(x + 0.02, 0.95, 1.2, 1.38, 0.101, flat("#ffffff", 0.3), n=16)
+        g.beam((x, 0.95, 1.55), (x, 0.8, 1.72), 0.03, flat(DARK))
+        g.beam((x, 0.95, 1.2), (x - 0.25, 1.75, 0.62), 0.03, flat(DARK))
+    for x in (0.42, 1.92):
+        g.box(x, 0.755, 1.36, x + 0.5, 0.79, 1.6, flat(KEY))
+        g.box(x + 0.08, 0.745, 1.42, x + 0.42, 0.76, 1.54, flat("#f7f3ea"))
+    cow(g, 0.79, 1.72, FRAME / 4, True)
+    cow(g, 2.21, 1.72, (FRAME / 4 + 0.4) % 1, False)
 
 
 @item(3, 2)
@@ -389,6 +615,65 @@ def line(g):
     g.box(1.66, 0.74, 1.82, 1.86, 1.2, 1.85, glow("#ffffff", 4))
 
 
+@item(4, 2, frames=4)
+def packline(g):
+    """Linia pakująca: kosz z towarem, taśma, zamykarka i kartony na rolkach."""
+    s, dark = flat("#c9d0d3", 0.3, 0.7), flat("#24282b", 0.7)
+    go = FRAME / 4
+    for x in (0.95, 2.1, 3.0, 3.85):
+        for y in (0.62, 1.32):
+            g.beam((x, y, 0), (x, y, 0.72), 0.06, s)
+    g.box(0.75, 0.6, 0.7, 3.95, 1.35, 0.78, s, dark)
+    g.box(0.75, 0.56, 0.68, 3.95, 0.6, 0.84, flat(KEY))
+    for k in range(16):  # listwy taśmy i rolki
+        x = 0.8 + (k + go) * 0.2 % 3.1
+        g.box(x, 0.64, 0.78, x + 0.03, 1.31, 0.787, flat("#3b4247", 0.6))
+    # kosz zasypowy
+    for a, b in (((0.05, 0.45), (0.95, 0.45)), ((0.95, 0.45), (0.95, 1.5)), ((0.95, 1.5), (0.05, 1.5)), ((0.05, 1.5), (0.05, 0.45))):
+        c = (0.5, 0.97)
+        q = lambda p, k: (c[0] + (p[0] - c[0]) * k, c[1] + (p[1] - c[1]) * k)
+        g.quad([(*q(a, 0.4), 0.95), (*q(b, 0.4), 0.95), (*b, 1.65), (*a, 1.65)], s)
+        g.quad([(*b, 1.64), (*a, 1.64), (*q(a, 0.4), 0.96), (*q(b, 0.4), 0.96)], s)
+    for x in (0.1, 0.9):
+        for y in (0.5, 1.45):
+            g.beam((x, y, 0), (x, y, 1.6), 0.05, s)
+    r = g.r
+    for _ in range(70):
+        ball(g, r.uniform(0.15, 0.85), r.uniform(0.55, 1.4), 1.52 + r.uniform(0, 0.12), 0.075, flat(r.choice(["#b98d50", "#8fbf6a", "#d9772f"]), 0.7), 6)
+    # zamykarka
+    g.box(1.75, 0.45, 0.8, 1.85, 1.5, 1.75, flat("#eef0ef", 0.35))
+    g.box(2.45, 0.45, 0.8, 2.55, 1.5, 1.75, flat("#eef0ef", 0.35))
+    g.box(1.75, 0.45, 1.55, 2.55, 1.5, 1.95, flat("#eef0ef", 0.35))
+    g.box(1.8, 0.44, 1.62, 2.1, 0.45, 1.85, glow("#58c08a" if FRAME % 2 else "#4f9fd8", 1.4))
+    g.box(2.2, 0.43, 1.66, 2.45, 0.45, 1.8, flat(KEY))
+    h = 1.28 - 0.14 * abs(math.sin(math.pi * go))
+    g.box(1.95, 0.7, h, 2.35, 1.25, h + 0.12, dark)
+    for y in (0.85, 1.1):
+        g.beam((2.15, y, h + 0.1), (2.15, y, 1.6), 0.05, flat("#d5dadd", 0.2, 0.9))
+    g.cyl(2.15, 1.38, 1.95, 2.12, 0.035, flat("#e0b43a"), n=8)
+    # kartony jadą: przed zamykarką otwarte z towarem, za nią zaklejone
+    for k in range(4):
+        x = 0.95 + (k + go) * 0.72
+        if x > 3.45:
+            continue
+        box = flat("#bd9460", 0.9)
+        if x < 1.85:
+            for a in ((x, 0.76, x + 0.42, 0.78), (x, 1.16, x + 0.42, 1.18), (x, 0.76, x + 0.02, 1.18), (x + 0.4, 0.76, x + 0.42, 1.18)):
+                g.box(a[0], a[1], 0.79, a[2], a[3], 1.06, box)
+            for i in range(3):
+                for j in range(3):
+                    ball(g, x + 0.09 + i * 0.12, 0.85 + j * 0.12, 1.0, 0.065, flat(["#b98d50", "#8fbf6a", "#d9772f"][(i + j) % 3], 0.7), 6)
+        else:
+            g.box(x, 0.76, 0.79, x + 0.42, 1.18, 1.09, box)
+            g.box(x + 0.18, 0.755, 0.79, x + 0.24, 1.185, 1.096, flat("#e6dcc4", 0.6))
+            g.box(x + 0.05, 0.752, 0.86, x + 0.16, 0.76, 1.0, flat(KEY))
+    for k in range(3):  # gotowe kartony na palecie
+        g.box(2.75, 1.5, 0.1 + k * 0.3, 3.2, 1.92, 0.38 + k * 0.3, flat("#b58c58", 0.9))
+        if k < 2:
+            g.box(3.26, 1.5, 0.1 + k * 0.3, 3.71, 1.92, 0.38 + k * 0.3, flat("#c09a6a", 0.9))
+    g.box(2.7, 1.46, 0, 3.78, 1.96, 0.1, mat("wood", "#a5814f"))
+
+
 @item(5, 4)
 def robot(g):
     """Stanowisko spawania karoserii: robot i auto w kolorze firmy."""
@@ -420,7 +705,59 @@ FLOORS = {
     "wood": lambda g, m: [g.quad([(x, y / 5, 0), (x + 1, y / 5, 0), (x + 1, y / 5 + 0.2, 0), (x, y / 5 + 0.2, 0)], mat("wood", ["#b58a5c", "#a97e50", "#bf9466", "#b08456"][(x % 2 * 3 + y % 10 * 7) % 4])) for x in range(-4, 4) for y in range(-20, 20)],
     "stone": lambda g, m: checker(g, "#b9bcbb", "#adb1b0", 0.5),
     "concrete": lambda g, m: g.rect(-4, -4, 4, 4, 0, mat("concrete", "#a9aaa6", 2.0, 2.0)),
+    "dirt": lambda g, m: loose(g, "#94805c", ("#a8946e", "#7d6b4b", "#b5a27c"), 700, 0.045),
+    "cobble": lambda g, m: cobble(g),
+    "grass": lambda g, m: turf(g),
 }
+
+
+def tiled(n, seed, fn):
+    """To samo w każdym kaflu 2 x 2 pola, więc sąsiednie kafle się zgadzają."""
+    import random
+    r = random.Random(seed)
+    for _ in range(n):
+        x, y = r.uniform(0, 2), r.uniform(0, 2)
+        s = r.random()
+        for i in (-2, 0, 2):
+            for j in (-2, 0, 2):
+                fn(x + i, y + j, random.Random(s))
+
+
+def loose(g, base, stones, n, size):
+    g.rect(-4, -4, 4, 4, 0, flat(base, 0.95))
+
+    def one(x, y, r):
+        q = r.uniform(0.25, 1) ** 2 * size
+        ball(g, x, y, 0, q, flat(r.choice(stones), 0.95), 5)
+    tiled(n, 4, one)
+
+
+def cobble(g):
+    g.rect(-4, -4, 4, 4, 0, flat("#6f675a", 0.95))
+    import random
+    for i in range(-16, 16):
+        for j in range(-20, 20):
+            r = random.Random((i % 8) * 31 + (j % 10) * 7)
+            x, y = i * 0.25 + (0.125 if j % 2 else 0), j * 0.2
+            m = flat(r.choice(["#a29a8c", "#8f887b", "#b0a899", "#99917f"]), 0.85)
+            e, z = 0.022, 0.03 + r.uniform(0, 0.012)
+            lo = [(x + e, y + e), (x + 0.25 - e, y + e), (x + 0.25 - e, y + 0.2 - e), (x + e, y + 0.2 - e)]
+            up = [(x + 2 * e, y + 2 * e), (x + 0.25 - 2 * e, y + 2 * e), (x + 0.25 - 2 * e, y + 0.2 - 2 * e), (x + 2 * e, y + 0.2 - 2 * e)]
+            for k in range(4):
+                n = (k + 1) % 4
+                g.quad([(*lo[k], 0), (*lo[n], 0), (*up[n], z), (*up[k], z)], m)
+            g.quad([(*p, z) for p in up], m)
+
+
+def turf(g):
+    g.rect(-4, -4, 4, 4, 0, flat("#566e2c", 0.95))
+    ms = ["#6b8436", "#7a9440", "#5c7530", "#87a04a"]
+
+    def blade(x, y, r):
+        a, h = r.uniform(0, 6.28), r.uniform(0.05, 0.13)
+        c, s, m = math.cos(a), math.sin(a), flat(r.choice(ms), 0.95)
+        g.quad([(x - 0.012 * s, y + 0.012 * c, 0), (x + 0.012 * s, y - 0.012 * c, 0), (x + c * 0.05 + 0.004 * s, y + s * 0.05 - 0.004 * c, h), (x + c * 0.05 - 0.004 * s, y + s * 0.05 + 0.004 * c, h)], m)
+    tiled(1500, 8, blade)
 
 
 def checker(g, a, b, rough):
@@ -584,18 +921,31 @@ def shoot(label, obs, shadow, meta):
         bpy.data.objects.remove(o, do_unlink=True)
 
 
-def equipment(name, turn):
+def equipment(name, turn, frame=0):
+    global FRAME
+    FRAME = frame
     w, d, fn = ITEMS[name]
     g = Kit(name)
     fn(g)
     obs = [g.build(f"{name}_{turn}", sc.collection)] + studio.spawn(g, sc.collection)
+    for me, m in g.meshes:
+        ob = bpy.data.objects.new(name, me)
+        ob.matrix_world = m
+        sc.collection.objects.link(ob)
+        obs.append(ob)
     # po obrocie obrys znów zaczyna się w (0, 0) i biegnie w głąb gry, czyli ku -Y
     fw, fd = (d, w) if turn % 2 else (w, d)
     m = Matrix.Translation((fw / 2, -fd / 2, 0)) @ Matrix.Rotation(math.pi / 2 * turn, 4, "Z") @ Matrix.Translation((-w / 2, -d / 2, 0))
     bpy.context.view_layer.update()
     for o in obs:
         o.matrix_world = m @ o.matrix_world
-    shoot(f"{name}_{turn}", obs, True, {"w": fw, "d": fd})
+    if args.icons:
+        bpy.context.view_layer.update()
+        studio.icon(f"{args.out}/{name if name.startswith('goods_') else f'item_{name}'}.png", obs, 336, 240, args.samples)
+        for o in obs:
+            bpy.data.objects.remove(o, do_unlink=True)
+        return
+    shoot(f"{name}_{turn}" + (f".{frame}" if frame else ""), obs, True, {"w": fw, "d": fd})
 
 
 def flooring(name):
@@ -609,18 +959,24 @@ def flooring(name):
     bpy.data.objects.remove(ob, do_unlink=True)
 
 
-jobs = [("item", n, t) for n in ITEMS for t in range(4)]
+TURNS = {"yard_barn": 1, "yard_house": 1, "yard_silo": 1, "yard_scarecrow": 1, "yard_bale": 2, "yard_fence": 2, **{f"field_{k}": 2 for k in FIELDS}}  # reszta w czterech obrotach
+jobs = [("item", n, (t, f)) for n in ITEMS for t in range(TURNS.get(n, 4)) for f in range(FRAMES[n])]
 jobs += [("wall", f"wall_{s}_{side}_{k}", (s, side, k)) for s in WALLS for side in (0, 1) for k in ("plain", "window", "door")]
 jobs += [("floor", f, 0) for f in FLOORS] + [("person", p, 0) for p in PEOPLE]
+if args.icons:
+    from goods import GOODS
+    jobs = [("item", n, (0, 0)) for n in ITEMS if not n.startswith(("yard_", "field_", "harvester"))]
+    ITEMS.update({f"goods_{n}": (1, 1, fn) for n, fn in GOODS.items()})
+    jobs += [("item", f"goods_{n}", (0, 0)) for n in GOODS]
 if args.only:
     jobs = [j for j in jobs if any(j[1].startswith(p) or f"{j[0]}:" == p for p in args.only.split(","))]
 i, n = map(int, args.shard.split("/"))
 for kind, name, extra in jobs[i::n]:
-    label = {"item": f"{name}_{extra}", "floor": f"floor_{name}"}.get(kind, name)
-    if os.path.exists(f"{args.out}/{label}.json") and not args.force:
+    label = {"item": f"{name}_{extra[0]}" + (f".{extra[1]}" if extra[1] else "") if kind == "item" else "", "floor": f"floor_{name}"}.get(kind, name)
+    if not args.icons and os.path.exists(f"{args.out}/{label}.json") and not args.force:
         continue
     if kind == "item":
-        equipment(name, extra)
+        equipment(name, *extra)
     elif kind == "person":
         person(name)
     elif kind == "floor":

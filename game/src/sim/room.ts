@@ -2,7 +2,7 @@
 import type { Retailer, SiteType, Works } from '../world/catalog';
 import type { Retail } from './config';
 
-export type Machine = 'tractor' | 'milking' | 'oven' | 'saw' | 'bench' | 'cart' | 'furnace' | 'press' | 'pump' | 'reactor' | 'line' | 'robot';
+export type Machine = 'tractor' | 'milking' | 'packline' | 'oven' | 'saw' | 'bench' | 'cart' | 'furnace' | 'press' | 'pump' | 'reactor' | 'line' | 'robot';
 export type Decor = 'plant' | 'poster' | 'lounge' | 'vending';
 export type ItemKind = Retail | Machine | Decor | 'checkout' | 'rack';
 export type Turn = 0 | 1 | 2 | 3;
@@ -13,7 +13,7 @@ export interface Item {
   /** Przód patrzy na: 0 = +y, 1 = +x, 2 = -y, 3 = -x. */
   turn: Turn;
 }
-export type FloorStyle = 'tiles' | 'firm' | 'wood' | 'stone' | 'concrete';
+export type FloorStyle = 'tiles' | 'firm' | 'wood' | 'stone' | 'concrete' | 'dirt' | 'cobble';
 export type WallStyle = 'plaster' | 'firm' | 'wood' | 'brick' | 'steel';
 export interface Room {
   w: number;
@@ -40,14 +40,17 @@ const decor = (name: string, w: number, d: number, price: number, charm: number,
 export const ITEMS: Record<ItemKind, ItemDef> = {
   bread: shelf('Regał z pieczywem', 2, 1, 2500, 'Więcej półek z chlebem, więcej klientów po chleb.'),
   milk: shelf('Lodówka z nabiałem', 2, 1, 4500, 'Bez lodówki nie sprzedasz mleka.'),
+  spuds: shelf('Palety z ziemniakami', 2, 1, 1800, 'Ziemniaki w siatkach i workach, prosto z palety.'),
+  greens: shelf('Stoisko z warzywami', 2, 1, 2800, 'Skrzynki świeżych warzyw pod daszkiem.'),
   furniture: shelf('Ekspozycja mebli', 3, 2, 6000, 'Sofa i stolik, na których można usiąść.'),
   tools: shelf('Ściana z narzędziami', 2, 1, 3500, 'Młotki, klucze i skrzynki.'),
   tv: shelf('Regał z telewizorami', 2, 1, 5000, 'Włączone ekrany przyciągają wzrok.'),
   car: shelf('Podest z samochodem', 5, 3, 15_000, 'Nowy model w kolorze firmy.'),
   checkout: { name: 'Kasa', w: 2, d: 1, price: 3000, crew: 1, charm: 0, text: 'Jedna wystarcza na sześć stoisk. Kasjer stoi z tyłu, więc zostaw mu miejsce.' },
   rack: { name: 'Regał magazynowy', w: 2, d: 1, price: 2000, crew: 0, charm: 0, text: 'Magazyn większy o 20 t na każdy towar.' },
-  tractor: machine('Ciągnik', 3, 2, 14_000, 1, 'Każdy kolejny obrabia więcej pola.'),
-  milking: machine('Stanowisko udojowe', 3, 3, 16_000, 1, 'Dwie krowy i zbiornik na mleko.'),
+  tractor: machine('Ciągnik', 3, 2, 14_000, 1, 'Każdy kolejny ciągnik obrabia większe pole.'),
+  milking: machine('Stanowisko udojowe', 3, 3, 16_000, 1, 'Dwie krowy przy żłobie i dojarka.'),
+  packline: machine('Linia pakująca', 4, 2, 14_000, 1, 'Pakuje towar w kartony i worki.'),
   oven: machine('Piec piekarski', 3, 2, 15_000, 1, 'Piecze chleb przez cały dzień.'),
   saw: machine('Trak', 4, 2, 13_000, 2, 'Tnie kłody na deski.'),
   bench: machine('Stół montażowy', 2, 2, 14_000, 1, 'Stolarz składa na nim meble.'),
@@ -64,6 +67,8 @@ export const ITEMS: Record<ItemKind, ItemDef> = {
   lounge: decor('Kącik wypoczynkowy', 2, 1, 2200, 0.045, 'Fotele, na których można odpocząć.'),
 };
 export const FLOORS: Record<FloorStyle, { name: string; price: number; charm: number }> = {
+  dirt: { name: 'Ubita ziemia', price: 10, charm: 0 },
+  cobble: { name: 'Bruk', price: 110, charm: 0.03 },
   concrete: { name: 'Beton', price: 20, charm: 0 },
   tiles: { name: 'Płytki', price: 60, charm: 0.01 },
   wood: { name: 'Deski', price: 90, charm: 0.025 },
@@ -82,13 +87,13 @@ export const RACK_STORE = 20;
 export const WAGE = 3000; // zwykła pensja miesięczna
 export const WAGE_RANGE = [2000, 5000] as const;
 
-const RETAIL_KINDS: readonly string[] = ['bread', 'milk', 'furniture', 'tools', 'tv', 'car'];
+const RETAIL_KINDS: readonly string[] = ['bread', 'milk', 'spuds', 'greens', 'furniture', 'tools', 'tv', 'car'];
 export const isShelf = (k: ItemKind): k is Retail => RETAIL_KINDS.includes(k);
 export const isDecor = (k: ItemKind): k is Decor => ITEMS[k].charm > 0;
 
 export type Shop = Retailer;
 export const MACHINES: Record<Works, Machine> = {
-  farm: 'tractor', dairy: 'milking', mill: 'oven', sawmill: 'saw', furniture: 'bench', coal: 'cart', iron: 'cart', steel: 'furnace',
+  farm: 'tractor', dairy: 'milking', mill: 'oven', packer: 'packline', sawmill: 'saw', furniture: 'bench', coal: 'cart', iron: 'cart', steel: 'furnace',
   tools: 'press', oil: 'pump', chem: 'reactor', electro: 'line', carplant: 'robot',
 };
 
@@ -101,14 +106,15 @@ interface Plan {
   next: ItemKind[];
 }
 const PLANS: Record<Works | Retailer, Plan> = {
-  kiosk: { size: [7, 6], look: ['tiles', 'plaster'], items: ['bread', 'milk', 'checkout', 'plant'], more: 4, next: ['bread', 'milk'] },
-  supermarket: { size: [11, 9], look: ['tiles', 'plaster'], items: ['checkout', 'checkout', 'bread', 'bread', 'milk', 'milk', 'tools', 'tools', 'rack', 'plant', 'plant'], more: 4, next: ['bread', 'milk', 'tools', 'plant'] },
-  store: { size: [12, 10], look: ['wood', 'plaster'], items: ['checkout', 'checkout', 'bread', 'milk', 'tools', 'tv', 'furniture', 'plant', 'plant', 'poster'], more: 4, next: ['tv', 'tools', 'furniture'] },
-  mall: { size: [17, 12], look: ['stone', 'plaster'], items: ['checkout', 'checkout', 'checkout', 'bread', 'bread', 'milk', 'milk', 'tools', 'tools', 'tv', 'tv', 'furniture', 'furniture', 'plant', 'plant', 'plant', 'vending', 'poster', 'lounge'], more: 6, next: ['checkout', 'bread', 'milk', 'tools', 'tv', 'furniture', 'plant'] },
+  kiosk: { size: [8, 6], look: ['tiles', 'plaster'], items: ['bread', 'milk', 'greens', 'checkout', 'plant'], more: 5, next: ['bread', 'milk', 'checkout'] },
+  supermarket: { size: [13, 9], look: ['tiles', 'plaster'], items: ['checkout', 'checkout', 'bread', 'bread', 'milk', 'milk', 'greens', 'spuds', 'tools', 'tools', 'rack', 'plant', 'plant'], more: 5, next: ['checkout', 'bread', 'milk', 'greens', 'spuds', 'tools', 'plant'] },
+  store: { size: [14, 10], look: ['wood', 'plaster'], items: ['checkout', 'checkout', 'bread', 'milk', 'greens', 'spuds', 'tools', 'tv', 'furniture', 'plant', 'plant', 'poster'], more: 4, next: ['checkout', 'tv', 'tools', 'furniture'] },
+  mall: { size: [19, 12], look: ['stone', 'plaster'], items: ['checkout', 'checkout', 'checkout', 'bread', 'bread', 'milk', 'milk', 'greens', 'greens', 'spuds', 'tools', 'tools', 'tv', 'tv', 'furniture', 'furniture', 'plant', 'plant', 'plant', 'vending', 'poster', 'lounge'], more: 6, next: ['checkout', 'bread', 'milk', 'greens', 'tools', 'tv', 'furniture', 'plant'] },
   carshop: { size: [15, 10], look: ['stone', 'firm'], items: ['checkout', 'car', 'car', 'plant', 'plant', 'lounge', 'poster'], more: 7, next: ['car', 'plant'] },
-  farm: { size: [11, 7], look: ['concrete', 'wood'], items: ['tractor', 'tractor', 'rack'], more: 4, next: ['tractor'] },
+  farm: { size: [11, 7], look: ['dirt', 'wood'], items: ['tractor', 'tractor', 'rack'], more: 4, next: ['tractor'] },
   dairy: { size: [11, 8], look: ['concrete', 'wood'], items: ['milking', 'milking', 'rack'], more: 4, next: ['milking'] },
   mill: { size: [11, 7], look: ['tiles', 'brick'], items: ['oven', 'oven', 'rack', 'rack'], more: 4, next: ['oven'] },
+  packer: { size: [12, 7], look: ['tiles', 'steel'], items: ['packline', 'packline', 'rack', 'rack'], more: 5, next: ['packline'] },
   sawmill: { size: [12, 7], look: ['concrete', 'wood'], items: ['saw', 'saw', 'rack'], more: 5, next: ['saw'] },
   furniture: { size: [12, 7], look: ['wood', 'brick'], items: ['bench', 'bench', 'bench', 'rack', 'rack'], more: 4, next: ['bench', 'rack'] },
   coal: { size: [12, 7], look: ['concrete', 'steel'], items: ['cart', 'cart', 'cart', 'rack'], more: 4, next: ['cart'] },
@@ -120,6 +126,10 @@ const PLANS: Record<Works | Retailer, Plan> = {
   electro: { size: [13, 7], look: ['tiles', 'plaster'], items: ['line', 'line', 'rack', 'rack'], more: 5, next: ['line'] },
   carplant: { size: [16, 11], look: ['concrete', 'steel'], items: ['robot', 'robot', 'rack', 'rack'], more: 6, next: ['robot'] },
 };
+/** Farmę urządza się na zewnątrz: podwórze między zabudowaniami i pole obok, bez ścian. */
+export const isYard = (t: SiteType): boolean => t === 'farm';
+/** Nawierzchnie do wyboru; ziemia i bruk pasują tylko na podwórze. */
+export const floorsOf = (t: SiteType): FloorStyle[] => (Object.keys(FLOORS) as FloorStyle[]).filter((f) => (isYard(t) ? ['dirt', 'cobble', 'concrete', 'stone'] : ['tiles', 'firm', 'wood', 'stone', 'concrete']).includes(f));
 export const hasRoom = (t: SiteType): t is Works | Retailer => t in PLANS;
 
 export const footprint = (i: Pick<Item, 'kind' | 'turn'>): [number, number] => {

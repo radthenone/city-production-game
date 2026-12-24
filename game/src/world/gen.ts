@@ -1,5 +1,5 @@
 // Generator świata: morze, rzeka, jeziora, miasta z funkcjami, zakłady, drogi, kolej, pola i lasy.
-import { CITIES, CITY_ORDER, FOOT, KIOSKS, NAMES, RETAILERS, spread, type AdKind, type CityKind, type SiteType } from './catalog';
+import { CITIES, CITY_ORDER, FOOT, KIOSKS, NAMES, RETAILERS, isHub, spread, type AdKind, type CityKind, type SiteType, type Works } from './catalog';
 import { fbm, hash, Rng } from './rng';
 import { DIRS, findPath, type Cell } from './route';
 
@@ -57,6 +57,15 @@ export interface Deco {
   x: number;
   y: number;
 }
+/** Pole farmy albo pastwisko mleczarni. */
+export interface Plot {
+  site: string;
+  kind: 'field' | 'pasture';
+  x: number;
+  y: number;
+  w: number;
+  d: number;
+}
 export interface MapData {
   seed: number;
   n: number;
@@ -76,6 +85,7 @@ export interface MapData {
   stops: Cell[]; // środek toru przy stacji
   fields: Deco[];
   trees: Deco[];
+  plots: Plot[];
   seaSide: 0 | 1; // 0 = morze od +y, 1 = morze od +x
   quay: { x: number; y: number };
 }
@@ -86,6 +96,7 @@ const LOT = 2;
 const PLACE = 3;
 const FIELD = 4;
 const WOOD = 5;
+const PLOT = 6;
 
 const opp = (d: number) => d ^ 2;
 
@@ -453,7 +464,7 @@ function attempt(id: number, seed: number): MapData | null {
   }
 
   // --- kolej: drzewo rozpinające stacje i jedna pętla ----------------------------------------------
-  const solid = (x: number, y: number) => used[at(x, y)] === LOT || used[at(x, y)] === PLACE;
+  const solid = (x: number, y: number) => used[at(x, y)] === LOT || used[at(x, y)] === PLACE || used[at(x, y)] === PLOT;
   const water = (x: number, y: number) => land[at(x, y)]! <= 0.75;
   for (const t of seeRail) t.cells.forEach((c, i) => i && link(rail, t.cells[i - 1]!, c));
   const inTrack = new Set(seeRail.flatMap((t) => t.cells.map((c) => at(...c))));
@@ -645,10 +656,81 @@ function attempt(id: number, seed: number): MapData | null {
     }
     places.push({ id: 'airport', type: 'airport', city: capital.id, ...best, sprite: 'airport', grow: 0 });
   }
+  // --- pakowalnie, kolejne farmy, pola farm i pastwiska: też na końcu i bez losowania ------------------------
+  const plots: Plot[] = [];
+  {
+    /** Wolny prostokąt; pola i lasy ustępują miejsca. */
+    const wild = (x: number, y: number, w: number, d: number) => {
+      if (x < 2 || y < 2 || x + w > n - 2 || y + d > n - 2) return false;
+      for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) {
+        const q = at(i, j);
+        if (!dry(i, j) || road[q] || rail[q] || (used[q] !== FREE && used[q] !== FIELD && used[q] !== WOOD)) return false;
+      }
+      return true;
+    };
+    const extra = cities.flatMap((c): [Works, City][] => [
+      ...Array<[Works, City]>(c.kind === 'capital' || c.kind === 'farming' ? 2 : 1).fill(['packer', c]),
+      ['farm', c], ...(c.kind === 'port' || c.kind === 'mining' ? [['dairy', c] as [Works, City]] : []),
+    ]);
+    const cleared = new Set<number>();
+    extra.forEach(([type, c], k) => {
+      const start = hash(seed + 90, k, c.id) * 6.28;
+      for (let r = c.radius + 2; r < c.radius + 24; r += 0.5) for (let i = 0; i < 36; i++) {
+        const ang = start + (i / 36) * Math.PI * 2;
+        const turn = (hash(seed + 91, k, i) < 0.5 ? 0 : 1) as 0 | 1;
+        const [w, d] = size(type, turn);
+        const x = Math.round(c.x + Math.cos(ang) * r - w / 2);
+        const y = Math.round(c.y + Math.sin(ang) * r - d / 2);
+        if (!wild(x - 1, y - 1, w + 2, d + 2)) continue;
+        const gate: Cell = turn ? [x + w, y + (d >> 1)] : [x + (w >> 1), y + d];
+        mark(x, y, w, d, PLACE);
+        const way = build(gate, (a, b) => network.has(at(a, b)) && !paved[at(a, b)], [c.x, c.y]);
+        if (!way) {
+          mark(x, y, w, d, FREE);
+          continue;
+        }
+        for (const [a, b] of way) {
+          paved[at(a, b)] = used[at(a, b)] = forest[at(a, b)] = 0;
+          cleared.add(at(a, b));
+        }
+        flood(at(...gate));
+        addPlace(type, c.id, x, y, w, d, { turn, gate });
+        return;
+      }
+    });
+    const lay = (p: Place, kind: Plot['kind'], sizes: Cell[]) => {
+      let best: Plot | null = null;
+      let score = Infinity;
+      const [cx, cy] = [p.x + p.w / 2, p.y + p.d / 2];
+      for (const [w, d] of sizes) for (let y = p.y - d - 10; y <= p.y + p.d + 10; y++) for (let x = p.x - w - 10; x <= p.x + p.w + 10; x++) {
+        const v = Math.hypot(x + w / 2 - cx, y + d / 2 - cy) - w * d * 0.35;
+        if (v < score && wild(x, y, w, d)) [best, score] = [{ site: p.id, kind, x, y, w, d }, v];
+      }
+      if (!best) return;
+      mark(best.x, best.y, best.w, best.d, PLOT);
+      plots.push(best);
+    };
+    const field: Cell[] = [[6, 5], [5, 6], [5, 5], [6, 4], [4, 6], [5, 4], [4, 5], [4, 4], [4, 3], [3, 4], [3, 3]];
+    const meadow: Cell[] = [[5, 4], [4, 5], [4, 4], [4, 3], [3, 4], [3, 3]];
+    for (const p of places) if (p.type === 'dairy') lay(p, 'pasture', meadow);
+    for (const pass of [0, 1]) for (const p of places) if (p.type === 'farm') lay(p, 'field', pass ? field : field.slice(0, 9));
+    for (const f of plots) for (let j = f.y; j <= f.y + f.d; j++) for (let i = f.x; i <= f.x + f.w; i++) cleared.add(at(i, j));
+    // drzewa tuż przed zakładem zasłoniłyby go
+    for (const p of places) if (p.type in FOOT && !isHub(p.type) && !street[at(...p.gate)]) for (let j = p.y; j < p.y + p.d + 3; j++) for (let i = p.x; i < p.x + p.w + 3; i++) if (inside(i, j)) cleared.add(at(i, j));
+    const under = (q: number) => used[q] === PLACE || used[q] === PLOT || road[q]! > 0;
+    for (const list of [fields, trees]) for (let i = list.length - 1; i >= 0; i--) {
+      const { x, y } = list[i]!;
+      if (under(at(x, y)) || (list === trees && (cleared.has(at(x, y)) || hides(x, y)))) list.splice(i, 1);
+    }
+    for (const q of cleared) {
+      forest[q] = 0;
+      if (used[q] === WOOD) used[q] = FREE;
+    }
+  }
   for (const p of places) if (p.type === 'hq' || p.type === 'hqbig') {
     for (const l of cities[p.city]!.lots) if (l.x + l.w > p.x && l.y + l.d > p.y && l.x < p.x + p.w + 3 && l.y < p.y + p.d + 3) l.low = true;
   }
-  return { seed: id, n, land, forest, road, rail, street, paved, used, cities, places, stations, spots, stops, fields, trees, seaSide, quay };
+  return { seed: id, n, land, forest, road, rail, street, paved, used, cities, places, stations, spots, stops, fields, trees, plots, seaSide, quay };
 }
 
 /** Główne ulice (dojazdy do punktów i wyloty z miasta) istnieją od początku, a boczne powstają razem z zabudową wokół nich. */

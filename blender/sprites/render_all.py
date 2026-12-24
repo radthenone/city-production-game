@@ -18,6 +18,7 @@ ap.add_argument("--only", default="")
 ap.add_argument("--shard", default="0/1")
 ap.add_argument("--samples", type=int, default=72)
 ap.add_argument("--force", action="store_true")
+ap.add_argument("--icons", action="store_true", help="zamiast obrazków na mapę duże obrazki zakładów do okien gry")
 args = ap.parse_args()
 
 import city  # noqa: E402
@@ -30,13 +31,17 @@ ITEMS = {**city.ITEMS, **works.ITEMS, **firms.ITEMS, **town.ITEMS}
 os.makedirs(args.out, exist_ok=True)
 sc = studio.reset()
 i, n = map(int, args.shard.split("/"))
+# budynki, które gra pokazuje w oknach; reszta miasta nie potrzebuje dużych obrazków
+WINDOWS = "farm dairy mill packer sawmill furniture coal iron steel tools oil chem electro carplant kiosk supermarket store mall carshop hq port airport station billboard metro stop rise33 rise22"
+if args.icons and not args.only:
+    args.only = ",".join(WINDOWS.split())
 names = [k for k in ITEMS if not args.only or any(k.startswith(p) for p in args.only.split(","))]
-jobs = [(name, turn) for name in names for turn in range(ITEMS[name][5])]
+jobs = [(name, turn) for name in names for turn in range(1 if args.icons else ITEMS[name][5])]
 for name, turn in jobs[i::n]:
     w, d, zone, fn, k, _ = ITEMS[name]
     label = f"{name}_{turn}"
     meta = f"{args.out}/{label}.json"
-    if os.path.exists(meta) and not args.force:
+    if os.path.exists(f"{args.out}/{name}.png" if args.icons else meta) and not args.force:
         continue
     t = time.time()
     g = Mesh(f"{name}")
@@ -51,8 +56,13 @@ for name, turn in jobs[i::n]:
     for o in obs:
         o.matrix_world = m @ o.matrix_world
     fw, fd = (d, w) if turn else (w, d)
-    rect, sh = studio.sprite(args.out, label, obs, fw + fd, args.samples)
-    json.dump({"w": fw, "d": fd, "zone": zone, "rect": rect, "shadow": sh}, open(meta, "w"))
+    if args.icons:
+        bpy.context.view_layer.update()
+        studio.icon(f"{args.out}/{name}.png", obs, 800, 400, args.samples)
+        rect = [0, 0, 800, 400]
+    else:
+        rect, sh = studio.sprite(args.out, label, obs, fw + fd, args.samples)
+        json.dump({"w": fw, "d": fd, "zone": zone, "rect": rect, "shadow": sh}, open(meta, "w"))
     for o in obs:
         bpy.data.objects.remove(o, do_unlink=True)
     bpy.data.meshes.remove(bpy.data.meshes[label])

@@ -94,6 +94,10 @@ button:disabled { cursor: default; }
 .body p { margin: 4px 0; }
 .hint { color: var(--soft); font-size: 14px; }
 .num { font-variant-numeric: tabular-nums; }
+.ware { display: inline-block; width: 32px; height: 23px; margin: -4px 5px -4px -3px; object-fit: contain; vertical-align: middle; }
+.flow .ware { width: 50px; height: 36px; }
+.goodbox .ware { width: 48px; height: 34px; }
+.lines .ware { grid-row: 1 / 3; width: 66px; height: 47px; margin: -2px 0 -2px -4px; }
 .dot { display: inline-block; width: 11px; height: 11px; border-radius: 3px; margin-right: 6px; }
 .flow { margin-top: 10px; padding: 9px 11px; background: #f3efee; border-radius: 6px; }
 .flow > span { margin: 0 8px; color: var(--soft); }
@@ -113,6 +117,10 @@ dd { margin: 0; text-align: right; font-weight: 600; font-variant-numeric: tabul
 .link { display: block; padding: 5px 0; min-height: 32px; text-align: left; color: var(--teal-deep); font-weight: 600; text-decoration: underline; text-underline-offset: 3px; }
 .link:hover { color: var(--teal); }
 .places img { border-radius: 4px; }
+.lines { display: grid; gap: 6px; }
+.lines button { display: grid; grid-template-columns: auto 1fr; align-items: center; column-gap: 8px; padding: 8px 10px; border-radius: 6px; box-shadow: inset 0 0 0 2px var(--line); text-align: left; line-height: 1.25; }
+.lines [aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--teal); }
+.lines small { grid-column: 2; font-size: 13px; color: var(--soft); }
 .kinds { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 .kinds button { padding: 6px 8px 8px; border-radius: 6px; box-shadow: inset 0 0 0 2px var(--line); text-align: left; line-height: 1.25; }
 .kinds [aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--teal); }

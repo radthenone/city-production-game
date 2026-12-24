@@ -17,7 +17,7 @@ export const KINDS = {
 
 export const RETAILERS = ['kiosk', 'supermarket', 'store', 'mall', 'carshop'] as const;
 export type Retailer = (typeof RETAILERS)[number];
-export type Works = 'farm' | 'dairy' | 'mill' | 'sawmill' | 'furniture' | 'coal' | 'iron' | 'steel' | 'tools' | 'oil' | 'chem' | 'electro' | 'carplant';
+export type Works = 'farm' | 'dairy' | 'mill' | 'packer' | 'sawmill' | 'furniture' | 'coal' | 'iron' | 'steel' | 'tools' | 'oil' | 'chem' | 'electro' | 'carplant';
 /** Wspólne punkty, przez które towar jedzie za granicę i z powrotem. */
 export type Hub = 'port' | 'airport';
 export const isHub = (t: string): t is Hub => t === 'port' || t === 'airport';
@@ -26,7 +26,7 @@ export type SiteType = Works | Retailer | 'hq' | 'hqbig' | Hub;
 export const isHq = (t: string): boolean => t === 'hq' || t === 'hqbig';
 /** Obrys zakładu w polach przy ustawieniu frontem na +y; po obrocie boki się zamieniają. */
 export const FOOT: Record<SiteType | 'station', [number, number]> = {
-  farm: [3, 3], dairy: [3, 3], mill: [2, 2], sawmill: [3, 3], furniture: [3, 3], coal: [4, 4], iron: [4, 4], steel: [5, 4], tools: [3, 3],
+  farm: [3, 3], dairy: [3, 3], mill: [2, 2], packer: [3, 2], sawmill: [3, 3], furniture: [3, 3], coal: [4, 4], iron: [4, 4], steel: [5, 4], tools: [3, 3],
   oil: [3, 3], chem: [4, 3], electro: [3, 3], carplant: [5, 4],
   kiosk: [1, 1], supermarket: [2, 2], store: [2, 2], mall: [4, 3], carshop: [2, 2], hq: [2, 2], hqbig: [3, 3], port: [5, 4], airport: [12, 7], station: [4, 2],
 };
