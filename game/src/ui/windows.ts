@@ -1,10 +1,9 @@
 // Duże okna menu firmy: przegląd punktów, finanse, konkurencja, rynek, towary, transport, cele i pomoc.
-import { ADS, AD_DAYS, AD_KINDS, HQ, CITY_ROLE, DAYS_PER_MONTH, CARS, CAR_IDS, DESIGN_DAYS, FACELIFT, IMPORTS, LOAN_MAX, LOAN_STEP, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SITES, VEHICLES, type CarModel, type Product, type Retail } from '../sim/config';
-import { MAKER } from '../sim/rivals';
+import { ADS, AD_DAYS, AD_KINDS, HQ, CITY_ROLE, DAYS_PER_MONTH, CARS, CAR_IDS, DESIGN_DAYS, FACELIFT, IMPORTS, LINES, LOAN_MAX, LOAN_STEP, MAKERS, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SITES, VEHICLES, defOf, type CarModel, type Product, type Retail } from '../sim/config';
 import { GOALS, ME, total, type Company, type Ledger, type Sim } from '../sim/sim';
 import { ordersOf, type Deal } from '../sim/trade';
 import { tradeWindow } from './trade';
-import { CITIES, isHq, isHub, type SiteType } from '../world/catalog';
+import { CITIES, isHq, isHub, type SiteType, type Works } from '../world/catalog';
 import { badge, bar, cap, esc, firm, ICONS, int, live, many, pct, short, signed, swatch, tons, zl } from './parts';
 
 export type Tab = 'firm' | 'money' | 'rivals' | 'market' | 'goods' | 'transport' | 'trade' | 'cars' | 'ads' | 'goals' | 'help';
@@ -76,7 +75,7 @@ function firmWindow(sim: Sim, n: Names): string {
       const st = sim.site(p.id);
       return `<tr><td>${go(p.id, n.site(p.id))}</td><td>${live(() => pct(st.running))}</td><td>${live(() => signed(st.month))}</td><td>${live(() => signed(st.last))}</td><td class="t">${live(() => (st.running < 0.9 ? cap(n.why(p.id)) : 'Pełna moc'))}</td></tr>`;
     }).join('')}</table></div><p class="hint">Zakłady wysyłają towar do Twoich sklepów bez faktury, więc u nich widać tylko koszty. Zarobek liczy się w sklepach i w porcie.</p>`
-      : '<p>Nie masz jeszcze żadnego punktu. Na mapie białe etykiety z ceną oznaczają miejsca do kupienia. Dobry początek to farma mleczna i sklep w pobliżu.</p>'}`;
+      : '<p>Nie masz jeszcze żadnego punktu. Na mapie białe etykiety z ceną oznaczają miejsca do kupienia. Dobry początek to farma mleczna, pakowalnia i sklep w pobliżu.</p>'}`;
 }
 
 export const ranking = (sim: Sim): Company[] => [...sim.state.companies].sort((a, b) => Number(a.bankrupt) - Number(b.bankrupt) || sim.worth(b.id) - sim.worth(a.id));
@@ -170,14 +169,15 @@ function marketWindow(sim: Sim, city: number): string {
 }
 
 function goodsWindow(sim: Sim): string {
-  const made = (p: Product) => sim.map.places.reduce((a, q) => a + (q.type === MAKER[p] && sim.site(q.id).owner >= 0 ? sim.rate(q.id) * sim.site(q.id).running : 0), 0) * DAYS_PER_MONTH;
+  const made = (p: Product) => sim.map.places.reduce((a, q) => a + (sim.site(q.id).owner >= 0 && sim.def(q.id).recipe?.out === p ? sim.rate(q.id) * sim.site(q.id).running : 0), 0) * DAYS_PER_MONTH;
   const need = (p: Product) => (p in RETAIL ? sim.map.cities.reduce((a, c) => a + sim.demand(c.id, p as Retail), 0) * DAYS_PER_MONTH : null);
-  const where = (p: Product) => (Object.keys(SITES) as SiteType[]).filter((t) => !isHub(t) && !isHq(t) && SITES[t].accepts.includes(p)).map((t) => SITES[t].name.toLowerCase()).join(', ');
+  const where = (p: Product) => (Object.keys(SITES) as SiteType[]).filter((t) => !isHub(t) && !isHq(t) && (LINES[t as Works]?.list.some((l) => p in l.recipe.in) ?? SITES[t].accepts.includes(p))).map((t) => SITES[t].name.toLowerCase()).join(', ');
   return `<h2>Towary</h2><p>Kto co robi, z czego i gdzie to sprzedać. Ceny są za tonę.</p>
     <div class="wide"><table class="grid goods"><tr><th>Towar</th><th class="t">Powstaje w</th><th class="t">Z czego</th><th class="t">Kto przyjmie</th><th>Skup w porcie</th><th>Import</th><th>Zwykła cena w sklepie</th><th>Firmy robią miesięcznie</th><th>Klienci chcą miesięcznie</th></tr>${PRODUCT_IDS.map((p) => {
-      const parts = Object.entries(SITES[MAKER[p]].recipe!.in) as [Product, number][];
+      const { type, line } = MAKERS[p];
+      const parts = Object.entries(defOf(type, line).recipe!.in) as [Product, number][];
       const q = need(p);
-      return `<tr><td>${swatch(p)}${PRODUCTS[p].name}</td><td class="t"><button class="cell" data-do="show" data-a="${MAKER[p]}">${SITES[MAKER[p]].name}</button></td><td class="t">${parts.map(([i, k]) => `${PRODUCTS[i].name.toLowerCase()}${k === 1 ? '' : ` (${String(k).replace('.', ',')} t na tonę)`}`).join(', ') || 'z natury'}</td><td class="t">${where(p)}</td><td>${live(() => zl(sim.exportPrice(p)))}</td><td>${IMPORTS.includes(p) ? live(() => zl(sim.importPrice(p))) : ''}</td><td>${p in RETAIL ? zl(RETAIL[p as Retail].ref) : ''}</td><td>${live(() => tons(made(p)))}</td><td>${q === null ? '' : live(() => tons(need(p)!))}</td></tr>`;
+      return `<tr><td>${swatch(p)}${PRODUCTS[p].name}</td><td class="t"><button class="cell" data-do="show" data-a="${type}">${SITES[type].name}</button></td><td class="t">${parts.map(([i, k]) => `${PRODUCTS[i].name.toLowerCase()}${k === 1 ? '' : ` (${String(k).replace('.', ',')} t na tonę)`}`).join(', ') || 'z natury'}</td><td class="t">${where(p)}</td><td>${live(() => zl(sim.exportPrice(p)))}</td><td>${IMPORTS.includes(p) ? live(() => zl(sim.importPrice(p))) : ''}</td><td>${p in RETAIL ? zl(RETAIL[p as Retail].ref) : ''}</td><td>${live(() => tons(made(p)))}</td><td>${q === null ? '' : live(() => tons(need(p)!))}</td></tr>`;
     }).join('')}</table></div>`;
 }
 
@@ -253,7 +253,8 @@ function helpWindow(sim: Sim, asking: boolean): string {
   return `<h2>Jak grać</h2><div class="cols"><div>
     <p>Kupuj zakłady i sklepy, woź między nimi towar i zarabiaj na sprzedaży. Inne firmy robią to samo i wykupują punkty w okolicy. Budynki każdej firmy mają obrys w jej kolorze.</p>
     <h3>Na początek</h3>
-    <p>Kup farmę mleczną i mały sklep albo supermarket w pobliżu. W panelu farmy kup furgon i wyślij mleko do sklepu. Potem sięgnij po pieczywo, meble, narzędzia, telewizory, a na końcu samochody.</p>
+    <p>Kup farmę mleczną, pakowalnię i mały sklep w pobliżu. W panelu farmy kup furgon i wyślij mleko do pakowalni, a z pakowalni do sklepu. Tak samo działają ziemniaki i warzywa z pól, a zboże idzie do młyna. Potem sięgnij po pieczywo, meble, narzędzia, telewizory, a na końcu samochody.</p>
+    <p>Punkt na poziomie 1 wysyła towar do jednego punktu, na 2 do dwóch, a na 3 do trzech. Jedną trasę może obsługiwać wiele pojazdów.</p>
     <h3>Centrala i miasta</h3>
     <p>Od wielkości centrali zależy, ile punktów możesz mieć. Rozbuduj ją albo kup większy teren. Miejsca pracy w centrali i pełne półki w sklepach przyciągają mieszkańców, więc miasto się rozrasta i powstają w nim nowe punkty.</p>
     <h3>Wnętrza</h3>

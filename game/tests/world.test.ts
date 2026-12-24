@@ -88,13 +88,26 @@ describe('generator świata', () => {
   it('nic nie stoi na drodze, w wodzie ani na innym budynku', () => {
     for (const m of maps) {
       const taken = new Set<number>();
-      const boxes = [...m.places, ...m.stations, ...m.cities.flatMap((c) => c.lots), ...m.spots.filter((q) => q.kind === 'billboard' || q.kind === 'metro').map((q) => ({ ...q, w: 1, d: 1 }))];
+      const boxes = [...m.places, ...m.stations, ...m.cities.flatMap((c) => c.lots), ...m.spots.filter((q) => q.kind === 'billboard' || q.kind === 'metro').map((q) => ({ ...q, w: 1, d: 1 })), ...m.plots];
       for (const b of boxes) for (let j = b.y; j < b.y + b.d; j++) for (let i = b.x; i < b.x + b.w; i++) {
         const q = j * m.n + i;
         expect(taken.has(q)).toBe(false);
         expect(m.road[q]! + m.rail[q]!).toBe(0);
         expect(m.land[q]!).toBeGreaterThan(0);
         taken.add(q);
+      }
+    }
+  });
+});
+
+describe('pola', () => {
+  it('każda farma ma dwa pola, a każda mleczarnia pastwisko, i to blisko', () => {
+    for (const m of maps) {
+      expect(m.places.filter((p) => p.type === 'packer').length).toBeGreaterThanOrEqual(m.cities.length);
+      for (const p of m.places.filter((q) => q.type === 'farm' || q.type === 'dairy')) {
+        const mine = m.plots.filter((q) => q.site === p.id);
+        expect(mine.length).toBe(p.type === 'farm' ? 2 : 1);
+        for (const q of mine) expect(Math.hypot(q.x + q.w / 2 - p.x - p.w / 2, q.y + q.d / 2 - p.y - p.d / 2)).toBeLessThan(20);
       }
     }
   });

@@ -1,7 +1,7 @@
 // Symulacja gospodarki i transportu wielu firm. Nie zna WebGL ani DOM, więc da się ją testować.
 import {
   ADS, AD_DAYS, BOX, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, COLORS, DAY_SECONDS, DAYS_PER_MONTH, IMPORT_MARKUP, IMPORTS, LEVELS, LEVELS_AI, LOAD_SPEED, LOAN_MAX, LOAN_RATE, LOAN_STEP, LOCAL_PULL,
-  CARS, CAR_IDS, DESIGN_DAYS, FACELIFT, WAGONS_MAX, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SELL_BACK, SITES, START_MONEY, VEHICLES, WORKS_STORE, type CarModel, type Difficulty, type Product, type Retail, type SiteDef, type VehicleKind,
+  CARS, CAR_IDS, DESIGN_DAYS, FACELIFT, WAGONS_MAX, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SELL_BACK, SITES, START_MONEY, LINES, SOW_DAYS, defOf, VEHICLES, WORKS_STORE, type CarModel, type Difficulty, type Product, type Retail, type SiteDef, type VehicleKind,
 } from './config';
 import { CITIES, isHq, isHub, spread, type Hub, type Retailer, type SiteType, type Works } from '../world/catalog';
 import type { City, MapData, Place, Spot } from '../world/gen';
@@ -43,6 +43,10 @@ export interface SiteState {
   cars: Partial<Record<CarModel, number>>;
   /** Model, który składa fabryka samochodów. */
   model: CarModel;
+  /** Wybrana linia: zasiew, rodzaj mąki albo pakowany towar (numer z `LINES`). */
+  line: number;
+  /** Dzień, w którym nowy zasiew zacznie dawać plony. */
+  sown: number;
   running: number; // 0..1, wygładzone wykorzystanie mocy
   price: Partial<Record<Retail, number>>;
   sales: Partial<Record<Retail, number>>; // t dziennie, wygładzone
@@ -106,7 +110,7 @@ export interface News {
   text: string;
 }
 export interface State {
-  version: 7;
+  version: 9;
   world: number; // numer świata: z niego powstaje cała mapa
   day: number;
   difficulty: Difficulty;
@@ -144,7 +148,7 @@ const emptyLedger = (): Ledger => ({ shop: 0, export: 0, import: 0, freight: 0, 
 export const total = (l: Ledger, invest = false): number => l.shop + l.export + l.import + l.freight + l.upkeep + l.wages + l.ads + l.vehicles + l.interest + (invest ? l.invest : 0);
 const perRetail = (v: (p: Retail) => number) => Object.fromEntries(RETAIL_IDS.map((p) => [p, v(p)])) as Record<Retail, number>;
 
-const blank = (p: Place, owner = -1): SiteState => ({ owner, level: 1, stock: {}, cars: {}, model: 'mini', running: 0, price: {}, sales: {}, month: 0, last: 0, open: p.grow > 0 ? -1 : 0, build: null, room: null, staff: null, wage: WAGE });
+const blank = (p: Place, owner = -1): SiteState => ({ owner, level: 1, stock: {}, cars: {}, model: 'mini', line: 0, sown: 0, running: 0, price: {}, sales: {}, month: 0, last: 0, open: p.grow > 0 ? -1 : 0, build: null, room: null, staff: null, wage: WAGE });
 
 export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
   const colors = COLORS.filter((c) => c !== f.color);
@@ -168,16 +172,27 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
     sites[p.id] = blank(p, owner);
   }
   return {
-    version: 7, world: map.seed, day: 0, difficulty: f.difficulty, companies,
+    version: 9, world: map.seed, day: 0, difficulty: f.difficulty, companies,
     cities: map.cities.map((c) => ({ population: CITIES[c.kind].population, coming: 0, local: perRetail((p) => RETAIL[p].ref), served: perRetail(() => 0) })),
     sites, vehicles: [], trains: [], ads: [], orders: [], abroad: {}, nextId: 1, exportMod: Object.fromEntries(PRODUCT_IDS.map((p) => [p, 1])) as Record<Product, number>,
     goals: [], news: [], seed: map.seed ^ 0x5bd1e995,
   };
 }
 
-/** Zapis ze starszej wersji: fabryczne wnętrza, jeden model auta, a pociągi firm zamieniają się we własne wagony. */
+/** Zapis ze starszej wersji: fabryczne wnętrza, jeden model auta, pociągi firm zamieniają się we własne wagony, a mleko z farmy czeka na pakowanie. */
 export function upgradeSave(s: State): State {
-  for (const st of Object.values(s.sites)) Object.assign(st, { room: st.room ?? null, staff: st.staff ?? null, wage: st.wage ?? WAGE, cars: st.cars ?? {}, model: st.model ?? 'mini' });
+  for (const st of Object.values(s.sites)) Object.assign(st, { room: st.room ?? null, staff: st.staff ?? null, wage: st.wage ?? WAGE, cars: st.cars ?? {}, model: st.model ?? 'mini', line: st.line ?? 0, sown: st.sown ?? 0 });
+  for (const [id, st] of Object.entries(s.sites)) {
+    if (!id.startsWith('dairy') || st.stock.milk === undefined) continue;
+    st.stock.rawmilk = st.stock.milk;
+    delete st.stock.milk;
+  }
+  for (const c of s.companies) for (const p of RETAIL_IDS) c.sold[p] ??= 0;
+  for (const c of s.cities) for (const p of RETAIL_IDS) {
+    c.local[p] ??= RETAIL[p].ref;
+    c.served[p] ??= 0;
+  }
+  for (const p of PRODUCT_IDS) s.exportMod[p] ??= 1;
   for (const c of s.companies) {
     for (const l of [c.month, c.lastMonth]) Object.assign(l, { wages: l.wages ?? 0, freight: l.freight ?? 0 });
     c.boxes ??= 0;
@@ -198,7 +213,12 @@ export function upgradeSave(s: State): State {
     Object.assign(v, { kind: 'wagon', count: old[0]!, cargo: 0, phase: 'loading', wait: 0 });
     s.companies[v.owner]!.money += Math.max(0, old[1]! - old[0]! * VEHICLES.wagon.price);
   }
-  return Object.assign(s, { version: 7 });
+  // dawniej punkt mógł wysyłać towar wszędzie: dostaje poziom, który pozwala obsłużyć dotychczasowe trasy
+  if (s.version < 9) for (const [id, st] of Object.entries(s.sites)) {
+    const to = new Set(s.vehicles.filter((v) => v.from === id && v.owner === st.owner).map((v) => v.to));
+    if (st.owner >= 0 && id !== 'port' && id !== 'airport') st.level = Math.max(st.level, Math.min(LEVELS.length, to.size));
+  }
+  return Object.assign(s, { version: 9 });
 }
 
 export interface Goal {
@@ -209,11 +229,12 @@ export interface Goal {
   done: (sim: Sim) => boolean;
 }
 export const GOALS: Goal[] = [
-  { id: 'works', text: 'Kup pierwszy zakład, na przykład farmę mleczną', reward: 0, show: 'dairy', done: (s) => s.sitesOf(ME).some((p) => !!SITES[p.type as SiteType].recipe) },
+  { id: 'works', text: 'Kup pierwszy zakład, na przykład farmę', reward: 0, show: 'farm', done: (s) => s.sitesOf(ME).some((p) => !!SITES[p.type as SiteType].recipe) },
   { id: 'shop', text: 'Kup sklep', reward: 5_000, show: 'kiosk', done: (s) => s.sitesOf(ME).some((p) => !!SITES[p.type as SiteType].pull) },
-  { id: 'route', text: 'Sprzedaj pierwszy towar we własnym sklepie', reward: 10_000, show: 'dairy', done: (s) => RETAIL_IDS.some((p) => s.me.sold[p] > 0) },
+  { id: 'pack', text: 'Kup pakowalnię: mleko, ziemniaki i warzywa muszą przez nią przejść przed sklepem', reward: 10_000, show: 'packer', done: (s) => s.sitesOf(ME).some((p) => p.type === 'packer') },
+  { id: 'route', text: 'Sprzedaj pierwszy towar we własnym sklepie', reward: 10_000, show: 'kiosk', done: (s) => RETAIL_IDS.some((p) => s.me.sold[p] > 0) },
   { id: 'inside', text: 'Zajrzyj do środka swojego punktu i dostaw coś od siebie', reward: 10_000, done: (s) => s.sitesOf(ME).some((p) => s.site(p.id).room) },
-  { id: 'food', text: 'Sprzedaj 100 ton jedzenia', reward: 25_000, show: 'supermarket', done: (s) => s.me.sold.bread + s.me.sold.milk >= 100 },
+  { id: 'food', text: 'Sprzedaj 100 ton jedzenia', reward: 25_000, show: 'supermarket', done: (s) => s.me.sold.bread + s.me.sold.milk + s.me.sold.spuds + s.me.sold.greens >= 100 },
   { id: 'train', text: 'Doczep własny wagon do pociągu', reward: 20_000, done: (s) => s.state.vehicles.some((v) => v.owner === ME && VEHICLES[v.kind].rail) },
   { id: 'cities', text: 'Miej sklepy w 3 miastach', reward: 30_000, show: 'store', done: (s) => new Set(s.sitesOf(ME).filter((p) => SITES[p.type as SiteType].pull).map((p) => p.city)).size >= 3 },
   { id: 'ad', text: 'Wykup reklamę w mieście, w którym masz sklep', reward: 10_000, done: (s) => s.state.ads.some((a) => a.owner === ME && s.sitesOf(ME).some((p) => p.city === s.spot(a.spot).city && SITES[p.type as SiteType].pull)) },
@@ -250,6 +271,7 @@ export class Sim {
     this.spots = new Map(map.spots.map((q) => [q.id, q]));
     for (const a of state.ads) this.contracts.set(a.spot, a);
     this.countAds();
+    this.packMilk();
     if (!state.trains.length) state.trains = startTrains(this.net);
   }
 
@@ -275,7 +297,7 @@ export class Sim {
   }
 
   def(id: string): SiteDef {
-    return SITES[this.type(id)];
+    return defOf(this.type(id), this.state.sites[id]!.line);
   }
 
   city(id: string): City {
@@ -572,7 +594,7 @@ export class Sim {
   /** Wydajność w t dziennie: maszyny, do których da się dojść, i załoga, która je obsługuje. */
   rate(id: string, level = this.site(id).level): number {
     const { recipe } = this.def(id);
-    if (!recipe) return 0;
+    if (!recipe || this.site(id).sown > this.state.day) return 0;
     return recipe.rate * LEVELS[level - 1]!.rate * this.bonus(id) * Math.min(1.8, this.stats(id).machines / this.norm(id).machines) * this.service(id) * (recipe.out === 'car' ? CARS[this.site(id).model].pace : 1);
   }
 
@@ -672,7 +694,7 @@ export class Sim {
     const mine = this.map.places.filter((p) => this.usable(p.id, who));
     for (const a of mine) {
       if (only && a.id !== only) continue;
-      const recipe = SITES[a.type as SiteType].recipe;
+      const { recipe } = this.def(a.id);
       const goods = isHub(a.type) ? this.hubGoods(a.type, who) : recipe ? [recipe.out] : [];
       for (const product of goods) for (const b of mine) {
         if (b === a || (isHub(a.type) && isHub(b.type)) || !this.def(b.id).accepts.includes(product) || (rail && a.city === b.city)) continue;
@@ -680,6 +702,18 @@ export class Sim {
       }
     }
     return out;
+  }
+
+  /** Dokąd punkt już wysyła towar; `except` pomija pojazd, któremu właśnie zmieniamy trasę. */
+  outlets(from: string, who = ME, except = -1): string[] {
+    return [...new Set(this.state.vehicles.filter((v) => v.owner === who && v.from === from && v.id !== except).map((v) => v.to))];
+  }
+
+  /** Punkt na poziomie 1 zaopatruje jeden punkt, na 2 dwa, a na 3 trzy. Port i lotnisko wydają towar wszystkim. */
+  canServe(from: string, to: string, who = ME, except = -1): boolean {
+    if (isHub(this.type(from))) return true;
+    const now = this.outlets(from, who, except);
+    return now.includes(to) || now.length < this.site(from).level;
   }
 
   /** Długość trasy w metrach. */
@@ -748,6 +782,76 @@ export class Sim {
     this.site(id).model = m;
     this.changes++;
     return true;
+  }
+
+  // --- linie: zasiew, mąka, pakowany towar -------------------------------------------------
+  /** Koszt zmiany; świeżo kupiony punkt, który jeszcze nic nie zrobił, przestawia się za darmo. */
+  linePrice(id: string): number {
+    const { stock, running } = this.site(id);
+    const fresh = running < 0.05 && Object.values(stock).every((q) => q < 0.5);
+    return fresh ? 0 : (LINES[this.type(id) as Works]?.price ?? 0);
+  }
+
+  /** Nowa linia: resztki starego towaru idą na tani skup, a pojazdy dostają trasę, na której mają co wozić. */
+  setLine(id: string, line: number, who = ME): boolean {
+    const st = this.site(id);
+    const lines = LINES[this.type(id) as Works];
+    const cost = this.linePrice(id);
+    if (st.owner !== who || !lines?.list[line] || line === st.line || !this.spend(who, cost, 'invest')) return false;
+    st.line = line;
+    if (this.type(id) === 'farm' && cost) st.sown = Math.floor(this.state.day) + SOW_DAYS;
+    const { recipe, accepts } = this.def(id);
+    const keep = new Set<Product>([...accepts, recipe!.out]);
+    for (const [p, q] of Object.entries(st.stock) as [Product, number][]) {
+      if (keep.has(p)) continue;
+      this.book(who, 'export', q * this.exportPrice(p) * 0.6);
+      delete st.stock[p];
+    }
+    for (const v of this.state.vehicles.filter((q) => q.owner === who && (q.from === id || q.to === id))) this.redirect(v);
+    this.changes++;
+    return true;
+  }
+
+  /** Pojazd, którego towaru już nikt na trasie nie robi albo nie przyjmuje, dostaje najbliższy sensowny cel. */
+  private redirect(v: Vehicle): void {
+    const goods = this.routes(v.kind, v.from, v.owner);
+    if (goods.some((r) => r.to === v.to && r.product === v.product)) return;
+    const near = goods.sort((a, b) => this.far(v.from, a.to) - this.far(v.from, b.to));
+    const own = near.filter((r) => !isHub(this.type(v.from)) || r.product === v.product);
+    // najpierw cel, który ten punkt po zmianie już zaopatruje, żeby nie przekroczyć jego poziomu
+    const busy = new Set(this.state.vehicles.filter((o) => o !== v && o.owner === v.owner && o.from === v.from && own.some((r) => r.to === o.to && r.product === o.product)).map((o) => o.to));
+    if (!isHub(this.type(v.from)) && busy.size >= this.site(v.from).level) own.splice(0, own.length, ...own.filter((r) => busy.has(r.to)));
+    const r = own.find((q) => q.to === v.to) ?? own.find((q) => !isHub(this.type(q.to))) ?? own[0];
+    if (r) this.assign(v, r);
+    else this.sellVehicle(v.id);
+  }
+
+  /** Zapis sprzed pakowalni: firma wożąca mleko prosto z farmy dostaje najbliższą wolną pakowalnię, a każdy pojazd partnera na drugi odcinek. */
+  private packMilk(): void {
+    const old = this.state.vehicles.filter((v) => v.product === 'milk' && this.type(v.from) === 'dairy');
+    for (const v of old) {
+      const { from, to } = v;
+      const near = this.map.places.filter((p) => p.type === 'packer').sort((a, b) => this.far(from, a.id) - this.far(from, b.id));
+      const packer = near.find((p) => this.site(p.id).owner === v.owner) ?? near.find((p) => this.site(p.id).owner < 0);
+      this.detach(v);
+      Object.assign(v, { product: 'rawmilk', to: 'port', cargo: 0, phase: 'loading', wait: 0, blocked: 0 });
+      if (packer) {
+        if (this.site(packer.id).owner < 0) {
+          this.site(packer.id).owner = v.owner;
+          if (v.owner === ME) this.notices.push({ text: `Mleko trafia teraz do sklepów w kartonach. Dostajesz pakowalnię: ${this.city(packer.id).name}`, tone: 'good' });
+        }
+        // wagon nie pojedzie do punktu w tym samym mieście, więc pierwszy odcinek robi furgon
+        if (VEHICLES[v.kind].rail && packer.city === this.place(from).city) Object.assign(v, { from: packer.id, to, product: 'milk' });
+        else v.to = packer.id;
+        const first = v.from === from;
+        const kind = v.kind === 'wagon' ? 'truck_small' : v.kind;
+        const extra: Vehicle = { ...v, id: this.state.nextId++, kind, count: 1, ...(first ? { from: packer.id, to, product: 'milk' as Product } : { from, to: packer.id, product: 'rawmilk' as Product }) };
+        extra.s = this.path(extra).length;
+        this.state.vehicles.push(extra);
+      }
+      v.s = this.path(v).length;
+    }
+    if (old.length) this.changes++;
   }
 
   /** Zapas aut z podziałem na modele. */
@@ -837,11 +941,12 @@ export class Sim {
     return false;
   }
 
-  buySite(id: string, who = ME): boolean {
+  buySite(id: string, who = ME, line = 0): boolean {
     const st = this.site(id);
     const { price } = this.def(id);
     if (st.owner >= 0 || price === 0 || !this.isOpen(id) || !this.slot(who) || !this.spend(who, price, 'invest')) return false;
     st.owner = who;
+    st.line = line;
     this.changes++;
     this.report(who, `kupuje: ${this.name(id)}`);
     return true;
@@ -872,7 +977,7 @@ export class Sim {
   }
 
   private free(id: string): void {
-    Object.assign(this.site(id), { owner: -1, level: 1, stock: {}, cars: {}, model: 'mini', running: 0, price: {}, sales: {}, month: 0, last: 0, build: null, room: null, staff: null, wage: WAGE });
+    Object.assign(this.site(id), { owner: -1, level: 1, stock: {}, cars: {}, model: 'mini', line: 0, sown: 0, running: 0, price: {}, sales: {}, month: 0, last: 0, build: null, room: null, staff: null, wage: WAGE });
     this.rooms.delete(id);
     this.changes++;
   }
@@ -893,7 +998,7 @@ export class Sim {
   buyVehicle(kind: VehicleKind, r: Route, who = ME, count = 1): Vehicle | null {
     const ok = this.routes(kind, r.from, who).some((q) => q.to === r.to && q.product === r.product);
     const n = VEHICLES[kind].rail ? Math.min(WAGONS_MAX, Math.max(1, Math.round(count))) : 1;
-    if (!ok || !this.spend(who, VEHICLES[kind].price * n, 'invest')) return null;
+    if (!ok || !this.canServe(r.from, r.to, who) || !this.spend(who, VEHICLES[kind].price * n, 'invest')) return null;
     const v: Vehicle = { id: this.state.nextId++, owner: who, kind, ...r, count: n, train: -1, model: null, cargo: 0, phase: 'loading', s: 0, wait: 0, blocked: 0, moving: false };
     v.s = this.path(v).length; // nowy pojazd stoi od razu przy załadunku
     this.state.vehicles.push(v);
@@ -902,11 +1007,15 @@ export class Sim {
 
   reroute(id: number, r: Route): boolean {
     const v = this.vehicle(id);
-    if (!v || !this.routes(v.kind, r.from, v.owner).some((q) => q.to === r.to && q.product === r.product)) return false;
+    if (!v || !this.routes(v.kind, r.from, v.owner).some((q) => q.to === r.to && q.product === r.product) || !this.canServe(r.from, r.to, v.owner, id)) return false;
+    this.assign(v, r);
+    return true;
+  }
+
+  private assign(v: Vehicle, r: Route): void {
     this.detach(v);
     Object.assign(v, r, { cargo: 0, model: null, phase: 'loading', wait: 0, blocked: 0 });
     v.s = this.path(v).length;
-    return true;
   }
 
   private detach(v: Vehicle): void {

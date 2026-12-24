@@ -156,7 +156,7 @@ export class Scene {
     }
   }
 
-  private sprite(list: List, name: string, x: number, y: number, key: number, light = 1): void {
+  sprite(list: List, name: string, x: number, y: number, key: number, light = 1): void {
     const s = this.atlas.sprites[name];
     if (!s) return;
     const [layer, u, v, w, h] = s.box;
@@ -203,6 +203,7 @@ export class Scene {
     const n = map.n;
     const tram = new Map(map.cities.flatMap((c) => c.tram.map(([x, y]) => [y * n + x, c.tram[0]![1] === c.tram[1]?.[1] ? 10 : 5] as const)));
     for (const f of map.fields) this.sprite(g, f.sprite, f.x, f.y, f.x + f.y);
+    for (const p of map.plots) if (p.kind === 'pasture') for (let j = 0; j < p.d; j++) for (let i = 0; i < p.w; i++) this.sprite(g, `pasture${1 + ((i * 3 + j) % 2)}_0`, p.x + i, p.y + j, p.x + i + p.y + j);
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       const q = y * n + x;
       const road = roads[q]!;
@@ -243,6 +244,12 @@ export class Scene {
     this.shadows.n = 0;
     for (const t of map.trees) this.block(t.sprite, t.x, t.y, 0.84 + 0.34 * fbm(map.seed + 70, t.x * 0.21, t.y * 0.21, 2)); // plamy światła maskują powtórzenia
     for (const f of map.fields) if (f.sprite.startsWith('orchard')) this.block(f.sprite, f.x, f.y);
+    // płoty pastwisk; cztery boki tym samym odcinkiem ustawionym przy tylnej krawędzi pola
+    for (const p of map.plots) if (p.kind === 'pasture') {
+      for (const y of [p.y, p.y + p.d]) for (let i = 0; i < p.w; i++) this.sprite(this.fixed, 'paddock_0', p.x + i, y, p.x + i + 0.5 + y);
+      for (const x of [p.x, p.x + p.w]) for (let j = 0; j < p.d; j++) this.sprite(this.fixed, 'paddock_1', x, p.y + j, x + p.y + j + 0.5);
+      this.prop('trough_0', p.x, p.y, 0.6, 0.35);
+    }
     for (const p of map.stations) this.block(`station_${p.turn}`, p.x, p.y, 1, NOBODY);
     for (const p of map.places) {
       const light = this.glow === p.id ? 1.28 : 1;

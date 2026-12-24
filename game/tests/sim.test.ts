@@ -43,13 +43,61 @@ describe('gospodarka', () => {
     expect(sim.me.money).toBe(10);
   });
 
-  it('na początek wystarczy farma mleczna, sklep i furgon', () => {
-    const shop = nearest('supermarket', 'dairy1');
-    for (const id of ['dairy1', shop]) expect(sim.buySite(id)).toBe(true);
-    expect(send('truck_small', 'dairy1', shop)).not.toBeNull();
+  it('na początek wystarczy farma mleczna, pakowalnia, sklep i dwa furgony', () => {
+    const packer = nearest('packer', 'dairy1');
+    const shop = nearest('supermarket', packer);
+    for (const id of ['dairy1', packer, shop]) expect(sim.buySite(id)).toBe(true);
+    expect(sim.routes('truck_small', 'dairy1').some((r) => r.to === shop)).toBe(false);
+    expect(send('truck_small', 'dairy1', packer)).not.toBeNull();
+    expect(send('truck_small', packer, shop)).not.toBeNull();
     sim.step(6 * month);
     expect(sim.me.sold.milk).toBeGreaterThan(20);
     expect(total(sim.me.lastMonth)).toBeGreaterThan(0);
+  });
+
+  it('farma sieje, co się jej każe, a pakowalnia przygotowuje to do sklepu', () => {
+    sim.me.money = 5e6;
+    const packer = nearest('packer', 'farm1');
+    const shop = nearest('supermarket', packer);
+    for (const id of ['farm1', packer, shop]) sim.buySite(id);
+    // świeżo kupiony punkt przestawia się za darmo i od razu
+    const { money } = sim.me;
+    expect(sim.setLine('farm1', 2)).toBe(true);
+    expect(sim.setLine(packer, 1)).toBe(true);
+    expect(sim.me.money).toBe(money);
+    const [a, b] = [send('truck_small', 'farm1', packer)!, send('truck_small', packer, shop)!];
+    expect([a.product, b.product]).toEqual(['potato', 'spuds']);
+    sim.step(5 * month);
+    expect(sim.me.sold.spuds).toBeGreaterThan(20);
+    // zmiana uprawy w trakcie: koszt, czekanie na plony i nowe trasy
+    const before = sim.me.month.invest;
+    expect(sim.setLine('farm1', 3)).toBe(true);
+    expect(sim.me.month.invest).toBe(before - 3000);
+    expect(sim.rate('farm1')).toBe(0);
+    expect(sim.site('farm1').stock.potato).toBeUndefined();
+    expect([a.product, a.to]).toEqual(['veg', 'port']);
+    expect(sim.setLine(packer, 2)).toBe(true);
+    expect(b.product).toBe('greens');
+    expect(sim.reroute(a.id, { from: 'farm1', to: packer, product: 'veg' })).toBe(true);
+    sim.step(6 * month);
+    expect(sim.me.sold.greens).toBeGreaterThan(10);
+  });
+
+  it('zapis sprzed pakowalni: firma z mlekiem prosto z farmy dostaje pakowalnię i drugi odcinek trasy', () => {
+    const shop = nearest('supermarket', 'dairy1');
+    for (const id of ['dairy1', shop]) sim.buySite(id);
+    sim.state.vehicles.push({ id: 900, owner: ME, kind: 'truck_small', from: 'dairy1', to: shop, product: 'milk', count: 1, train: -1, model: null, cargo: 9, phase: 'toDropoff', s: 5, wait: 0, blocked: 0, moving: true });
+    sim.site('dairy1').stock.milk = 12;
+    const old = JSON.parse(JSON.stringify({ ...sim.state, version: 7 })) as State;
+    for (const st of Object.values(old.sites)) delete (st as Partial<typeof st>).line;
+    for (const c of old.companies) delete (c.sold as Partial<typeof c.sold>).greens;
+    for (const p of map.places) if (p.type === 'packer') delete old.sites[p.id];
+    sim = new Sim(map, upgradeSave(old));
+    expect(sim.state.version).toBe(9);
+    expect(sim.site('dairy1').stock).toEqual({ rawmilk: 12 });
+    expect(sim.sitesOf(ME).filter((p) => p.type === 'packer')).toHaveLength(1);
+    sim.step(4 * month);
+    expect(sim.me.sold.milk).toBeGreaterThan(10);
   });
 
   it('łańcuch ropa, plastik i stal, telewizor, sklep działa', () => {
@@ -247,9 +295,9 @@ describe('konkurencja', () => {
 
   it('punkt konkurenta można odkupić drożej, a jego pojazdy z tej trasy znikają', () => {
     sim = begin(newState(map));
-    const shop = nearest('kiosk', 'dairy1');
+    const shop = nearest('packer', 'dairy1');
     for (const id of ['dairy1', shop]) sim.buySite(id, 1);
-    sim.buyVehicle('truck_small', { from: 'dairy1', to: shop, product: 'milk' }, 1);
+    expect(sim.buyVehicle('truck_small', { from: 'dairy1', to: shop, product: 'rawmilk' }, 1)).not.toBeNull();
     const price = sim.askingPrice(shop);
     expect(price).toBeGreaterThan(sim.def(shop).price);
     sim.me.money = price;
@@ -272,6 +320,30 @@ describe('konkurencja', () => {
 });
 
 describe('transport', () => {
+  it('poziom punktu mówi, ile innych punktów może zaopatrywać', () => {
+    sim.me.money = 1e7;
+    huge();
+    sim.buySite('mill1');
+    const shops = map.places.filter((p) => p.type === 'supermarket' && !p.grow).slice(0, 4).map((p) => p.id);
+    shops.forEach((id) => sim.buySite(id));
+    const first = send('truck_small', 'mill1', shops[0]!)!;
+    expect(send('truck_small', 'mill1', shops[0]!)).not.toBeNull(); // drugi pojazd na tej samej trasie
+    expect(send('truck_small', 'mill1', shops[1]!)).toBeNull();
+    expect(sim.reroute(first.id, { from: 'mill1', to: shops[1]!, product: 'bread' })).toBe(false);
+    for (const [level, shop] of [[2, 1], [3, 2]] as const) {
+      expect(sim.upgrade('mill1')).toBe(true);
+      sim.step(UPGRADE_DAYS * DAY_SECONDS + 1);
+      expect(sim.site('mill1').level).toBe(level);
+      expect(send('truck_small', 'mill1', shops[shop]!)).not.toBeNull();
+      expect(send('truck_small', 'mill1', shops[shop + 1]!)).toBeNull();
+    }
+    // zapis sprzed tej zasady dostaje poziom, który wystarcza na dotychczasowe trasy
+    const old = structuredClone(sim.state) as State;
+    Object.assign(old, { version: 8 });
+    old.sites.mill1!.level = 1;
+    expect(upgradeSave(old).sites.mill1!.level).toBe(3);
+  });
+
   it('port skupuje towar i sprowadza surowce po wyższej cenie', () => {
     sim.me.money = 1e6;
     sim.buySite('furniture1');

@@ -70,42 +70,66 @@ export function tint(d: Uint8ClampedArray, color: string): void {
   }
 }
 
-/** Miniatury do paneli, wycięte z atlasu: zakłady, sklepy i pojazdy, w kolorze wybranej firmy. */
+/** Duże obrazki do okien gry, osobno renderowane w Blenderze (`--icons`). */
+export const iconUrl = (name: string) => `${ASSETS}icons/${name}.webp`;
+
+/**
+ * Pobiera duży obrazek i maluje go na kolor firmy. Gdy jest gotowy, podmienia nim zastępczy
+ * wszędzie, gdzie ten już stoi na stronie; bez sieci zostaje zastępczy.
+ */
+export async function sharpen(name: string, color: string, low: string, ready: (url: string) => void, back?: string): Promise<void> {
+  try {
+    const r = await fetch(iconUrl(name));
+    if (!r.ok) return;
+    const bmp = await createImageBitmap(await r.blob());
+    const c = document.createElement('canvas');
+    [c.width, c.height] = [bmp.width, bmp.height];
+    const g = c.getContext('2d', { willReadFrequently: true })!;
+    g.drawImage(bmp, 0, 0);
+    bmp.close();
+    const img = g.getImageData(0, 0, c.width, c.height);
+    tint(img.data, color);
+    g.putImageData(img, 0, 0);
+    if (back) {
+      g.globalCompositeOperation = 'destination-over';
+      g.fillStyle = back;
+      g.fillRect(0, 0, c.width, c.height);
+    }
+    const url = c.toDataURL('image/webp', 0.92);
+    ready(url);
+    for (const el of document.images) if (el.getAttribute('src') === low) el.src = url;
+  } catch {
+    // zostaje obrazek zastępczy z atlasu
+  }
+}
+
+const GRASS = '#7d9159';
+/** Pojazdy; reszta to budynki, pokazywane na trawie. */
+const WHEELS = /^(truck|semi|auto|own|bus$|tram$)/;
+
+/** Miniatury zakładów, sklepów i pojazdów do paneli: od razu wycięte z atlasu, po chwili ostre. */
 export class Thumbs {
   private readonly raw = new Map<string, HTMLCanvasElement>();
   private readonly done = new Map<string, string>();
 
   constructor(atlas: Atlas, images: Images) {
     const q = images.atlas[0]!.width / atlas.size;
-    const cut = (name: string, w: number, h: number, box: readonly number[], fill: number) => {
+    const [w, h] = [240, 120];
+    const cut = (name: string, box: readonly number[]) => {
       const c = document.createElement('canvas');
-      c.width = w;
-      c.height = h;
+      [c.width, c.height] = [w, h];
       const g = c.getContext('2d', { willReadFrequently: true })!;
       const [layer, u, v, bw, bh] = box as [number, number, number, number, number];
-      const k = Math.min((w * fill) / bw, (h * fill) / bh);
+      const k = Math.min((w * 0.9) / bw, (h * 0.9) / bh);
       g.imageSmoothingQuality = 'high';
       g.drawImage(images.atlas[layer]!, u * q, v * q, bw * q, bh * q, (w - bw * k) / 2, (h - bh * k) / 2, bw * k, bh * k);
       this.raw.set(name, c);
     };
     for (const s of [...Object.keys(FOOT).filter((t) => t !== 'kiosk'), ...Array.from({ length: KIOSKS }, (_, i) => `kiosk${i + 1}`), 'hq1', 'hq2', 'hq4', 'hq5', 'billboard', 'metro', 'stop', 'rise33', 'rise22']) {
       const sp = atlas.sprites[`${s}_0`];
-      if (sp) cut(s, 480, 240, sp.box, 0.94);
+      if (sp) cut(s, sp.box);
     }
-    for (const [name, s] of Object.entries(atlas.sheets)) if (/^(truck|semi|auto|own|bus$|tram$)/.test(name)) cut(name, 180, 90, s.frames[0]!, /^auto/.test(name) ? 0.8 : 0.94);
-    // ciągnik razem z naczepą, ustawioną 7,6 m za nim
-    const [cab, trailer] = [atlas.sheets.semi?.frames[0], atlas.sheets.trailer?.frames[0]];
-    const both = this.raw.get('semi')?.getContext('2d');
-    if (!cab || !trailer || !both) return;
-    const [dx, dy] = [(-7.6 / 12) * 96, (-7.6 / 12) * 48];
-    const [x0, y0] = [Math.min(cab[5], trailer[5] + dx), Math.min(cab[6], trailer[6] + dy)];
-    const w = Math.max(cab[5] + cab[3], trailer[5] + dx + trailer[3]) - x0;
-    const h = Math.max(cab[6] + cab[4], trailer[6] + dy + trailer[4]) - y0;
-    const k = Math.min(172 / w, 86 / h);
-    both.clearRect(0, 0, 180, 90);
-    for (const [f, ox, oy] of [[trailer, dx, dy], [cab, 0, 0]] as const) {
-      both.drawImage(images.atlas[f[0]]!, f[1] * q, f[2] * q, f[3] * q, f[4] * q, (180 - w * k) / 2 + (f[5] + ox - x0) * k, (90 - h * k) / 2 + (f[6] + oy - y0) * k, f[3] * k, f[4] * k);
-    }
+    for (const [name, s] of Object.entries(atlas.sheets)) if (WHEELS.test(name)) cut(name, s.frames[0]!);
   }
 
   get(name: string, color = '#8b9298'): string {
@@ -118,18 +142,18 @@ export class Thumbs {
     const img = src.getContext('2d')!.getImageData(0, 0, w, h);
     tint(img.data, color);
     const c = document.createElement('canvas');
-    c.width = w;
-    c.height = h;
+    [c.width, c.height] = [w, h];
     const g = c.getContext('2d')!;
     g.putImageData(img, 0, 0);
-    const site = w > 200;
-    if (site) {
+    const back = WHEELS.test(name) ? undefined : GRASS;
+    if (back) {
       g.globalCompositeOperation = 'destination-over';
-      g.fillStyle = '#7d9159';
+      g.fillStyle = back;
       g.fillRect(0, 0, w, h);
     }
-    const url = c.toDataURL(site ? 'image/jpeg' : 'image/png', 0.88);
-    this.done.set(key, url);
-    return url;
+    const low = c.toDataURL();
+    this.done.set(key, low);
+    void sharpen(name, color, low, (url) => this.done.set(key, url), back);
+    return low;
   }
 }

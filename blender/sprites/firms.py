@@ -170,21 +170,6 @@ def hq(g, k):
 
 
 # --- produkcja -----------------------------------------------------------------------------
-def cow(g, x, y, rot, c):
-    """Krowa z prostych brył; z daleka liczy się sylwetka i łaty."""
-    m, d = mat("flat", c, 0.9), mat("flat", "#2a2320", 0.9)
-    s, o = math.sin(math.radians(rot)), math.cos(math.radians(rot))
-
-    def P(a, b, z):
-        return (x + a * o - b * s, y + a * s + b * o, z)
-    g.beam(P(-0.9, 0, 1.05), P(0.8, 0, 1.1), 0.72, m)
-    g.beam(P(-0.3, 0.02, 1.1), P(0.2, 0.02, 1.12), 0.76, d)
-    g.beam(P(0.8, 0, 1.3), P(1.35, 0, 1.45), 0.36, m)
-    for a in (-0.75, 0.65):
-        for b in (-0.22, 0.22):
-            g.beam(P(a, b, 0), P(a, b, 0.8), 0.17, m)
-
-
 @item(3, 3)
 def dairy(g, k):
     """Farma mleczna."""
@@ -211,8 +196,6 @@ def dairy(g, k):
         a = 21 + i * 4.2
         g.cyl(a, 16.4, 0.6, 2.6, 0.95, mat("seam", "#dfe3e4", 0.8), n=16)
     g.model("delivery-truck", 9, 15.6, 90, 1, 0.03, KEY)
-    for i in range(9):
-        cow(g, r.uniform(1.8, 11.6) if i % 2 else r.uniform(20, 33.6), r.uniform(2, 11.4), r.uniform(0, 360), r.choice(["#efe9de", "#efe9de", "#8a5a3a"]))
     from kit import fence
     for a in ((0.8, 0.8, 12.4, 0.8), (12.4, 0.8, 12.4, 12.8), (0.8, 12.8, 12.4, 12.8), (0.8, 0.8, 0.8, 12.8), (18.6, 0.8, 35.2, 0.8), (35.2, 0.8, 35.2, 12.8), (18.6, 12.8, 35.2, 12.8), (18.6, 0.8, 18.6, 12.8)):
         fence(g, *a, 1.1, "#b59a78", 1.5)
@@ -373,3 +356,42 @@ def carplant(g, k):
     for x, y in ((1.2, 16), (24, 1.6), (58.6, 23), (58.8, 1.4)):
         tree(g, x, y, 6)
     yard_edge(g, 5, 4, (23, 28))
+
+
+@item(3, 2)
+def packer(g, k):
+    """Pakowalnia: niska hala z rampami, przy których stoją ciężarówki."""
+    lot(g, 3, 2, "asphalt")
+    wall, base, dark = mat("seam", "#dfe2df", 0.6), mat("concrete", "#a9a59b", 3.0, 3.0), mat("flat", "#2b3033", 0.7)
+    b = (2, 10.5, 34, 22.6)
+    dock = mat("seam", "#8f989c", 0.35)
+
+    def side(W):
+        W.quad(0, 0, W.w, 1.3, base)
+        W.quad(0, 1.3, W.w, 7.2, wall)
+        W.slab(0, 5.6, W.w, 6.8, 0.1, key())
+        if W.side == "S":
+            for i in range(6):
+                u = 2.4 + i * 5.2
+                W.slab(u - 0.35, 1.0, u + 3.35, 4.9, 0.45, dark)
+                W.slab(u, 1.2, u + 3.0, 4.6, 0.5, dock if i % 3 else mat("flat", "#15181a", 0.9), 0.45)
+                W.slab(u - 0.2, 0.7, u + 0.15, 1.2, 0.6, dark)
+                W.slab(u + 2.85, 0.7, u + 3.2, 1.2, 0.6, dark)
+        elif W.side == "E":
+            sign(W, 2.2, 2.4, 9.6, 5.0)
+        else:
+            for u in range(3, int(W.w) - 2, 5):
+                W.slab(u, 3.2, u + 2.6, 4.6, 0.05, mat("glass", "#26343f", 1))
+    walls(g, b, 0, side)
+    flat_roof(g, b, 7.2, wall, 0.6)
+    rooftop(g, b, 7.2, 0.9)
+    tank(g, 31, 8.0, 1.1, 5.5, "#dfe4e6")
+    white = mat("flat", "#d9d9d4", 0.8)
+    for i in range(7):
+        g.rect(1.9 + i * 5.2, 1.6, 2.05 + i * 5.2, 9.6, 0.03, white)
+    g.model("boxy-delivery-van", 11.2, 6.4, 0, 1.15, 0.03, KEY)
+    g.model("delivery-truck", 21.6, 6.2, 0, 1.1, 0.03, KEY)
+    for x, y in ((28.4, 8.7), (29.3, 7.4)):
+        g.model("material-pallet", x, y, 10, 1.1)
+    for x in (1, 35):
+        tree(g, x, 1.2, 5.5)

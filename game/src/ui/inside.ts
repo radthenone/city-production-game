@@ -1,6 +1,6 @@
 // Ekran wnętrza: panel z wyposażeniem, towarem, załogą i wynikami oraz tryb budowy na podłodze sali.
 import { DAYS_PER_MONTH, PRODUCTS, SELL_BACK, type Product, type Retail } from '../sim/config';
-import { catalogue, findPlace, fits, FLOORS, footprint, hasRoom, isDecor, isShelf, ITEMS, WAGE, WAGE_RANGE, WALLS, type FloorStyle, type Item, type ItemKind, type Room, type Turn, type WallStyle } from '../sim/room';
+import { catalogue, findPlace, fits, FLOORS, floorsOf, isYard, footprint, hasRoom, isDecor, isShelf, ITEMS, WAGE, WAGE_RANGE, WALLS, type FloorStyle, type Item, type ItemKind, type Room, type Turn, type WallStyle } from '../sim/room';
 import { ME, type Sim } from '../sim/sim';
 import { small } from '../view/assets';
 import { InsideArt, InsideView, type Ghost } from '../view/inside';
@@ -32,7 +32,7 @@ export class Inside {
   private moved = 0;
   private dragging = false;
 
-  constructor(private readonly on: { goods: (id: string) => string; changed: () => void; name: (id: string) => string }) {
+  constructor(private readonly on: { goods: (id: string) => string; lines: (id: string) => string; changed: () => void; name: (id: string) => string }) {
     $('inside').addEventListener('click', (e) => {
       const el = (e.target as HTMLElement).closest<HTMLElement>('[data-in]');
       if (el && !(el as HTMLButtonElement).disabled) this.act(el.dataset.in!, el.dataset.a ?? '');
@@ -105,7 +105,7 @@ export class Inside {
       if (this.width) this.changed();
       this.width = sim.room(id).w;
     }
-    view.crowd.update(dt);
+    view.update(dt);
     view.draw({ grid: this.tab === 'items' && (!!this.ghost || this.selected >= 0), selected: this.selected, ghost: this.ghost, blocked: sim.stats(id).blocked, trial: this.trial });
   }
   private width = 0;
@@ -301,7 +301,7 @@ export class Inside {
     const type = sim.type(id) as Works | Retailer;
     const list = catalogue(type, sim.def(id).accepts);
     const can = list.map((k) => (money >= ITEMS[k].price ? 1 : 0)).join('');
-    const key = [this.tab, id, this.version, st.level, !!st.build, this.selected, !!this.art, this.tab === 'items' ? `${can}${this.trial.floor}${this.trial.wall}` : '', this.tab === 'goods' ? sim.changes + sim.state.vehicles.length : ''].join('|');
+    const key = [this.tab, id, this.version, st.level, !!st.build, this.selected, !!this.art, this.tab === 'items' ? `${can}${this.trial.floor}${this.trial.wall}${isYard(type) ? `${sim.changes}${sim.linePrice(id)}${money >= sim.linePrice(id)}` : ''}` : '', this.tab === 'goods' ? sim.changes + sim.state.vehicles.length : ''].join('|');
     this.panel.set(key, () => `<div class="roomhead"><div><h2>${this.on.name(id)}</h2><p>${live(() => `Wynik w tym miesiącu: ${signed(st.month)}`)}</p></div><button class="exit" data-in="exit">${ICONS.close}<span>Na mapę</span></button></div>
       <div class="tabs" role="tablist">${TABS.map(([t, n]) => `<button role="tab" data-in="tab" data-a="${t}" aria-selected="${t === this.tab}">${n}</button>`).join('')}</div>
       <div class="scroll">${this.tab === 'items' ? this.items(list) : this.tab === 'goods' ? this.on.goods(id) : this.tab === 'crew' ? this.crew() : this.result()}</div>`, force);
@@ -332,7 +332,7 @@ export class Inside {
 
   private styles(): { what: 'floor' | 'wall'; style: string; name: string; price: number; charm: number }[] {
     const { sim } = this;
-    const row = (what: 'floor' | 'wall', from: Record<string, { name: string; charm: number }>) => Object.entries(from).map(([style, d]) => ({ what, style, name: d.name, charm: d.charm, price: sim.stylePrice(this.id!, what, style) }));
+    const row = (what: 'floor' | 'wall', from: Record<string, { name: string; charm: number }>) => Object.entries(from).filter(([style]) => what === 'wall' || floorsOf(sim.type(this.id!)).includes(style as FloorStyle)).map(([style, d]) => ({ what, style, name: d.name, charm: d.charm, price: sim.stylePrice(this.id!, what, style) }));
     return [...row('floor', FLOORS), ...row('wall', WALLS)];
   }
 
@@ -354,11 +354,12 @@ export class Inside {
     const room = sim.room(id);
     const swatches = (what: 'floor' | 'wall') => `<div class="styles">${this.styles().filter((s) => s.what === what).map((s) => `<button data-in="${what}" data-a="${s.style}" aria-pressed="${(this.trial[what] ?? room[what]) === s.style}"><b>${s.name}</b><small>${room[what] === s.style ? 'teraz' : zl(s.price)}</small></button>`).join('')}</div>`;
     const bad = st.blocked.filter(Boolean).length;
-    return `<p class="hint">Wybierz przedmiot i wskaż mu miejsce. To, co już stoi, możesz przestawić, obrócić albo sprzedać: kliknij je w sali.</p>
+    const yard = isYard(sim.type(id));
+    return `${yard ? this.on.lines(id) : ''}<p class="hint">Wybierz przedmiot i wskaż mu miejsce. To, co już stoi, możesz przestawić, obrócić albo sprzedać: kliknij je ${yard ? 'na podwórzu. Każdy ciągnik powiększa pole' : 'w sali'}.</p>
       ${bad ? `<p class="warn">${many(bad, 'przedmiot jest zastawiony', 'przedmioty są zastawione', 'przedmiotów jest zastawionych')} i nie działa. Zostaw przejście od wejścia.</p>` : ''}
       <div class="items">${list.filter((k) => !isDecor(k)).map(card).join('')}</div>
       <h3>Wygoda i wystrój <span>+${pct1(shop ? st.charm : st.charm * 0.4)}</span></h3><div class="items">${list.filter(isDecor).map(card).join('')}</div>
-      <h3>Podłoga</h3><p class="hint">Dotknij, żeby zobaczyć podgląd w sali. Płacisz dopiero po zatwierdzeniu.</p>${swatches('floor')}<h3>Ściany</h3>${swatches('wall')}`;
+      <h3>${yard ? 'Nawierzchnia podwórza' : 'Podłoga'}</h3><p class="hint">Dotknij, żeby zobaczyć podgląd${yard ? '' : ' w sali'}. Płacisz dopiero po zatwierdzeniu.</p>${swatches('floor')}${yard ? '' : `<h3>Ściany</h3>${swatches('wall')}`}`;
   }
 
   private crew(): string {

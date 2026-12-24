@@ -12,6 +12,7 @@ import bpy
 import bmesh
 import studio
 from firms import KEY
+from harvester import combine
 from kit import Mesh, lin, mat, walls
 from mathutils import Matrix
 
@@ -19,6 +20,7 @@ ap = argparse.ArgumentParser()
 ap.add_argument("out")
 ap.add_argument("--samples", type=int, default=64)
 ap.add_argument("--only", default="")
+ap.add_argument("--icons", action="store_true", help="zamiast arkuszy duże obrazki pojazdów do okien gry")
 args = ap.parse_args()
 os.makedirs(args.out, exist_ok=True)
 sc = studio.reset()
@@ -151,7 +153,7 @@ def spot(px, py):
 
 def sheet(name, frames, cell, foot, samples, extra, part="all"):
     """frames: lista wierszy, każdy to lista (siatki, kąt). foot: położenie punktu (0, 0) w komórce od lewego dołu."""
-    if args.only and args.only not in name:
+    if args.icons or args.only and args.only not in name:
         return
     cw, ch = cell
     obs, H = [], len(frames) * ch
@@ -177,7 +179,37 @@ def sheet(name, frames, cell, foot, samples, extra, part="all"):
     print("@", name, cols * cw, H, flush=True)
 
 
+ICONS = ("truck_small", "truck_mid", "truck_big", "semi", "trailer", "bus", "tram")
+cab = []
+
+
+def icon(name, make):
+    """Pojazd w kierunku 0; ciągnik siodłowy razem z naczepą, 7,6 m za nim."""
+    if name not in ICONS and not name.startswith(("auto_", "own_")) or args.only and args.only not in name:
+        return
+    parts = make()
+    if name == "semi":
+        cab.extend(parts)
+        return
+    if name == "trailer":
+        name = "semi"
+        parts = cab + [(me, Matrix.Translation((0, 7.6, 0)) @ m) for me, m in parts]
+    obs = []
+    for me, m in parts:
+        ob = bpy.data.objects.new(name, me)
+        ob.matrix_world = Matrix.Rotation(math.pi / 2, 4, "Z") @ m
+        sc.collection.objects.link(ob)
+        obs.append(ob)
+    bpy.context.view_layer.update()
+    studio.icon(f"{args.out}/{name}.png", obs, 480, 240, args.samples)
+    for o in obs:
+        bpy.data.objects.remove(o)
+    print("@", name, flush=True)
+
+
 def turntable(name, make, length, n=16, height=4.0, per_row=8, samples=None, part="all"):
+    if args.icons:
+        return icon(name, make)
     r = length / 2 * 1.02 * studio.S
     cw = int(math.ceil((2 * r + height * 0.7 * studio.S * 0.7 + 10) / 8) * 8)
     up = r / 2 + height * studio.CE * studio.S + 6
@@ -274,3 +306,129 @@ turntable("ship_bulk", built(ship_bulk), 56, 8, 22, 4)
 people = {(a, p): person(a, p) for a in range(len(LOOKS)) for p in range(4)}
 sheet("people", [[([(people[a, p], Matrix.Identity(4))], 2 * math.pi * d / 8, 1.25) for d in range(8) for p in range(4)] for a in range(len(LOOKS))],
       (32, 40), (13, 9), args.samples, {"dirs": 8, "phases": 4, "looks": len(LOOKS)})
+
+
+# --- pole i zagroda -----------------------------------------------------------------------
+def part(fn):
+    """Siatka z klocków do złożenia z gotowym modelem."""
+    return built(fn)()[0][0]
+
+
+def tractor(behind):
+    """Ciągnik z maszyną albo przyczepą; przód ciągnika w stronę -Y."""
+    return lambda: [(studio.tinted("compact-tractor", "#2f6f3a"), Matrix.Translation((0, -1.6, 0.03)) @ Matrix.Scale(1.45, 4)), (part(behind), Matrix.Identity(4))]
+
+
+def seeder(g):
+    """Brona z siewnikiem."""
+    fr, dark = mat("flat", "#c9582a", 0.5), mat("flat", "#2f3336", 0.6)
+    g.beam((0, 0.2, 0.7), (0, 1.8, 0.7), 0.14, dark)
+    g.box(-2.7, 1.8, 0.6, 2.7, 2.0, 0.75, fr)
+    g.box(-2.6, 2.1, 0.8, 2.6, 2.8, 1.5, fr, mat("flat", "#d9c48a", 0.9))
+    for i in range(12):
+        x = -2.6 + i * 5.2 / 11
+        g.beam((x, 2.0, 0.7), (x, 2.4, 0.05), 0.07, dark)
+        g.cyl(x, 3.0, 0.02, 0.34, 0.16, dark, n=8)
+    g.box(-2.7, 2.95, 0.3, 2.7, 3.05, 0.38, fr)
+
+
+def cart(g):
+    """Przyczepa z plonem; barwę plonu nadaje gra."""
+    side, dark = mat("wood", "#7a5a3c"), mat("flat", "#1f2122", 0.9)
+    g.beam((0, 0.2, 0.6), (0, 1.4, 0.7), 0.12, dark)
+    g.box(-1.1, 1.3, 0.75, 1.1, 5.2, 0.9, side)
+    for a in ((-1.12, 1.3, -1.04, 5.2), (1.04, 1.3, 1.12, 5.2), (-1.1, 1.3, 1.1, 1.38), (-1.1, 5.12, 1.1, 5.2)):
+        g.box(a[0], a[1], 0.8, a[2], a[3], 1.55, side)
+    r = g.r
+    for _ in range(90):
+        x, y = r.uniform(-0.95, 0.95), r.uniform(1.45, 5.05)
+        z = 1.35 + 0.4 * (1 - (x / 1.1) ** 2) * (1 - ((y - 3.25) / 2.2) ** 2)
+        q = r.uniform(0.13, 0.2)
+        g.box(x - q, y - q, z - q, x + q, y + q, z + q, mat("flat", KEY, 0.9))
+    for x in (-1.25, 1.1):
+        for y in (2.1, 4.4):
+            g.box(x, y - 0.42, 0.05, x + 0.15, y + 0.42, 0.8, dark)
+
+
+turntable("combine", built(combine), 9.4, height=3.8)
+turntable("tractor_seed", tractor(seeder), 7.6, height=2.9)
+turntable("tractor_cart", tractor(cart), 10.6, height=2.9)
+
+
+def recolor(me, frm, to):
+    """Zamienia barwę plam na inną, reszta kolorów zostaje."""
+    a = me.color_attributes["Color"] if "Color" in me.color_attributes else me.color_attributes[0]
+    for c in a.data:
+        r, g, b, _ = c.color
+        if r > b * 1.6:
+            c.color = (*lin(to)[:3], 1)
+
+
+def herd():
+    """Krowa: 4 kroki, 2 klatki skubania trawy, 2 stania."""
+    from rig import Rig
+    r = Rig("cow-base")
+    out = []
+    for k in range(4):
+        r.use("Walk", k / 4)
+        out.append(r.bake())
+    for k in range(2):
+        r.use("Idle", 0.25 * k)
+        r.aim("Neck", (0, -0.6, -0.8), "Head")
+        r.turn("Head", 30 - 12 * k)
+        out.append(r.bake())
+    for k in range(2):
+        r.use("Idle", 0.5 * k)
+        r.turn("Tail", 0 if k else 25, "Y")
+        out.append(r.bake())
+    r.drop()
+    dark = []
+    for parts in out:
+        dark.append([me.copy() for me in parts])
+        for me in dark[-1]:
+            recolor(me, None, "#201c1a")
+    return [out, dark]
+
+
+def crew():
+    """Rolnicy i robotnicy z towarem w rękach: 4 kroki, 4 kroki z paczką, 2 schylania, 2 pracy rękami."""
+    from rig import Rig
+    looks = []
+    for name in ("farmer-304a43", "villager", "groundworker", "crane-banksman", "railway-carter", "construction-worker"):
+        r = Rig(name)
+        out = []
+        for k in range(4):
+            r.use("Walk", k / 4)
+            out.append([(me, Matrix.Identity(4)) for me in r.bake()])
+        for k in range(4):
+            r.use("Walk", k / 4)
+            r.arms((0.12, -0.45, -0.9), (-0.02, -1, 0.05))
+            h = r.hands()
+            g = Mesh(k)
+            g.box(h.x - 0.23, h.y - 0.36, h.z - 0.1, h.x + 0.23, h.y + 0.02, h.z + 0.24, mat("flat", KEY, 0.8))
+            g.box(h.x - 0.1, h.y - 0.37, h.z, h.x + 0.1, h.y - 0.35, h.z + 0.16, mat("flat", "#f7f3ea", 0.8))
+            ob = g.build("paczka", sc.collection)
+            box = ob.data
+            bpy.data.objects.remove(ob)
+            out.append([(me, Matrix.Identity(4)) for me in r.bake() + [box]])
+        for k in range(2):
+            r.use("Idle", 0)
+            for b, a in (("LeftUpLeg", -28), ("RightUpLeg", -14), ("LeftLeg", 40), ("RightLeg", 30), ("Spine", 48), ("Spine1", 18)):
+                r.turn(b, a)
+            r.arms((0.15, -0.35, -0.9), (0.05, -0.3 - 0.3 * k, -0.9))
+            out.append([(me, Matrix.Identity(4)) for me in r.bake()])
+        for k in range(2):
+            r.use("Idle", 0)
+            r.arms((0.15, -0.6, -0.8), (-0.1, -1, 0.1 + 0.35 * k))
+            out.append([(me, Matrix.Identity(4)) for me in r.bake()])
+        r.drop()
+        looks.append(out)
+    return looks
+
+
+if not args.only or "cow" in args.only:
+    sheet("cow", [[([(me, Matrix.Identity(4)) for me in look[p]], 2 * math.pi * d / 8, 1.15) for d in range(8) for p in range(8)] for look in herd()],
+          (44, 44), (20, 14), args.samples, {"dirs": 8, "phases": 8, "looks": 2})
+if not args.only or "crew" in args.only:
+    sheet("crew", [[(look[p], 2 * math.pi * d / 8, 1.25) for d in range(8) for p in range(12)] for look in crew()],
+          (44, 44), (20, 12), args.samples, {"dirs": 8, "phases": 12, "looks": 6})

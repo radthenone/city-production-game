@@ -1,5 +1,6 @@
 // Wspólne drobiazgi interfejsu: liczby po polsku, ikony, znaki firmowe i elementy z żywymi liczbami.
-import { LOGOS, PRODUCTS, type Product } from '../sim/config';
+import { LOGOS, type Product } from '../sim/config';
+import { iconUrl } from '../view/assets';
 import type { Company } from '../sim/sim';
 
 export const $ = (id: string) => document.getElementById(id)!;
@@ -16,7 +17,8 @@ export const int = (n: number) => Math.floor(n).toLocaleString('pl-PL');
 export const km = (m: number) => `${(m / 1000).toFixed(1).replace('.', ',')} km`;
 export const pct = (n: number) => `${Math.round(n * 100)}%`;
 export const cap = (t: string) => t.replace(/^./, (c) => c.toUpperCase());
-export const swatch = (p: Product) => `<i class="dot" style="background:${PRODUCTS[p].color}"></i>`;
+/** Mały obrazek towaru przed jego nazwą. */
+export const swatch = (p: Product) => `<img class="ware" src="${iconUrl(`goods_${p}`)}" alt="" width="168" height="120">`;
 export const esc = (t: string) => t.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 /** Jeden rzeczownik w trzech formach: 1 punkt, 2 punkty, 5 punktów. */
 export const many = (n: number, one: string, few: string, lots: string) =>
