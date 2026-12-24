@@ -12,6 +12,7 @@ Do każdego własnego punktu można wejść. Sklepy i zakłady to sala z dwiema 
 ## Rysowanie
 
 - `view/inside.ts` rysuje salę, `view/yard.ts` farmę. Regały mają obrazki pełne, do połowy i puste, zależnie od zapasu w magazynie punktu.
+- Nie każdy styl ściany ma każdy rodzaj kawałka. Rysuj ściany przez `wallArt` (`view/art.ts`), które w razie braku bierze zwykłą ścianę albo okno.
 - Obrazki są podzielone na grupy (`hall`, `shop`, `cars`, `works`, `farm`), a `view/art.ts` pobiera tylko te, które są potrzebne w danym budynku. Na telefonie oszczędza to pamięć.
 - Farma ma trzy kwadratowe pola 12 na 12 m. Każde ma własny zegar prac: orka, wzrost, zbiór.
 

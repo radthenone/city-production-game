@@ -3,7 +3,7 @@ import type { Product, Retail } from '../sim/config';
 import { doorOf, edge, footprint, isDecor, isShelf, isYard, type Item, type Room } from '../sim/room';
 import type { Sim } from '../sim/sim';
 import { hash } from '../world/rng';
-import { skin, type Box, type InsideArt } from './art';
+import { skin, wallArt, type Box, type InsideArt } from './art';
 import { Crowd, eighth, frameOf } from './crowd';
 import { SIDE, Yard, type Plot, type Thing } from './yard';
 
@@ -325,7 +325,7 @@ export class InsideView {
       side(w, d, w, 0, '#6f685f');
     }
     g.drawImage(this.paintFloor(look.floor), -d * CX, 0);
-    const wall = (s: 0 | 1, x: number, y: number, kind: string) => art.draw(g, art.meta.sprites[`wall_${look.wall}_${s}_${kind}`]!, sx(x, y), sy(x, y));
+    const wall = (s: 0 | 1, x: number, y: number, kind: string) => art.draw(g, wallArt(art.meta.sprites, look.wall, s, kind), sx(x, y), sy(x, y));
     const door = doorOf(room)[1];
     for (const q of this.walls) wall(q.side, q.x, q.y, q.kind);
     if (!this.yard) {
