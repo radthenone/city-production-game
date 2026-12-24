@@ -1,0 +1,3 @@
+# Pliki generowane: rg ich nie przeszukuje
+game/public/assets/*.json
+game/package-lock.json

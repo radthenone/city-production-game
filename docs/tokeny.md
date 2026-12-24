@@ -19,12 +19,17 @@ Skąd bierze się nowa treść, na próbce 50 minut (18:51 do 19:42, około 0,9 
 - około 7% to obrazki, po mniej więcej 1500 tokenów każdy;
 - reszta to głównie myślenie.
 
+Ponowne czytanie to 95% wszystkich tokenów (104,5 z 110,2 mln), ale tylko 26% kosztu, bo jest tanie. Rośnie z każdym krokiem długiego wątku, dlatego nowy temat warto zaczynać w nowym.
+
 38% wypisanego tekstu było już wcześniej w tej samej próbce, najczęściej przed streszczeniem rozmowy. Rozmowa zapełniała się i była streszczana co 13 do 19 minut.
 
 ## Co z tego wynika
 
 - Najwięcej daje czytanie po kawałku: `tools/kod.mjs`.
-- Logi testów, budowania i renderów są już krótkie. Filtr wyników poleceń (rtk) nic by tu nie dał.
+- Logi są już krótkie: testy około 1 KB, budowanie 1,4 KB. Filtr wyników poleceń (rtk) i ciche skrypty nic by tu nie dały.
+- Szukanie słowa `worker` przez `grep -rn` to około 100 KB, przez `git grep` albo `rg` około 1 KB. Plik `.ignore` wyłącza z `rg` pliki generowane.
+- W środowisku chmurowym `BASH_MAX_OUTPUT_LENGTH=12000` ucina długie wydruki.
+- Drobne uwagi lepiej zbierać w jedną wiadomość, a przy nowej grafice najpierw zatwierdzić jeden próbny obrazek.
 - Mniejsze zrzuty ekranu dałyby najwyżej kilka procent, a pogorszyłyby ocenę grafiki.
 - Blokada narzędzia Read na duże pliki nic by nie dała, bo kod jest czytany poleceniami powłoki.
 - Nowy etap planu lepiej zaczynać w nowym wątku: stan pracy jest w `docs/`, a nie w rozmowie.
