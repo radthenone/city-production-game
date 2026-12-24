@@ -1,0 +1,532 @@
+// Generator świata: morze, rzeka, jeziora, miasta z funkcjami, zakłady, drogi, kolej, pola i lasy.
+import { CITIES, FOOT, NAMES, type CityKind, type SiteType } from './catalog';
+import { fbm, hash, Rng } from './rng';
+import { DIRS, findPath, type Cell } from './route';
+
+export const N = 150; // bok mapy w polach
+
+export interface Lot {
+  x: number;
+  y: number;
+  w: number;
+  d: number;
+  turn: 0 | 1;
+  /** Odległość od centrum 0..1 z odrobiną losu: im mniejsza, tym wcześniej i wyżej się zabudowuje. */
+  rank: number;
+  use: 'mix' | 'works' | 'park' | 'church' | 'town_hall' | 'school' | 'hospital' | 'stadium' | 'gas_station' | 'supermarket';
+}
+export interface City {
+  id: number;
+  kind: CityKind;
+  name: string;
+  x: number;
+  y: number;
+  radius: number;
+  lots: Lot[];
+}
+export interface Place {
+  id: string;
+  type: SiteType | 'station';
+  city: number;
+  x: number;
+  y: number;
+  w: number;
+  d: number;
+  turn: 0 | 1;
+  gate: Cell; // pole drogi przed bramą
+}
+export interface Deco {
+  sprite: string;
+  x: number;
+  y: number;
+}
+export interface MapData {
+  seed: number;
+  n: number;
+  /** Odległość od brzegu w polach: dodatnia na lądzie, ujemna na wodzie. */
+  land: Float32Array;
+  forest: Float32Array;
+  road: Uint8Array; // maska połączeń
+  rail: Uint8Array;
+  street: Uint8Array; // 1 = ulica miejska, wartość miasta + 1
+  used: Uint8Array;
+  cities: City[];
+  places: Place[];
+  stations: Place[];
+  stops: Cell[]; // środek toru przy stacji
+  fields: Deco[];
+  trees: Deco[];
+  seaSide: 0 | 1; // 0 = morze od +y, 1 = morze od +x
+  quay: { x: number; y: number };
+}
+
+const FREE = 0;
+const BLOCK = 1;
+const LOT = 2;
+const PLACE = 3;
+const FIELD = 4;
+const WOOD = 5;
+
+const opp = (d: number) => d ^ 2;
+
+/** Kolejne próby z innym ziarnem, aż powstanie mapa, na której wszystko jest połączone. */
+export function generate(seed: number): MapData {
+  for (let k = 0; k < 40; k++) {
+    const m = attempt(seed, (seed + k * 7919) >>> 0);
+    if (m) return m;
+  }
+  throw new Error(`Nie udało się ułożyć mapy dla świata ${seed}`);
+}
+
+function attempt(id: number, seed: number): MapData | null {
+  const n = N;
+  const rng = new Rng(seed);
+  const at = (x: number, y: number) => y * n + x;
+  const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < n && y < n;
+  const land = new Float32Array(n * n);
+  const used = new Uint8Array(n * n);
+  const road = new Uint8Array(n * n);
+  const rail = new Uint8Array(n * n);
+  const street = new Uint8Array(n * n);
+  const seaSide = (hash(seed, 3, 9) < 0.5 ? 0 : 1) as 0 | 1;
+
+  // --- woda -------------------------------------------------------------------------
+  // (a, b): a wzdłuż brzegu, b w stronę morza
+  const toAB = (x: number, y: number): Cell => (seaSide ? [y, x] : [x, y]);
+  const fromAB = (a: number, b: number): Cell => (seaSide ? [b, a] : [a, b]);
+  const base = n - rng.range(21, 25);
+  const coast = (a: number) => base + (fbm(seed + 5, a * 0.045, 3.3) - 0.5) * 16 + (fbm(seed + 6, a * 0.2, 7.1, 2) - 0.5) * 3;
+  const lakes = Array.from({ length: rng.int(4, 7) }, () => ({ x: rng.range(14, n - 14), y: rng.range(14, n - 14), r: rng.range(3.5, 7.5), s: rng.range(0.6, 1.5) }));
+  const river: Cell[] = [];
+  {
+    let a = rng.range(n * 0.25, n * 0.75);
+    const p = rng.range(0, 6);
+    for (let b = -2; b < n; b += 0.5) {
+      a += (Math.sin(b * 0.07 + p) * 0.35 + (fbm(seed + 9, b * 0.06, 1.5) - 0.5) * 1.6) * 0.5;
+      a = Math.min(n - 12, Math.max(12, a));
+      river.push([a, b]);
+      if (b > coast(a) + 3) break;
+    }
+  }
+  const mouth = river[river.length - 1]![0];
+  const riverDist = new Float32Array(n * n).fill(9);
+  river.forEach(([a, b], i) => {
+    const w = 0.9 + 0.9 * (i / river.length);
+    const [rx, ry] = fromAB(a, b);
+    for (let y = Math.floor(ry - 6); y <= ry + 6; y++) {
+      for (let x = Math.floor(rx - 6); x <= rx + 6; x++) {
+        if (inside(x, y)) riverDist[at(x, y)] = Math.min(riverDist[at(x, y)]!, Math.hypot(x + 0.5 - rx, y + 0.5 - ry) - w);
+      }
+    }
+  });
+  for (let y = 0; y < n; y++) {
+    for (let x = 0; x < n; x++) {
+      const [a, b] = toAB(x + 0.5, y + 0.5);
+      let v = Math.min(coast(a) - b, riverDist[at(x, y)]!);
+      for (const l of lakes) {
+        const wob = 0.35 + fbm(seed + 20, x * 0.13, y * 0.13, 3) * 1.3;
+        v = Math.min(v, Math.hypot((x - l.x) * l.s, y - l.y) - l.r * wob);
+      }
+      land[at(x, y)] = Math.max(-6, Math.min(6, v));
+    }
+  }
+  const dry = (x: number, y: number) => inside(x, y) && land[at(x, y)]! > 0.75;
+  const freeRect = (x: number, y: number, w: number, d: number, pad = 0) => {
+    for (let j = y - pad; j < y + d + pad; j++) for (let i = x - pad; i < x + w + pad; i++) if (!dry(i, j) || used[at(i, j)] || road[at(i, j)] || rail[at(i, j)]) return false;
+    return x - pad > 1 && y - pad > 1 && x + w + pad < n - 1 && y + d + pad < n - 1;
+  };
+  const mark = (x: number, y: number, w: number, d: number, v: number) => {
+    for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) if (inside(i, j)) used[at(i, j)] = v;
+  };
+
+  // --- położenie miast ----------------------------------------------------------------
+  const order: CityKind[] = ['port', 'capital', 'industry', 'mining', 'farming', 'forest'];
+  const spots: { kind: CityKind; x: number; y: number }[] = [];
+  let quay = { x: 0, y: 0 };
+  for (const kind of order) {
+    const r = CITIES[kind].radius;
+    let best: Cell | null = null;
+    let score = -Infinity;
+    for (let t = 0; t < 260; t++) {
+      let x: number;
+      let y: number;
+      if (kind === 'port') {
+        const a = rng.range(26, n - 26);
+        if (Math.abs(a - mouth) < 14) continue;
+        [x, y] = fromAB(a, coast(a) - r - 5);
+      } else [x, y] = [rng.range(r + 7, n - r - 7), rng.range(r + 7, n - r - 7)];
+      x = Math.round(x);
+      y = Math.round(y);
+      const gap = Math.min(...spots.map((s) => Math.hypot(s.x - x, s.y - y) - CITIES[s.kind].radius - r), 60);
+      if (gap < 15) continue;
+      let ok = 0;
+      let all = 0;
+      for (let j = -r; j <= r; j += 2) for (let i = -r; i <= r; i += 2) {
+        if (Math.hypot(i, j) > r) continue;
+        all++;
+        if (dry(x + i, y + j)) ok++;
+      }
+      const v = (ok / all) * 100 - Math.abs(gap - 24) * 0.5 + rng.next() * 12;
+      if (ok / all > 0.8 && v > score) [best, score] = [[x, y], v];
+    }
+    if (!best) return null;
+    spots.push({ kind, x: best[0], y: best[1] });
+  }
+
+  // --- port: nabrzeże na brzegu, przed nim głęboka woda --------------------------------
+  const places: Place[] = [];
+  const stations: Place[] = [];
+  const stops: Cell[] = [];
+  const turnOf = seaSide;
+  const size = (type: SiteType | 'station', turn: number): Cell => (turn ? [FOOT[type][1], FOOT[type][0]] : [...FOOT[type]] as Cell);
+  {
+    const s = spots[0]!;
+    const [a] = toAB(s.x, s.y);
+    const a0 = Math.round(a) - 2;
+    const b0 = Math.round(Math.min(...[0, 1, 2, 3, 4].map((i) => coast(a0 + i)))) - 3;
+    if (b0 + 4 > n - 12) return null;
+    for (let i = -4; i < 9; i++) for (let j = -2; j < n - b0; j++) {
+      const [x, y] = fromAB(a0 + i, b0 + j);
+      if (!inside(x, y)) continue;
+      const q = at(x, y);
+      const on = i >= 0 && i < 5;
+      if (on && j < 4) land[q] = Math.max(land[q]!, 1);
+      else if (on && j >= 4) land[q] = Math.min(land[q]!, j === 4 ? -1 : -2);
+      else if (j >= 5) land[q] = Math.min(land[q]!, -1.5);
+    }
+    const [px, py] = fromAB(a0, b0);
+    const [w, d] = size('port', turnOf);
+    if (!freeRect(px, py, w, d)) return null;
+    mark(px, py, w, d, PLACE);
+    // brama od strony lądu
+    const [gx, gy] = fromAB(a0 + 2, b0 - 1);
+    if (!dry(gx, gy)) return null;
+    places.push({ id: 'port', type: 'port', city: 0, x: px, y: py, w, d, turn: turnOf, gate: [gx, gy] });
+    const [qx, qy] = fromAB(a0 + 2.5, b0 + 4);
+    quay = { x: qx, y: qy };
+  }
+
+  // --- ulice i działki --------------------------------------------------------------------
+  const link = (mask: Uint8Array, a: Cell, b: Cell) => {
+    const d = DIRS.findIndex(([dx, dy]) => a[0] + dx === b[0] && a[1] + dy === b[1]);
+    mask[at(...a)]! |= 1 << d;
+    mask[at(...b)]! |= 1 << opp(d);
+  };
+  const cities: City[] = [];
+  for (const [id, s] of spots.entries()) {
+    const prof = CITIES[s.kind];
+    const R = prof.radius;
+    const shape = (x: number, y: number) => Math.hypot(x - s.x, y - s.y) / (R * (0.82 + fbm(seed + 31 + id, x * 0.13, y * 0.13, 2) * 0.42));
+    const lines = (c: number) => {
+      const out = [c];
+      for (const sign of [-1, 1]) for (let p = c; Math.abs(p - c) < R + 4;) out.push((p += sign * rng.pick([3, 3, 4, 4, 5])));
+      return out;
+    };
+    const xs = new Set(lines(s.x));
+    const ys = new Set(lines(s.y));
+    const isStreet = (x: number, y: number) => (xs.has(x) || ys.has(y)) && shape(x, y) < 1 && dry(x, y) && !used[at(x, y)];
+    // zostaje tylko część połączona z rynkiem
+    const seen = new Set<number>();
+    const stack: Cell[] = [[s.x, s.y]];
+    if (!isStreet(s.x, s.y)) return null;
+    while (stack.length) {
+      const [x, y] = stack.pop()!;
+      if (seen.has(at(x, y))) continue;
+      seen.add(at(x, y));
+      for (const [dx, dy] of DIRS) if (isStreet(x + dx, y + dy)) stack.push([x + dx, y + dy]);
+    }
+    for (const q of seen) {
+      const x = q % n;
+      const y = (q / n) | 0;
+      street[q] = id + 1;
+      DIRS.forEach(([dx, dy], d) => {
+        if (seen.has(at(x + dx, y + dy))) road[q]! |= 1 << d;
+      });
+    }
+    // ślepe końcówki długości 1 tylko psują obraz
+    for (let pass = 0; pass < 2; pass++) for (const q of seen) {
+      const m = road[q]!;
+      if (!m || (m & (m - 1)) !== 0) continue;
+      const d = Math.log2(m);
+      const o = q + DIRS[d]![0] + DIRS[d]![1] * n;
+      road[q] = 0;
+      street[q] = 0;
+      road[o]! &= ~(1 << opp(d));
+    }
+    const city: City = { id, kind: s.kind, name: rng.pick(NAMES[s.kind]), x: s.x, y: s.y, radius: R, lots: [] };
+    cities.push(city);
+    // przedłużenia ulic zostają wolne, żeby drogi miały którędy wyjechać z miasta
+    for (let y = s.y - R - 6; y <= s.y + R + 6; y++) for (let x = s.x - R - 6; x <= s.x + R + 6; x++) {
+      if (inside(x, y) && (xs.has(x) || ys.has(y)) && !used[at(x, y)] && !road[at(x, y)] && shape(x, y) < 1.3) used[at(x, y)] = BLOCK;
+    }
+    const isRoad = (x: number, y: number) => inside(x, y) && road[at(x, y)]! > 0;
+    const front = (x: number, y: number, w: number, d: number): { turn: 0 | 1; gate: Cell } | null => {
+      for (let i = Math.floor(w / 2); i < w; i++) if (isRoad(x + i, y + d)) return { turn: 0, gate: [x + i, y + d] };
+      for (let j = Math.floor(d / 2); j < d; j++) if (isRoad(x + w, y + j)) return { turn: 1, gate: [x + w, y + j] };
+      for (let i = 0; i < w; i++) if (isRoad(x + i, y - 1)) return { turn: 0, gate: [x + i, y - 1] };
+      for (let j = 0; j < d; j++) if (isRoad(x - 1, y + j)) return { turn: 1, gate: [x - 1, y + j] };
+      return null;
+    };
+    // dom handlowy gracza jak najbliżej rynku
+    const cells: Cell[] = [];
+    for (let y = s.y - R - 4; y <= s.y + R + 4; y++) for (let x = s.x - R - 4; x <= s.x + R + 4; x++) if (inside(x, y) && shape(x, y) < 1.12) cells.push([x, y]);
+    cells.sort((a, b) => shape(...a) - shape(...b));
+    const store = cells.find(([x, y]) => freeRect(x, y, 2, 2) && front(x, y, 2, 2));
+    if (!store) return null;
+    mark(...store, 2, 2, PLACE);
+    places.push({ id: `store${id}`, type: 'store', city: id, x: store[0], y: store[1], w: 2, d: 2, ...front(...store, 2, 2)! });
+
+    const put = (x: number, y: number, w: number, d: number, use: Lot['use']) => {
+      const f = front(x, y, w, d);
+      if (!f || !freeRect(x, y, w, d)) return false;
+      mark(x, y, w, d, LOT);
+      const rank = shape(x + w / 2, y + d / 2) + (hash(seed, x, y) - 0.5) * 0.24;
+      city.lots.push({ x, y, w, d, turn: f.turn, rank: Math.max(0, rank), use });
+      return true;
+    };
+    const special: [Lot['use'], number, number, number][] = [['town_hall', 2, 2, 0.15], ['church', 2, 2, 0.35], ['school', 2, 2, 0.55], ['gas_station', 2, 1, 0.8], ['supermarket', 2, 2, 0.6]];
+    if (prof.full > 40_000) special.push(['hospital', 3, 2, 0.6], ['stadium', 3, 3, 0.7]);
+    if (s.kind === 'capital') special.push(['school', 2, 2, 0.8], ['church', 2, 2, 0.75], ['supermarket', 2, 2, 0.85]);
+    for (const [use, w, d, r0] of special) {
+      const from = cells.findIndex(([x, y]) => shape(x, y) > r0);
+      for (const [x, y] of cells.slice(Math.max(0, from))) {
+        const f = front(x, y, w, d);
+        if (f && (f.turn === 0 || w === d) && put(x, y, w, d, use)) break;
+        if (w !== d) {
+          const g = front(x, y, d, w);
+          if (g?.turn === 1 && put(x, y, d, w, use)) break;
+        }
+      }
+    }
+    for (const [x, y] of cells) {
+      const h = hash(seed + 77, x, y);
+      const q = shape(x, y);
+      const works = q > 0.55 && fbm(seed + 88, x * 0.18, y * 0.18, 2) < prof.works * 0.95 + 0.06;
+      const use = works ? 'works' : 'mix';
+      if (h < (q < 0.7 ? 0.8 : 0.45) && put(x, y, 2, 2, h > 0.76 && !works ? 'park' : use)) continue;
+      if (h < 0.92) {
+        const f = front(x, y, 2, 1);
+        if (f?.turn === 0 && put(x, y, 2, 1, use)) continue;
+        const g = front(x, y, 1, 2);
+        if (g?.turn === 1 && put(x, y, 1, 2, use)) continue;
+      }
+      put(x, y, 1, 1, h > 0.94 ? 'park' : 'mix');
+    }
+    // podwórka bez dostępu do ulicy
+    for (const [x, y] of cells) if (shape(x, y) < 0.98 && freeRect(x, y, 1, 1)) {
+      mark(x, y, 1, 1, LOT);
+      city.lots.push({ x, y, w: 1, d: 1, turn: 0, rank: shape(x, y), use: 'park' });
+    }
+  }
+
+  // --- stacje: tor biegnie tyłem budynku --------------------------------------------------
+  const seeRail: { cells: Cell[]; city: number }[] = [];
+  for (const c of cities) {
+    let done = false;
+    for (let r = c.radius * 0.9; r < c.radius + 13 && !done; r += 0.7) {
+      const start = rng.range(0, 6.28);
+      for (let k = 0; k < 24 && !done; k++) {
+        const ang = start + (k / 24) * Math.PI * 2;
+        const cx = Math.round(c.x + Math.cos(ang) * r);
+        const cy = Math.round(c.y + Math.sin(ang) * r);
+        const turn = ((k + c.id) % 2) as 0 | 1;
+        const [w, d] = size('station', turn);
+        // miejsce na budynek, tor (z zapasem na długość składu) i drogę dojazdową
+        const okLot = turn ? freeRect(cx, cy, w + 1, d) : freeRect(cx, cy, w, d + 1);
+        const okRail = turn ? freeRect(cx - 2, cy - 4, 2, d + 8) : freeRect(cx - 4, cy - 2, w + 8, 2);
+        if (!okLot || !okRail) continue;
+        mark(cx, cy, w, d, PLACE);
+        const track: Cell[] = [];
+        for (let i = -3; i < 7; i++) track.push(turn ? [cx - 1, cy + i] : [cx + i, cy - 1]);
+        track.forEach((q) => (used[at(...q)] = BLOCK));
+        seeRail.push({ cells: track, city: c.id });
+        stops.push(track[5]!);
+        stations.push({ id: `station${c.id}`, type: 'station', city: c.id, x: cx, y: cy, w, d, turn, gate: turn ? [cx + w, cy + 2] : [cx + 2, cy + d] });
+        used[at(...stations[stations.length - 1]!.gate)] = BLOCK;
+        done = true;
+      }
+    }
+    if (!done) return null;
+  }
+
+  // --- zakłady wokół miast --------------------------------------------------------------------
+  const wanted: [SiteType, CityKind][] = [
+    ['coal', 'mining'], ['iron', 'mining'], ['steel', 'industry'], ['tools', 'industry'], ['farm', 'farming'], ['farm', 'farming'], ['mill', 'farming'],
+    ['sawmill', 'forest'], ['sawmill', 'forest'], ['furniture', 'port'], ['mill', 'capital'], ['farm', 'capital'], ['furniture', 'forest'], ['coal', 'industry'], ['tools', 'capital'],
+  ];
+  const count: Record<string, number> = {};
+  for (const [type, kind] of wanted) {
+    const c = cities.find((q) => q.kind === kind)!;
+    let done = false;
+    for (let r = c.radius + 1; r < c.radius + 17 && !done; r += 0.5) {
+      const start = rng.range(0, 6.28);
+      for (let k = 0; k < 30 && !done; k++) {
+        const ang = start + (k / 30) * Math.PI * 2;
+        const turn = rng.int(0, 1) as 0 | 1;
+        const [w, d] = size(type, turn);
+        const x = Math.round(c.x + Math.cos(ang) * r - w / 2);
+        const y = Math.round(c.y + Math.sin(ang) * r - d / 2);
+        const [ew, ed] = turn ? [w + 1, d] : [w, d + 1];
+        if (!freeRect(x, y, ew, ed, 1)) continue;
+        const gate: Cell = turn ? [x + w, y + (d >> 1)] : [x + (w >> 1), y + d];
+        mark(x, y, w, d, PLACE);
+        used[at(...gate)] = BLOCK;
+        count[type] = (count[type] ?? 0) + 1;
+        places.push({ id: `${type}${count[type]}`, type, city: c.id, x, y, w, d, turn, gate });
+        done = true;
+      }
+    }
+    if (!done) return null;
+  }
+
+  // --- kolej: drzewo rozpinające stacje i jedna pętla ----------------------------------------------
+  const solid = (x: number, y: number) => used[at(x, y)] === LOT || used[at(x, y)] === PLACE;
+  const water = (x: number, y: number) => land[at(x, y)]! <= 0.75;
+  for (const t of seeRail) t.cells.forEach((c, i) => i && link(rail, t.cells[i - 1]!, c));
+  const inTrack = new Set(seeRail.flatMap((t) => t.cells.map((c) => at(...c))));
+  const gates = new Set([...places, ...stations].map((p) => at(...p.gate)));
+  const railCost = (x: number, y: number, d: number) => {
+    const q = at(x, y);
+    if (solid(x, y) || gates.has(q)) return Infinity;
+    if (street[q]) {
+      // przejazd przez ulicę tylko w poprzek prostego odcinka
+      const m = road[q]!;
+      return (m === 5 && d % 2 === 1) || (m === 10 && d % 2 === 0) ? 5 : Infinity;
+    }
+    if (inTrack.has(q)) return (rail[q]! & 5 && d % 2 === 0) || (rail[q]! & 10 && d % 2 === 1) ? 0.6 : Infinity;
+    if (rail[q]) return 0.4;
+    return water(x, y) ? 5 : 1;
+  };
+  const joinRail = (a: number, b: number): boolean => {
+    const goalCells = seeRail[b]!.cells;
+    const ends = [goalCells[0]!, goalCells[goalCells.length - 1]!];
+    let best: Cell[] | null = null;
+    for (const [i, s] of [seeRail[a]!.cells[0]!, seeRail[a]!.cells[seeRail[a]!.cells.length - 1]!].entries()) {
+      const horiz = seeRail[a]!.cells[0]![1] === seeRail[a]!.cells[1]![1];
+      const startDir = horiz ? (i ? 1 : 3) : i ? 2 : 0;
+      const p = findPath({ n, cost: railCost, straight: (x, y) => water(x, y) || street[at(x, y)]! > 0 || inTrack.has(at(x, y)), turn: 3.5, startDir }, s, (x, y) => ends.some((e) => e[0] === x && e[1] === y));
+      if (p && (!best || p.length < best.length)) best = p;
+    }
+    if (!best) return false;
+    best.forEach((c, i) => i && link(rail, best[i - 1]!, c));
+    return true;
+  };
+  const joined = new Set([0]);
+  const near = (a: number, b: number) => Math.hypot(stops[a]![0] - stops[b]![0], stops[a]![1] - stops[b]![1]);
+  while (joined.size < cities.length) {
+    let pair: Cell | null = null;
+    for (const a of joined) for (let b = 0; b < cities.length; b++) if (!joined.has(b) && (!pair || near(a, b) < near(...pair))) pair = [a, b];
+    if (!joinRail(...pair!)) return null;
+    joined.add(pair![1]);
+  }
+
+  // --- drogi ----------------------------------------------------------------------------------------
+  const crossable = (q: number, d: number) => (rail[q] === 5 && d % 2 === 1) || (rail[q] === 10 && d % 2 === 0);
+  const roadCost = (x: number, y: number, d: number) => {
+    const q = at(x, y);
+    if (solid(x, y)) return Infinity;
+    if (road[q]) return rail[q] ? (road[q]! & (1 << d) ? 0.5 : Infinity) : street[q] ? 0.5 : 0.3;
+    if (rail[q]) return !water(x, y) && crossable(q, d) && !inTrack.has(q) ? 3 : Infinity;
+    return water(x, y) ? 5 : 1;
+  };
+  const straight = (x: number, y: number) => water(x, y) || rail[at(x, y)]! > 0;
+  const network = new Set<number>();
+  const flood = (q0: number) => {
+    const st = [q0];
+    while (st.length) {
+      const q = st.pop()!;
+      if (network.has(q)) continue;
+      network.add(q);
+      DIRS.forEach(([dx, dy], d) => road[q]! & (1 << d) && st.push(q + dx + dy * n));
+    }
+  };
+  const build = (from: Cell, goal: (x: number, y: number) => boolean, hint?: Cell): boolean => {
+    const p = findPath({ n, cost: roadCost, straight, turn: 0.8 }, from, (x, y) => goal(x, y) && !straight(x, y), hint);
+    if (!p) return false;
+    p.forEach((c, i) => i && link(road, p[i - 1]!, c));
+    return true;
+  };
+  flood(at(cities[1]!.x, cities[1]!.y));
+  const rest = cities.filter((c) => c.id !== 1);
+  while (rest.length) {
+    // najbliższe jeszcze nie podłączone miasto
+    const links = cities.filter((c) => network.has(at(c.x, c.y)));
+    rest.sort((a, b) => Math.min(...links.map((l) => Math.hypot(l.x - a.x, l.y - a.y))) - Math.min(...links.map((l) => Math.hypot(l.x - b.x, l.y - b.y))));
+    const c = rest.shift()!;
+    const l = links.sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))[0]!;
+    if (!network.has(at(c.x, c.y)) && !build([c.x, c.y], (x, y) => network.has(at(x, y)), [l.x, l.y])) return null;
+    flood(at(c.x, c.y));
+    network.clear();
+    flood(at(cities[1]!.x, cities[1]!.y));
+    if (!network.has(at(c.x, c.y))) return null;
+  }
+  // druga droga między dwoma najbliższymi miastami bez bezpośredniego połączenia dałaby skrót, ale zostawiamy sieć prostą
+  for (const p of [...places, ...stations]) {
+    const g = at(...p.gate);
+    if (network.has(g)) continue;
+    const c = cities[p.city]!;
+    if (!build(p.gate, (x, y) => network.has(at(x, y)), [c.x, c.y])) return null;
+    flood(g);
+    network.clear();
+    flood(at(cities[1]!.x, cities[1]!.y));
+    if (!network.has(g)) return null;
+  }
+  for (let q = 0; q < n * n; q++) if (used[q] === BLOCK) used[q] = FREE;
+
+  // --- pola uprawne ------------------------------------------------------------------------------------
+  const fields: Deco[] = [];
+  const crops: [string, number][] = [['wheat1', 4], ['wheat2', 3], ['corn', 3], ['cabbage', 2], ['plowed', 2], ['hay', 2], ['orchard', 1]];
+  const bag = crops.flatMap(([s, k]) => Array<string>(k).fill(s));
+  const patch = (cx: number, cy: number) => {
+    const w = rng.int(3, 8);
+    const d = rng.int(3, 8);
+    const crop = rng.pick(bag);
+    const turn = crop === 'hay' || crop === 'orchard' ? 0 : rng.int(0, 1);
+    let ok = 0;
+    for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) if (freeRect(cx + i, cy + j, 1, 1)) ok++;
+    if (ok < w * d * 0.75) return;
+    for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) {
+      const [x, y] = [cx + i, cy + j];
+      if (!freeRect(x, y, 1, 1)) continue;
+      used[at(x, y)] = FIELD;
+      fields.push({ sprite: `${crop}_${turn}`, x, y });
+    }
+  };
+  for (const p of places.filter((q) => q.type === 'farm')) for (let k = 0; k < 26; k++) patch(p.x + rng.int(-10, 9), p.y + rng.int(-10, 9));
+  for (const c of cities) for (let k = 0; k < (c.kind === 'farming' ? 60 : 22); k++) {
+    const a = rng.range(0, 6.28);
+    const r = c.radius + rng.range(3, 17);
+    patch(Math.round(c.x + Math.cos(a) * r), Math.round(c.y + Math.sin(a) * r));
+  }
+
+  // --- lasy i pojedyncze drzewa ---------------------------------------------------------------------------
+  const trees: Deco[] = [];
+  const forest = new Float32Array(n * n);
+  const woods = cities.find((c) => c.kind === 'forest')!;
+  const dense = (x: number, y: number) =>
+    fbm(seed + 40, x * 0.055, y * 0.055) + 0.13 * Math.max(0, 1 - Math.hypot(x - woods.x, y - woods.y) / 34) + (hash(seed + 41, x, y) - 0.5) * 0.05;
+  // drzewa tuż przed torem albo drogą zasłaniałyby pojazdy
+  const hides = (x: number, y: number) => [[1, 0], [0, 1], [1, 1]].some(([i, j]) => {
+    const q = at(Math.max(0, x - i!), Math.max(0, y - j!));
+    return rail[q]! > 0 || (road[q]! > 0 && !street[q]);
+  });
+  for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+    const q = at(x, y);
+    if (used[q] || road[q] || rail[q] || land[q]! < 0.9 || hides(x, y)) continue;
+    const v = dense(x, y) - 0.545;
+    const h = hash(seed + 42, x, y);
+    if (v > 0.02) {
+      const t = fbm(seed + 43, x * 0.05, y * 0.05, 2);
+      const kind = t < 0.42 ? `conifer${1 + Math.floor(h * 4)}` : t < 0.55 ? `mixed${1 + Math.floor(h * 3)}` : `leafy${1 + Math.floor(h * 4)}`;
+      trees.push({ sprite: `${kind}_0`, x, y });
+      forest[q] = 1;
+      used[q] = WOOD;
+    } else if (v > -0.03 && h < 0.75) {
+      trees.push({ sprite: `copse${1 + Math.floor(h * 4)}_0`, x, y });
+      forest[q] = 0.5;
+      used[q] = WOOD;
+    } else if (h < 0.045) trees.push({ sprite: `single${3 + Math.floor(h * 1000) % 4}_0`, x, y });
+    else if (h > 0.988) trees.push({ sprite: `rocks${1 + (Math.floor(h * 1e5) % 2)}_0`, x, y });
+  }
+  return { seed: id, n, land, forest, road, rail, street, used, cities, places, stations, stops, fields, trees, seaSide, quay };
+}

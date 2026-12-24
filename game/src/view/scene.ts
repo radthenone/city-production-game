@@ -1,0 +1,265 @@
+// Zamienia mapę i stan gry na obrazki: co, gdzie i w jakiej kolejności narysować.
+import { CITIES, KINDS } from '../world/catalog';
+import type { City, Lot, MapData, Place } from '../world/gen';
+import { fbm, hash } from '../world/rng';
+import { TILE } from '../world/route';
+import type { Atlas, Sheet } from './assets';
+import { HH, HW, STRIDE, type Camera } from './gl';
+
+/** Pola -> piksele świata. */
+export const px = (x: number, y: number) => (x - y) * HW;
+export const py = (x: number, y: number) => (x + y) * HH;
+
+/** Rosnąca lista obrazków z kluczem głębokości. */
+export class List {
+  data: Float32Array;
+  keys: Float32Array;
+  n = 0;
+
+  constructor(cap = 1024) {
+    this.data = new Float32Array(cap * STRIDE);
+    this.keys = new Float32Array(cap);
+  }
+
+  add(key: number, x: number, y: number, w: number, h: number, u: number, v: number, uw: number, vh: number, layer: number, alpha = 1, light = 1): void {
+    if (this.n === this.keys.length) {
+      const d = new Float32Array(this.data.length * 2);
+      d.set(this.data);
+      this.data = d;
+      const k = new Float32Array(this.keys.length * 2);
+      k.set(this.keys);
+      this.keys = k;
+    }
+    const o = this.n * STRIDE;
+    const D = this.data;
+    this.keys[this.n++] = key;
+    D[o] = x; D[o + 1] = y; D[o + 2] = w; D[o + 3] = h;
+    D[o + 4] = u; D[o + 5] = v; D[o + 6] = uw; D[o + 7] = vh;
+    D[o + 8] = layer; D[o + 9] = alpha; D[o + 10] = light;
+  }
+
+  sort(): void {
+    const idx = Array.from({ length: this.n }, (_, i) => i).sort((a, b) => this.keys[a]! - this.keys[b]! || a - b);
+    const d = new Float32Array(this.data.length);
+    const k = new Float32Array(this.keys.length);
+    idx.forEach((j, i) => {
+      d.set(this.data.subarray(j * STRIDE, (j + 1) * STRIDE), i * STRIDE);
+      k[i] = this.keys[j]!;
+    });
+    this.data = d;
+    this.keys = k;
+  }
+}
+
+/** Co stoi na działce przy danej liczbie mieszkańców. */
+export function buildingsOn(city: City, lot: Lot, population: number, seed: number): { sprite: string; x: number; y: number }[] {
+  const prof = CITIES[city.kind];
+  const size = Math.sqrt(population / prof.full);
+  const v = size * 1.32 - lot.rank; // <0: jeszcze pusto, im więcej, tym gęściej
+  const h = hash(seed + 5, lot.x, lot.y);
+  const one = (sprite: string, turn: number = lot.turn) => [{ sprite: `${sprite}_${turn}`, x: lot.x, y: lot.y }];
+  const pick = (list: readonly string[], salt = 0) => list[Math.floor(hash(seed + 9 + salt, lot.x, lot.y) * list.length)]!;
+  const each = (fn: (x: number, y: number) => string) => {
+    const out: { sprite: string; x: number; y: number }[] = [];
+    for (let j = 0; j < lot.d; j++) for (let i = 0; i < lot.w; i++) out.push({ sprite: fn(lot.x + i, lot.y + j), x: lot.x + i, y: lot.y + j });
+    return out;
+  };
+  const from = (list: readonly string[], x: number, y: number) => list[Math.floor(hash(seed + 21, x, y) * list.length)]!;
+  if (v < -0.02) return each((x, y) => (hash(seed + 3, x, y) < 0.35 ? `copse${1 + Math.floor(hash(seed, x, y) * 3)}_0` : ''));
+  const big = lot.w === 2 && lot.d === 2;
+  if (lot.use === 'park') return big ? one('big_park', 0) : each((x, y) => (v > 0.75 && h < 0.4 ? 'plaza_0' : `${from(['park1', 'park2', 'park3'], x, y)}_0`));
+  if (lot.use === 'stadium') return one('stadium', 0);
+  if (lot.use !== 'mix' && lot.use !== 'works') return one(lot.use);
+  if (lot.use === 'works') return big ? one(pick(KINDS.plant)) : lot.w + lot.d === 3 ? one(pick(KINDS.warehouse)) : each((x, y) => `${from(KINDS.shop, x, y)}_${lot.turn}`);
+  // wysokość zabudowy: rośnie ku centrum i razem z miastem
+  const level = v * (0.55 + 0.75 * prof.rise) + (h - 0.5) * 0.16;
+  const small = (x: number, y: number) => {
+    const q = hash(seed + 33, x, y);
+    return `${level > 0.3 ? (q < 0.17 ? from(KINDS.shop, x, y) : from(KINDS.row, x, y)) : from(KINDS.house, x, y)}_${lot.turn}`;
+  };
+  if (big) {
+    if (level > 0.88) return one(pick(KINDS.sky), 0);
+    if (level > 0.68) return one(h < 0.6 ? pick(KINDS.office) : pick(KINDS.tower), 0);
+    if (level > 0.36) return h < 0.62 ? one(pick(KINDS.apartments)) : each(small);
+    return each(small);
+  }
+  if (lot.w + lot.d === 3) return level > 0.26 && level < 0.8 && h < 0.6 ? one(pick(KINDS.block)) : each(small);
+  if (level > 0.62 && h < 0.6) return one(pick(KINDS.officeSmall), 0);
+  return each(small);
+}
+
+/** Miejsca, z których leci dym: metry na działce i wysokość. */
+const STACKS: Record<string, [number, number, number][]> = {
+  steel: [[8, 46.4, 34], [16, 46.4, 34], [24, 46.4, 34], [48, 34, 30]],
+  coal: [[42, 42, 28]], iron: [[42, 42, 28]], mill: [[9.8, 10.4, 15]], tools: [[21, 11, 26]],
+};
+const HEIGHT = 9.798; // pikseli na metr w górę
+
+export interface Emitter {
+  site: string;
+  x: number;
+  y: number;
+  key: number;
+}
+
+export class Scene {
+  readonly ground = new List(8192);
+  shadows = new List(4096);
+  fixed = new List(16384);
+  readonly emitters: Emitter[] = [];
+  private pops: number[] = [];
+  private owned = '';
+  /** Pierwszy obrazek każdego zakładu, do podświetlenia zaznaczenia. */
+  glow: string | null = null;
+
+  constructor(readonly atlas: Atlas, readonly map: MapData) {
+    this.buildGround();
+    for (const p of map.places) {
+      for (const [bx, by, z] of STACKS[p.type] ?? []) {
+        const [w, d] = p.turn ? [p.d, p.w] : [p.w, p.d];
+        const gx = p.x + (p.turn ? d - by / TILE : bx / TILE);
+        const gy = p.y + (p.turn ? w - bx / TILE : d - by / TILE);
+        this.emitters.push({ site: p.id, x: px(gx, gy), y: py(gx, gy) - z * HEIGHT, key: p.x + p.w + p.y + p.d });
+      }
+    }
+  }
+
+  private sprite(list: List, name: string, x: number, y: number, key: number, light = 1): void {
+    const s = this.atlas.sprites[name];
+    if (!s) return;
+    const [layer, u, v, w, h] = s.box;
+    list.add(key, px(x, y) + s.x, py(x, y) + s.y, w, h, u, v, w, h, layer, 1, light);
+  }
+
+  private shadow(name: string, x: number, y: number): void {
+    const s = this.atlas.shadows[name];
+    if (!s) return;
+    const [layer, u, v, w, h, sx, sy, q] = s;
+    this.shadows.add(0, px(x, y) + sx, py(x, y) + sy, w * q, h * q, u, v, w, h, layer);
+  }
+
+  /** Budynek tniemy na pionowe paski szerokości pół pola, a każdy dostaje głębokość swojej przedniej krawędzi. */
+  private block(name: string, x: number, y: number, light = 1): void {
+    const s = this.atlas.sprites[name];
+    if (!s) return;
+    this.shadow(name, x, y);
+    const [layer, u, v, w, h] = s.box;
+    if (s.w + s.d === 2) {
+      this.fixed.add(x + y + 1.49, px(x, y) + s.x, py(x, y) + s.y, w, h, u, v, w, h, layer, 1, light);
+      return;
+    }
+    const X = px(x, y);
+    const Y = py(x, y) + s.y;
+    for (let k = -s.d; k < s.w; k++) {
+      const a = k === -s.d ? s.x : Math.max(s.x, k * HW);
+      const b = k === s.w - 1 ? s.x + w : Math.min(s.x + w, (k + 1) * HW);
+      if (b <= a) continue;
+      const c = k + 0.5;
+      const front = s.d + c <= s.w ? s.d + c + s.d : s.w + s.w - c;
+      this.fixed.add(x + y + front - 0.01, X + a, Y, b - a, h, u + a - s.x, v, b - a, h, layer, 1, light);
+    }
+  }
+
+  private buildGround(): void {
+    const { map } = this;
+    const g = this.ground;
+    const n = map.n;
+    for (const f of map.fields) this.sprite(g, f.sprite, f.x, f.y, f.x + f.y);
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const q = y * n + x;
+      const road = map.road[q]!;
+      const rail = map.rail[q]!;
+      const wet = map.land[q]! <= 0.3;
+      if (road && rail) this.sprite(g, road === 10 ? 'crossing1_0' : 'crossing2_0', x, y, x + y + 0.5);
+      else if (road && wet) this.sprite(g, `road_bridge_${road === 10 ? 0 : 1}`, x, y, x + y + 0.5);
+      else if (rail && wet) this.sprite(g, `rail_bridge_${rail === 10 ? 0 : 1}`, x, y, x + y + 0.5);
+      else if (road) this.sprite(g, `${map.street[q] ? 'street' : 'road'}${road}_0`, x, y, x + y + 0.4);
+      else if (rail) this.sprite(g, `rail${rail}_0`, x, y, x + y + 0.4);
+    }
+    g.sort();
+  }
+
+  /** Buduje od nowa listę nieruchomych obiektów; tylko gdy miasto urosło albo gracz coś kupił. */
+  refresh(populations: number[], owned: (id: string) => boolean): boolean {
+    const mark = `${this.map.places.filter((p) => owned(p.id)).map((p) => p.id).join()}|${this.glow}`;
+    const grew = populations.some((p, i) => !this.pops[i] || Math.abs(p / this.pops[i]! - 1) > 0.012);
+    if (!grew && mark === this.owned) return false;
+    this.owned = mark;
+    this.pops = [...populations];
+    const { map } = this;
+    this.fixed.n = 0;
+    this.shadows.n = 0;
+    for (const t of map.trees) this.block(t.sprite, t.x, t.y, 0.84 + 0.34 * fbm(map.seed + 70, t.x * 0.21, t.y * 0.21, 2)); // plamy światła maskują powtórzenia
+    for (const f of map.fields) if (f.sprite.startsWith('orchard')) this.block(f.sprite, f.x, f.y);
+    for (const p of [...map.places, ...map.stations] as Place[]) {
+      const light = this.glow === p.id ? 1.28 : 1;
+      if (p.type === 'store' && !owned(p.id)) {
+        // wolna parcela pod dom handlowy
+        for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) this.block((i + j) % 2 ? 'park1_0' : 'plaza_0', p.x + i, p.y + j, light);
+      } else this.block(`${p.type}_${p.turn}`, p.x, p.y, light);
+    }
+    for (const c of map.cities) for (const l of c.lots) for (const b of buildingsOn(c, l, populations[c.id]!, map.seed)) this.block(b.sprite, b.x, b.y);
+    // latarnie i drzewa przy ulicach
+    const n = map.n;
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const q = y * n + x;
+      const m = map.road[q]!;
+      if (!map.street[q] || (m !== 5 && m !== 10)) continue;
+      const h = hash(map.seed + 60, x, y);
+      const side = h < 0.5 ? 0.13 : 0.87;
+      const at = (s: string, along: number, across: number) => {
+        const [fx, fy] = m === 10 ? [along, across] : [across, along];
+        const sp = this.atlas.sprites[s];
+        if (!sp) return;
+        const [layer, u, v, w, hh] = sp.box;
+        const gx = x + fx - 0.5;
+        const gy = y + fy - 0.5;
+        this.shadow(s, gx, gy);
+        this.fixed.add(x + fx + y + fy, px(gx, gy) + sp.x, py(gx, gy) + sp.y, w, hh, u, v, w, hh, layer);
+      };
+      if ((x + y) % 2) at(`lamp_${m === 10 ? 0 : 1}`, 0.5, 0.12);
+      else at(`single${h < 0.6 ? 1 : 2}_0`, 0.3 + h * 0.4, side);
+    }
+    this.fixed.sort();
+    return true;
+  }
+
+  frame(sheet: Sheet, list: List, x: number, y: number, heading: number, light = 1, index?: number, lift = 0): void {
+    const n = sheet.dirs;
+    const d = ((Math.round((heading / (2 * Math.PI)) * n) % n) + n) % n;
+    const f = sheet.frames[index ?? d]!;
+    const tx = x / TILE;
+    const ty = y / TILE;
+    list.add(tx + ty + lift, px(tx, ty) + f[5], py(tx, ty) + f[6], f[3], f[4], f[1], f[2], f[3], f[4], f[0], 1, light);
+  }
+
+  /** Składa widoczne obiekty nieruchome i ruchome w jedną listę od najdalszych do najbliższych. */
+  compose(moving: List, cam: Camera, w: number, h: number, out: Float32Array): { data: Float32Array; count: number } {
+    moving.sort();
+    const A = this.fixed;
+    const B = moving;
+    if (out.length < (A.n + B.n) * STRIDE) out = new Float32Array((A.n + B.n + 2048) * STRIDE);
+    const x0 = cam.x - w / 2 / cam.zoom;
+    const x1 = cam.x + w / 2 / cam.zoom;
+    const y0 = cam.y - h / 2 / cam.zoom;
+    const y1 = cam.y + h / 2 / cam.zoom;
+    const seen = (D: Float32Array, o: number) => D[o]! < x1 && D[o]! + D[o + 2]! > x0 && D[o + 1]! < y1 && D[o + 1]! + D[o + 3]! > y0;
+    let i = 0;
+    let j = 0;
+    let c = 0;
+    const copy = (D: Float32Array, o: number) => {
+      const t = c++ * STRIDE;
+      for (let k = 0; k < STRIDE; k++) out[t + k] = D[o + k]!;
+    };
+    while (i < A.n || j < B.n) {
+      if (j >= B.n || (i < A.n && A.keys[i]! <= B.keys[j]!)) {
+        const o = i++ * STRIDE;
+        if (seen(A.data, o)) copy(A.data, o);
+      } else {
+        const o = j++ * STRIDE;
+        if (seen(B.data, o)) copy(B.data, o);
+      }
+    }
+    return { data: out, count: c };
+  }
+}
