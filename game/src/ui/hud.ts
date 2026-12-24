@@ -1,7 +1,7 @@
 // Interfejs mapy: pasek górny, menu firmy, etykiety nad budynkami i panel zaznaczonego miejsca. Zwykły DOM, bez bibliotek.
 import {
-  ADS, AD_DAYS, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, DAYS_PER_MONTH, IMPORTS, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, SELL_BACK, SITES, VEHICLES, VEHICLE_KINDS,
-  type Product, type Retail, type VehicleKind,
+  ADS, AD_DAYS, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, DAYS_PER_MONTH, IMPORTS, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, SELL_BACK, SITES, CARS, CAR_IDS, TRAIN, WAGON_OF, WAGONS_MAX, VEHICLES, VEHICLE_KINDS,
+  type Product, type CarModel, type Retail, type VehicleKind,
 } from '../sim/config';
 import { GOALS, ME, total, type Notice, type Route, type Sim, type Vehicle } from '../sim/sim';
 import type { Thumbs } from '../view/assets';
@@ -11,7 +11,7 @@ import { CITIES, isHq, type SiteType } from '../world/catalog';
 import { hasRoom, WAGE } from '../sim/room';
 import { Inside } from './inside';
 import type { Place } from '../world/gen';
-import { $, badge, bar, cap, esc, firm, ICONS, int, km, live, logo, Pane, pct, short, signed, swatch, tons, zl } from './parts';
+import { $, badge, bar, cap, esc, firm, ICONS, int, km, live, logo, many, Pane, pct, short, signed, swatch, tons, zl } from './parts';
 import { left, pct1, place, ranking, TABS, watchPlots, windowOf, type Choice, type Names, type Tab } from './windows';
 
 export type Selection = { kind: 'site'; id: string } | { kind: 'vehicle'; id: number } | { kind: 'city'; id: number } | { kind: 'ad'; id: string } | null;
@@ -32,6 +32,7 @@ export class Hud {
   /** Wnętrze punktu, do którego gracz wszedł. */
   readonly inside = new Inside({ goods: (id) => this.goods(id), changed: () => this.refresh(true), name: (id) => this.name(id) });
   private kind: VehicleKind = 'truck_small';
+  private wagons = 2; // ile wagonów w nowym zestawie
   private target = ''; // tylko świadomy wybór gracza; inaczej podpowiadamy najbliższy cel
   private selling = ''; // punkt, którego sprzedaż czeka na potwierdzenie
   private marks = new Map<string, Mark>();
@@ -39,7 +40,7 @@ export class Hud {
   private readonly top = new Pane($('top'));
   private readonly panel = new Pane($('panel'));
   private readonly window = new Pane($('window'));
-  private readonly names: Names = { site: (id) => this.name(id), status: (v) => this.status(v), why: (id) => this.why(id), spot: (id) => this.spotName(id) };
+  private readonly names: Names = { site: (id) => this.name(id), status: (v) => this.status(v), why: (id) => this.why(id), spot: (id) => this.spotName(id), thumb: (k, c) => this.thumbs.get(k, c) };
 
   constructor(private readonly thumbs: Thumbs, private readonly roof: (p: Place) => number, private readonly on: { select: (s: Selection) => void; found: () => void; zoom: (k: number) => void }) {
     $('zoom').innerHTML = `<button data-do="zoom" data-a="1.5" aria-label="Przybliż" title="Przybliż">${ICONS.plus}</button><button data-do="zoom" data-a="0.67" aria-label="Oddal" title="Oddal">${ICONS.minus}</button>`;
@@ -113,6 +114,7 @@ export class Hud {
     this.choice = tab ? { tab, company: -1, city: this.selection?.kind === 'city' ? this.selection.id : this.selection?.kind === 'ad' ? this.sim.spot(this.selection.id).city : this.selection?.kind === 'site' ? this.sim.place(this.selection.id).city : this.sim.me.home, asking: false, ...more } : null;
     this.window.key = '';
     this.refresh(true);
+    document.querySelector('#menu [aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
   }
 
   private act(what: string, a: string): void {
@@ -163,9 +165,21 @@ export class Hud {
       case 'inside': this.choice = null; void this.inside.open(sim, a); break;
       case 'upgrade': sim.upgrade(a); break;
       case 'kind': this.kind = a as VehicleKind; this.target = ''; break;
+      case 'wagons': this.wagons = Math.min(WAGONS_MAX, Math.max(1, this.wagons + Number(a))); break;
+      case 'model': {
+        const [id, m] = a.split('>') as [string, CarModel];
+        sim.setModel(id, m);
+        break;
+      }
+      case 'design': {
+        const m = a as CarModel;
+        const old = sim.carAge(m) !== null;
+        if (sim.design(m)) this.toast({ text: old ? `${CARS[m].name}: model odświeżony, znów przyciąga klientów` : `Rusza projekt: ${CARS[m].name.toLowerCase()}`, tone: 'good' });
+        break;
+      }
       case 'send': {
-        const v = sim.buyVehicle(this.kind, this.route(a));
-        if (v) this.toast({ text: `${VEHICLES[v.kind].name} rusza: ${this.name(v.from)} – ${this.name(v.to)}`, tone: 'info' });
+        const v = sim.buyVehicle(this.kind, this.route(a), ME, this.wagons);
+        if (v) this.toast({ text: `${v.kind === 'wagon' ? many(v.count, 'wagon czeka', 'wagony czekają', 'wagonów czeka') : `${VEHICLES[v.kind].name} rusza`}: ${this.name(v.from)} – ${this.name(v.to)}`, tone: 'info' });
         break;
       }
       case 'sell': sim.sellVehicle(Number(a)); return this.on.select(null);
@@ -452,7 +466,7 @@ export class Hud {
 
   private head(img: string, title: string, sub: string, color?: string): string {
     const src = this.thumbs.get(img, color);
-    return `${src ? `<img class="${img.includes('_') ? 'car' : ''}" src="${src}" alt="" width="480" height="240">` : ''}<div class="body"><h2>${title}</h2><p>${sub}</p>`;
+    return `${src ? `<img class="${/^(truck|semi|auto|own)/.test(img) ? 'car' : ''}" src="${src}" alt="" width="480" height="240">` : ''}<div class="body"><h2>${title}</h2><p>${sub}</p>`;
   }
 
   private renderSite(id: string, force: boolean): void {
@@ -497,6 +511,7 @@ export class Hud {
       }
       if (hasRoom(type)) h += `<button class="go" data-do="inside" data-a="${id}">Wejdź do środka</button>`;
       h += `<dl><dt>Wynik w tym miesiącu</dt><dd>${live(() => signed(st.month))}</dd><dt>W poprzednim</dt><dd>${live(() => signed(st.last))}</dd></dl>`;
+      if (type === 'carplant') h += this.models(id);
       if (def.recipe) h += `<h3>Praca ${live(() => pct(st.running), 'num')}</h3>${bar(() => st.running, 'work')}<p class="hint">${live(() => (st.running < 0.9 ? cap(this.why(id)) : 'Pełna moc'))}</p>`;
       const products = [...def.accepts, ...(def.recipe ? [def.recipe.out] : [])];
       if (def.recipe) h += `<h3>Magazyn</h3>${products.map((p) => this.stock(id, p)).join('')}`;
@@ -513,6 +528,20 @@ export class Hud {
     }, force);
   }
 
+  /** Wybór modelu, który składa fabryka. */
+  private models(id: string): string {
+    const { sim } = this;
+    const { model } = sim.site(id);
+    const ready = CAR_IDS.filter((m) => sim.carReady(m));
+    return `<h3>Produkowany model</h3><div class="kinds">${ready.map((m) => `<button data-do="model" data-a="${id}>${m}" aria-pressed="${m === model}"><img src="${this.thumbs.get(`auto_${m}`, sim.me.color)}" alt="" width="180" height="90"><b>${CARS[m].name}</b><small>${zl(CARS[m].value * sim.exportPrice('car'))} za t w porcie</small></button>`).join('')}</div>
+      <button class="second" data-do="tab" data-a="cars">Projektuj nowe modele</button>`;
+  }
+
+  /** Jakie auta stoją w fabryce albo w salonie. */
+  private carMix(id: string): string {
+    return `<p class="hint">${live(() => this.sim.carsAt(id).filter(([, q]) => q >= 0.05).map(([m, q]) => `${CARS[m].name.toLowerCase()} ${tons(q)}`).join(', ') || 'Nie ma tu teraz żadnego auta.')}</p>`;
+  }
+
   /** Towar i transport punktu, pokazywane także w jego wnętrzu. */
   private goods(id: string): string {
     const { sim } = this;
@@ -520,13 +549,13 @@ export class Hud {
     const here = sim.state.vehicles.filter((v) => v.owner === ME && (v.from === id || v.to === id));
     const trips = here.length ? `<h3>Pojazdy na trasach</h3>${this.vehicleList(here)}` : '';
     if (!def.recipe) return `${(def.accepts as Retail[]).map((p) => this.priceBox(id, p)).join('')}${this.suppliers(id)}${trips}`;
-    return `<h3 class="first">Magazyn</h3>${[...def.accepts, def.recipe.out].map((p) => this.stock(id, p)).join('')}${this.dispatch(id)}${trips}`;
+    return `${sim.type(id) === 'carplant' ? this.models(id) : ''}<h3 class="first">Magazyn</h3>${[...def.accepts, def.recipe.out].map((p) => this.stock(id, p)).join('')}${this.dispatch(id)}${trips}`;
   }
 
   private stock(id: string, p: Product): string {
     const { sim } = this;
     const { stock } = sim.site(id);
-    return `<div class="stock"><span>${swatch(p)}${PRODUCTS[p].name}</span>${live(() => `${tons(stock[p] ?? 0)} z ${sim.capacity(id, p)}`, 'num')}${bar(() => (stock[p] ?? 0) / sim.capacity(id, p))}</div>`;
+    return `<div class="stock"><span>${swatch(p)}${PRODUCTS[p].name}</span>${live(() => `${tons(stock[p] ?? 0)} z ${sim.capacity(id, p)}`, 'num')}${bar(() => (stock[p] ?? 0) / sim.capacity(id, p))}</div>${p === 'car' ? this.carMix(id) : ''}`;
   }
 
   /** Towar na półce: zapas, cena i sprzedaż. */
@@ -586,18 +615,25 @@ export class Hud {
     const { sim } = this;
     const port = sim.type(from) === 'port';
     const def = VEHICLES[this.kind];
+    const price = def.price * (def.rail ? this.wagons : 1);
     const routes = sim.routes(this.kind, from).sort((a, b) => sim.far(from, a.to) - sim.far(from, b.to));
     const id = (r: Route) => `${r.from}>${r.to}>${r.product}`;
     const pick = routes.find((r) => id(r) === this.target) ?? routes.find((r) => sim.type(r.to) !== 'port') ?? routes[0];
-    const ok = sim.me.money >= def.price;
+    const ok = sim.me.money >= price;
     const out = sim.def(from).recipe?.out;
     const missing = out ? sim.map.places.filter((p) => sim.site(p.id).owner < 0 && p.type !== 'port' && sim.isOpen(p.id) && sim.def(p.id).accepts.includes(out)).sort((a, b) => sim.far(from, a.id) - sim.far(from, b.id)).slice(0, 3) : [];
     if (port && !sim.routes('truck_small', from).length) return '<p class="hint">Surowce sprowadzisz stąd do własnego zakładu. Na razie nie masz żadnego, który je przyjmuje.</p>';
     return `<h3>${port ? 'Sprowadź surowiec' : `Wyślij towar: ${PRODUCTS[out!].name.toLowerCase()}`}</h3>
-      <div class="kinds">${VEHICLE_KINDS.map((k) => `<button data-do="kind" data-a="${k}" aria-pressed="${k === this.kind}"><img src="${this.thumbs.get(k, sim.me.color)}" alt="" width="180" height="90"><b>${VEHICLES[k].name}</b><small>${VEHICLES[k].capacity} t, ${zl(VEHICLES[k].price)}</small></button>`).join('')}</div>
+      <div class="kinds">${VEHICLE_KINDS.map((k) => `<button data-do="kind" data-a="${k}" aria-pressed="${k === this.kind}"><img src="${this.vehicleImg(k, sim.me.color, out ?? pick?.product)}" alt="" width="180" height="90"><b>${VEHICLES[k].name}</b><small>${VEHICLES[k].capacity} t, ${zl(VEHICLES[k].price)}</small></button>`).join('')}</div>
+      ${def.rail ? `<div class="step"><span>Liczba wagonów</span><button data-do="wagons" data-a="-1" aria-label="Mniej" ${this.wagons > 1 ? '' : 'disabled'}>${ICONS.minus}</button><b>${this.wagons}</b><button data-do="wagons" data-a="1" aria-label="Więcej" ${this.wagons < WAGONS_MAX ? '' : 'disabled'}>${ICONS.plus}</button></div>
+      <p class="hint">Ogólny pociąg zabierze je na stacji w mieście ${sim.city(from).name}. Kolej bierze ${zl(TRAIN.fee)} za tonę i kilometr.</p>` : ''}
       ${pick ? `<label class="row">Dokąd <select data-target>${routes.map((r) => `<option value="${id(r)}" ${r === pick ? 'selected' : ''}>${port ? `${PRODUCTS[r.product].name}: ` : ''}${this.name(r.to)}, ok. ${km(sim.far(from, r.to))}</option>`).join('')}</select></label>
-      <button class="go" data-do="send" data-a="${id(pick)}" ${ok ? '' : 'disabled'}>${ok ? `Kup i wyślij za ${zl(def.price)}` : `Brakuje ${zl(def.price - sim.me.money)}`}</button>` : '<p class="hint">Pociągi jeżdżą między stacjami różnych miast. W innym mieście nie masz jeszcze zakładu, który przyjmie ten towar.</p>'}
+      <button class="go" data-do="send" data-a="${id(pick)}" ${ok ? '' : 'disabled'}>${ok ? `Kup i wyślij za ${zl(price)}` : `Brakuje ${zl(price - sim.me.money)}`}</button>` : '<p class="hint">Wagony jeżdżą między stacjami różnych miast. W innym mieście nie masz jeszcze zakładu, który przyjmie ten towar.</p>'}
       ${missing.length ? `<p class="hint">Ten towar przyjmą też, gdy je kupisz:</p>${missing.map((p) => `<button class="link" data-do="site" data-a="${p.id}">${this.name(p.id)}, ok. ${km(sim.far(from, p.id))}, ${short(sim.def(p.id).price)}</button>`).join('')}` : ''}`;
+  }
+
+  private vehicleImg(k: VehicleKind, color: string, p?: Product): string {
+    return this.thumbs.get(k === 'van' ? 'auto_van' : k === 'wagon' ? `own_${WAGON_OF[p ?? 'milk']}` : k, color);
   }
 
   private status(v: Vehicle): string {
@@ -605,14 +641,18 @@ export class Hud {
     const at = (id: string) => sim.site(id).stock[v.product] ?? 0;
     if (v.phase === 'loading') {
       if (sim.type(v.from) === 'port') return at(v.to) + v.cargo >= sim.capacity(v.to, v.product) ? 'czeka, magazyn celu pełny' : 'załadunek';
-      return at(v.from) < 0.1 && v.cargo < VEHICLES[v.kind].capacity ? 'czeka na towar' : 'załadunek';
+      return at(v.from) < 0.1 && v.cargo < sim.capacityOf(v) ? 'czeka na towar' : 'załadunek';
     }
     if (v.phase === 'unloading') return sim.type(v.to) !== 'port' && at(v.to) >= sim.capacity(v.to, v.product) - 0.1 ? 'czeka, magazyn pełny' : 'rozładunek';
-    return v.phase === 'toPickup' ? 'jedzie po towar' : 'wiezie towar';
+    if (v.kind === 'wagon' && v.train < 0) {
+      const days = sim.trainIn(v);
+      return days === Infinity ? 'czeka na pociąg' : `czeka na pociąg, ok. ${many(Math.max(1, Math.round(days)), 'dzień', 'dni', 'dni')}`;
+    }
+    return v.phase === 'toPickup' ? (v.kind === 'wagon' ? 'wraca po towar' : 'jedzie po towar') : 'wiezie towar';
   }
 
   private vehicleList(list: Vehicle[]): string {
-    return `<ul class="list">${list.map((v) => `<li><button data-do="vehicle" data-a="${v.id}"><img src="${this.thumbs.get(v.kind, this.sim.company(v.owner).color)}" alt="" width="180" height="90"><span><b>${this.name(v.from)} – ${this.name(v.to)}</b><small>${swatch(v.product)}${live(() => `${tons(v.cargo)}, ${this.status(v)}`)}</small></span></button></li>`).join('')}</ul>`;
+    return `<ul class="list">${list.map((v) => `<li><button data-do="vehicle" data-a="${v.id}"><img src="${this.vehicleImg(v.kind, this.sim.company(v.owner).color, v.product)}" alt="" width="180" height="90"><span><b>${this.name(v.from)} – ${this.name(v.to)}</b><small>${swatch(v.product)}${v.count > 1 ? `${many(v.count, 'wagon', 'wagony', 'wagonów')}, ` : ''}${live(() => `${tons(v.cargo)}, ${this.status(v)}`)}</small></span></button></li>`).join('')}</ul>`;
   }
 
   private renderVehicle(id: number, force: boolean): void {
@@ -623,14 +663,14 @@ export class Hud {
     const c = sim.company(v.owner);
     const mine = v.owner === ME;
     const routes = mine ? sim.routes(v.kind) : [];
-    this.setPanel(['vehicle', id, v.from, v.to, routes.length].join('|'), () => `${this.head(v.kind, `${def.name} nr ${id}`, '', c.color)}
+    this.setPanel(['vehicle', id, v.from, v.to, routes.length].join('|'), () => `${this.head(v.kind === 'van' ? 'auto_van' : v.kind === 'wagon' ? `own_${WAGON_OF[v.product]}` : v.kind, `${v.kind === 'wagon' ? cap(many(v.count, 'własny wagon', 'własne wagony', 'własnych wagonów')) : `${def.name} nr ${id}`}`, v.kind === 'wagon' ? 'Jeżdżą doczepione do ogólnych pociągów.' : '', c.color)}
       <button class="owner" data-do="company" data-a="${c.id}">${firm(c)}</button>
       <h3>${live(() => cap(this.status(v)))}</h3>
-      <div class="stock"><span>${swatch(v.product)}${PRODUCTS[v.product].name}</span>${live(() => `${tons(v.cargo)} z ${def.capacity}`, 'num')}${bar(() => v.cargo / def.capacity)}</div>
+      <div class="stock"><span>${swatch(v.product)}${PRODUCTS[v.product].name}${v.product === 'car' ? live(() => (v.model ? `, ${CARS[v.model].name.toLowerCase()}` : '')) : ''}</span>${live(() => `${tons(v.cargo)} z ${sim.capacityOf(v)}`, 'num')}${bar(() => v.cargo / sim.capacityOf(v))}</div>
       ${mine ? `<label class="row">Trasa <select data-reroute="${id}">${routes.map((r) => `<option value="${r.from}>${r.to}>${r.product}" ${r.from === v.from && r.to === v.to && r.product === v.product ? 'selected' : ''}>${PRODUCTS[r.product].name}: ${this.name(r.from)} – ${this.name(r.to)}</option>`).join('')}</select></label>
-      <p class="hint">Zmiana trasy opróżnia pojazd.</p>` : `<button class="link" data-do="site" data-a="${v.from}">Skąd: ${this.name(v.from)}</button><button class="link" data-do="site" data-a="${v.to}">Dokąd: ${this.name(v.to)}</button>`}
-      <dl><dt>Prędkość</dt><dd>${Math.round(def.speed * 3.6)} km/h</dd><dt>Utrzymanie</dt><dd>${zl(def.upkeep * DAYS_PER_MONTH)} miesięcznie</dd></dl>
-      ${mine ? `<button class="second" data-do="sell" data-a="${id}">Sprzedaj za ${zl(def.price * SELL_BACK)}</button>` : ''}</div>`, force);
+      <p class="hint">Zmiana trasy opróżnia ${v.kind === 'wagon' ? 'wagony' : 'pojazd'}.</p>` : `<button class="link" data-do="site" data-a="${v.from}">Skąd: ${this.name(v.from)}</button><button class="link" data-do="site" data-a="${v.to}">Dokąd: ${this.name(v.to)}</button>`}
+      <dl><dt>Prędkość</dt><dd>${Math.round(def.speed * 3.6)} km/h</dd><dt>Utrzymanie</dt><dd>${zl(def.upkeep * v.count * DAYS_PER_MONTH)} miesięcznie</dd>${def.rail ? `<dt>Opłata za przewóz</dt><dd>${zl(TRAIN.fee)} za t i km</dd>` : ''}</dl>
+      ${mine ? `<button class="second" data-do="sell" data-a="${id}">Sprzedaj za ${zl(def.price * v.count * SELL_BACK)}</button>` : ''}</div>`, force);
   }
 
   private goalKey = '';

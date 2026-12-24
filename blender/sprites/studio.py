@@ -108,6 +108,31 @@ def tinted(name, color):
     return me
 
 
+def livery(name, color, low, high=99.0):
+    """Kopia modelu, w której wszystko między wysokościami low i high ma barwę firmy; odcień części zostaje."""
+    key = (name, color, low, high)
+    if key not in _tint:
+        me = models.load(name).copy()
+        a = me.color_attributes["Color"]
+        c = np.empty(len(a.data) * 4, np.float32)
+        a.data.foreach_get("color", c)
+        c = c.reshape(-1, 4)
+        co = np.empty(len(me.vertices) * 3, np.float32)
+        me.vertices.foreach_get("co", co)
+        z = co.reshape(-1, 3)[:, 2]
+        hit = np.zeros(len(c), bool)
+        for p in me.polygons:
+            if low <= min(z[v] for v in p.vertices) and max(z[v] for v in p.vertices) <= high:
+                hit[p.loop_start:p.loop_start + p.loop_total] = True
+        hit &= c[:, 2] < c[:, 0] * 1.2  # szyby zostają
+        lum = c[hit, :3].max(1, keepdims=True)
+        shade = np.clip((lum / np.median(lum)) ** 0.4, 0.55, 1.1)
+        c[hit, :3] = np.minimum(1, np.array(lin(color)[:3]) * shade)
+        a.data.foreach_set("color", c.ravel())
+        _tint[key] = me
+    return _tint[key]
+
+
 def spawn(g, coll):
     """Drzewa, auta i inne modele dołożone do działki."""
     out = []

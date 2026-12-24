@@ -152,6 +152,7 @@ async function start(): Promise<void> {
     series++;
     scene = new Scene(atlas, map, sim.state.cities.map((c) => c.population));
     ambient = new Ambient(map, atlas, scene);
+    ambient.brand = (city, r) => sim.street(city, r);
     renderer.setMap(map);
     renderer.ground.set(scene.ground.data, scene.ground.n);
     mappedAt = 0;
@@ -319,7 +320,9 @@ async function start(): Promise<void> {
     rebuild();
     moving.n = 0;
     const steam = drawVehicles(sim, atlas, scene, moving);
-    ambient.update(speed || founding || !sim.me.hq ? dt * (1 + Math.max(0, speed - 1) * 0.35) : 0, view, working, steam);
+    const pace = 1 + Math.max(0, speed - 1) * 0.35;
+    const trucks = sim.state.vehicles.filter((v) => v.kind !== 'wagon' && v.moving).map((v) => ({ ...sim.pose(v), speed: (VEHICLES[v.kind].speed * speed) / pace }));
+    ambient.update(speed || founding || !sim.me.hq ? dt * pace : 0, view, working, steam, trucks);
     ambient.draw(moving, view, adColor);
     const c = { x: cam.x, y: cam.y, zoom: cam.zoom * dpr };
     const out = scene.compose(moving, c, w, h, drawn);

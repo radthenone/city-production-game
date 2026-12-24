@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ADS, AD_DAYS, DAY_SECONDS, HQ, IMPORT_MARKUP, SELL_BACK, UPGRADE_DAYS, VEHICLES } from '../src/sim/config';
+import { ADS, AD_DAYS, CARS, DESIGN_DAYS, DAY_SECONDS, HQ, IMPORT_MARKUP, SELL_BACK, UPGRADE_DAYS, VEHICLES } from '../src/sim/config';
 import { DEFAULT_FOUNDING, ME, newState, Sim, total, upgradeSave, type State } from '../src/sim/sim';
 import { findPlace, ITEMS } from '../src/sim/room';
 import { CITIES, isHq } from '../src/world/catalog';
@@ -289,9 +289,9 @@ describe('transport', () => {
     sim.me.money = 1e9;
     huge();
     for (const p of map.places) sim.buySite(p.id);
-    for (const r of sim.routes('loco_steam')) expect(sim.place(r.from).city).not.toBe(sim.place(r.to).city);
+    for (const r of sim.routes('wagon')) expect(sim.place(r.from).city).not.toBe(sim.place(r.to).city);
     const coal = map.places.find((p) => p.type === 'coal' && map.cities[p.city]!.kind === 'mining')!.id;
-    send('loco_steam', coal, 'steel1');
+    send('wagon', coal, 'steel1');
     sim.step(5 * month);
     expect(sim.site('steel1').stock.coal).toBeGreaterThan(5);
   });
@@ -391,5 +391,98 @@ describe('wnętrza punktów', () => {
     next.step(month);
     expect(next.me.money).not.toBeNaN();
     expect(next.staff(id)).toBe(sim.staff(id));
+  });
+});
+
+describe('modele samochodów', () => {
+  const plant = () => {
+    sim.me.money = 1e8;
+    huge();
+    const id = map.places.find((p) => p.type === 'carplant')!.id;
+    const shop = nearest('carshop', id);
+    sim.buySite(id);
+    sim.buySite(shop);
+    return { id, shop };
+  };
+  const feed = (id: string) => Object.assign(sim.site(id).stock, { steel: 80, plastic: 80 });
+
+  it('nowy model trzeba zaprojektować, a potem wybrać w fabryce', () => {
+    const { id } = plant();
+    expect(sim.setModel(id, 'suv')).toBe(false);
+    const { money } = sim.me;
+    expect(sim.design('suv')).toBe(true);
+    expect(sim.me.money).toBe(money - CARS.suv.design);
+    expect(sim.design('suv')).toBe(false);
+    sim.step((DESIGN_DAYS + 1) * DAY_SECONDS);
+    expect(sim.setModel(id, 'suv')).toBe(true);
+    feed(id);
+    sim.step(20 * DAY_SECONDS);
+    expect(Object.keys(sim.site(id).cars)).toContain('suv');
+  });
+
+  it('salon sprzedaje modele z taśmy, a droższy model daje większy przychód', () => {
+    const { id, shop } = plant();
+    send('truck_small', id, shop);
+    const income = (m: 'mini' | 'sport') => {
+      sim.me.designs[m] = 0;
+      sim.setModel(id, m);
+      Object.assign(sim.site(shop), { stock: { car: 40 }, cars: { [m]: 40 } });
+      const [a, b] = [sim.me.sold.car, sim.me.month.shop];
+      sim.step(5 * DAY_SECONDS);
+      return (sim.me.month.shop - b) / (sim.me.sold.car - a);
+    };
+    const mini = income('mini');
+    expect(income('sport') / mini).toBeCloseTo(CARS.sport.value / CARS.mini.value, 1);
+    feed(id);
+    sim.step(3 * month);
+    const st = sim.site(shop);
+    expect(sim.carsAt(shop).reduce((a, [, q]) => a + q, 0)).toBeCloseTo(st.stock.car ?? 0, 3);
+    expect(sim.me.soldCars.sport).toBeGreaterThan(0);
+  });
+
+  it('model się starzeje, a odświeżenie przywraca zainteresowanie', () => {
+    sim.me.money = 1e6;
+    sim.state.day = 900;
+    const old = sim.fresh('mini');
+    expect(old).toBeLessThan(0.95);
+    expect(sim.design('mini')).toBe(true);
+    expect(sim.fresh('mini')).toBeGreaterThan(old);
+  });
+});
+
+describe('ogólne pociągi', () => {
+  it('linie łączą bez przesiadki każde miasto z każdym', () => {
+    const pairs = new Set(sim.net.lines.flatMap((l) => l.ways.flatMap(({ stops }) => stops.flatMap((a, i) => stops.slice(i + 1).map((b) => `${a.city}>${b.city}`)))));
+    expect(pairs.size).toBe(map.cities.length * (map.cities.length - 1));
+  });
+
+  it('zestaw wagonów jedzie z ładunkiem, wraca pusty i płaci za przewóz', () => {
+    sim.me.money = 1e8;
+    huge();
+    for (const p of map.places.filter((q) => ['coal', 'steel'].includes(q.type))) sim.buySite(p.id);
+    const r = sim.routes('wagon').find((q) => q.product === 'coal')!;
+    const v = sim.buyVehicle('wagon', r, ME, 3)!;
+    expect(sim.capacityOf(v)).toBe(120);
+    sim.site(r.from).stock.coal = 80;
+    const seen = new Set<string>();
+    for (let i = 0; i < 4000; i++) {
+      sim.step(0.1);
+      seen.add(`${v.phase}${v.train >= 0 ? '+' : ''}`);
+    }
+    for (const k of ['loading', 'toDropoff+', 'unloading', 'toPickup+']) expect(seen).toContain(k);
+    sim.sellVehicle(v.id);
+    expect(sim.state.trains.every((t) => t.sets.length === 0)).toBe(true);
+  });
+
+  it('pociąg z dawnego zapisu zamienia się we własne wagony', () => {
+    const old = JSON.parse(JSON.stringify(sim.state)) as State;
+    const [a, b] = [inCity('coal', map.places.find((p) => p.type === 'coal')!.city), map.places.find((p) => p.type === 'steel')!.id];
+    old.vehicles = [{ id: 7, owner: ME, kind: 'loco_steam', from: a, to: b, product: 'coal', cargo: 60, phase: 'toDropoff', s: 100, wait: 0, blocked: 0, moving: true } as never];
+    Reflect.deleteProperty(old, 'trains');
+    for (const c of old.companies) Reflect.deleteProperty(c, 'designs');
+    const next = new Sim(map, upgradeSave(old));
+    expect(next.state.vehicles[0]).toMatchObject({ kind: 'wagon', count: 3, train: -1 });
+    next.step(month);
+    expect(next.carReady('mini')).toBe(true);
   });
 });
