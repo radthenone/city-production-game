@@ -188,7 +188,29 @@ CARS = [("family-crossover-suv", "#b9bcc0", 4.7), ("compact-hatchback", "#8f2323
 for i, (m, c, L) in enumerate(CARS):
     turntable(f"car{i + 1}", model(m, c), L, height=1.9)
 turntable("taxi", model("city-taxi"), 4.4, height=1.8)
-turntable("bus", model("city-bus"), 11, height=3.3)
+
+
+def advert(name, parts, side, x, z, roof):
+    """Pojazd komunikacji miejskiej z tablicami reklamowymi na bokach i na dachu."""
+    def make():
+        g = Mesh(name)
+        for y0, y1 in side:
+            for s in (-1, 1):
+                a, b = sorted((s * x, s * (x + 0.05)))
+                g.box(a, y0, z[0], b, y1, z[1], mat("flat", KEY, 0.5))
+                a, b = sorted((s * x, s * (x + 0.08)))
+                q = (y1 - y0) * 0.3
+                g.box(a, y0 + q, z[0] + 0.25, b, y1 - q, z[1] - 0.25, mat("flat", "#f7f3ea", 0.5))
+            g.box(-0.16, y0 + 0.4, roof, 0.16, y1 - 0.4, roof + 0.75, mat("flat", KEY, 0.5))
+        ob = g.build(name, sc.collection)
+        me = ob.data
+        bpy.data.objects.remove(ob)
+        return [(studio.tinted(m, t), Matrix.Translation((0, y, 0.03)) @ Matrix.Scale(k, 4)) for m, t, y, k in parts] + [(me, Matrix.Identity(4))]
+    return make
+
+
+turntable("bus", advert("bus", [("city-bus", None, 0, 1.0)], [(-3.4, 4.2)], 1.09, (0.55, 1.5), 3.2), 11, height=4.1)
+turntable("tram", advert("tram", [("city-tram", None, -4.5, 1.08), ("city-tram", None, 4.5, 1.08)], [(-7.4, -1.6), (1.6, 7.4)], 1.3, (0.6, 1.65), 3.9), 17.6, height=4.9)
 turntable("garbage", model("garbage-truck"), 8, height=3.6)
 turntable("truck_small", model("boxy-delivery-van", KEY), 6, height=3.0)
 turntable("truck_big", model("flatbed-delivery-lorry", KEY), 7.5, height=3.2)

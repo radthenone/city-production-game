@@ -20,7 +20,7 @@ export class Network {
   private cached(key: string, from: Cell, to: Cell, mask: Uint8Array, lane: number, turnFree?: (x: number, y: number) => boolean): Path {
     let p = this.cache.get(key);
     if (!p) {
-      const cells = from[0] === to[0] && from[1] === to[1] ? [from, [from[0] + 1, from[1]] as Cell] : follow(mask, this.map.n, from, to, turnFree);
+      const cells = from[0] === to[0] && from[1] === to[1] ? [from, [from[0] + 1, from[1]] as Cell] : follow(mask, this.map.n, from, to, turnFree, mask === this.map.road ? this.map.paved : undefined);
       if (!cells) throw new Error(`Brak połączenia ${key}`);
       p = lanePath(cells, lane);
       this.cache.set(key, p);

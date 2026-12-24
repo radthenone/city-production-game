@@ -1,10 +1,11 @@
 // Zamienia mapę i stan gry na obrazki: co, gdzie i w jakiej kolejności narysować.
-import { CITIES, KINDS } from '../world/catalog';
+import { KINDS, CITIES, spread } from '../world/catalog';
 import type { City, Lot, MapData, Place } from '../world/gen';
 import { fbm, hash } from '../world/rng';
 import { TILE } from '../world/route';
 import type { Atlas, Sheet } from './assets';
 import { HH, HW, STRIDE, type Camera } from './gl';
+import { Town } from './town';
 
 /** Pola -> piksele świata. */
 export const px = (x: number, y: number) => (x - y) * HW;
@@ -65,11 +66,22 @@ export class List {
   }
 }
 
+export interface Piece {
+  sprite: string;
+  x: number;
+  y: number;
+}
+/** Czym narysować punkt; bez nazwy zostaje puste pole. */
+export interface Look {
+  sprite: string;
+  turn: 0 | 1;
+  color: string | null;
+}
+
 /** Co stoi na działce przy danej liczbie mieszkańców. */
-export function buildingsOn(city: City, lot: Lot, population: number, seed: number): { sprite: string; x: number; y: number }[] {
+export function buildingsOn(city: City, lot: Lot, population: number, seed: number): Piece[] {
   const prof = CITIES[city.kind];
-  const size = Math.sqrt(population / prof.full);
-  const v = size * 1.32 - lot.rank; // <0: jeszcze pusto, im więcej, tym gęściej
+  const v = spread(city.kind, population) - lot.rank; // <0: jeszcze pusto, im więcej, tym gęściej
   const h = hash(seed + 5, lot.x, lot.y);
   const one = (sprite: string, turn: number = lot.turn) => [{ sprite: `${sprite}_${turn}`, x: lot.x, y: lot.y }];
   const pick = (list: readonly string[], salt = 0) => list[Math.floor(hash(seed + 9 + salt, lot.x, lot.y) * list.length)]!;
@@ -86,7 +98,7 @@ export function buildingsOn(city: City, lot: Lot, population: number, seed: numb
   if (lot.use !== 'mix' && lot.use !== 'works') return one(lot.use);
   if (lot.use === 'works') return big ? one(pick(KINDS.plant)) : lot.w + lot.d === 3 ? one(pick(KINDS.warehouse)) : each((x, y) => `${from(KINDS.shop, x, y)}_${lot.turn}`);
   // wysokość zabudowy: rośnie ku centrum i razem z miastem
-  const level = v * (0.55 + 0.75 * prof.rise) + (h - 0.5) * 0.16;
+  const level = Math.min(v * (0.55 + 0.75 * prof.rise) + (h - 0.5) * 0.16, lot.low ? 0.34 : 9);
   const small = (x: number, y: number) => {
     const q = hash(seed + 33, x, y);
     return `${level > 0.3 ? (q < 0.17 ? from(KINDS.shop, x, y) : from(KINDS.row, x, y)) : from(KINDS.house, x, y)}_${lot.turn}`;
@@ -97,7 +109,7 @@ export function buildingsOn(city: City, lot: Lot, population: number, seed: numb
     if (level > 0.36) return h < 0.62 ? one(pick(KINDS.apartments)) : each(small);
     return each(small);
   }
-  if (lot.w + lot.d === 3) return level > 0.26 && level < 0.8 && h < 0.6 ? one(pick(KINDS.block)) : each(small);
+  if (lot.w + lot.d === 3) return !lot.low && level > 0.26 && level < 0.8 && h < 0.6 ? one(pick(KINDS.block)) : each(small);
   if (level > 0.62 && h < 0.6) return one(pick(KINDS.officeSmall), 0);
   return each(small);
 }
@@ -117,16 +129,22 @@ export interface Emitter {
 }
 
 export class Scene {
-  readonly ground = new List(8192);
+  ground = new List(8192);
   shadows = new List(4096);
   fixed = new List(16384);
   readonly emitters: Emitter[] = [];
-  private pops: number[] = [];
+  readonly town: Town;
+  /** Rośnie przy każdej nowej ulicy albo budynku. */
+  version = 0;
   private owned = '';
+  private stale = false;
+  private drawn = 0;
   /** Pierwszy obrazek każdego zakładu, do podświetlenia zaznaczenia. */
   glow: string | null = null;
 
-  constructor(readonly atlas: Atlas, readonly map: MapData) {
+  constructor(readonly atlas: Atlas, readonly map: MapData, populations: number[]) {
+    this.town = new Town(map, atlas);
+    this.town.reset(populations);
     this.buildGround();
     for (const p of map.places) {
       for (const [bx, by, z] of STACKS[p.type] ?? []) {
@@ -179,12 +197,15 @@ export class Scene {
 
   private buildGround(): void {
     const { map } = this;
+    const { road: roads } = this.town;
     const g = this.ground;
+    g.n = 0;
     const n = map.n;
+    const tram = new Map(map.cities.flatMap((c) => c.tram.map(([x, y]) => [y * n + x, c.tram[0]![1] === c.tram[1]?.[1] ? 10 : 5] as const)));
     for (const f of map.fields) this.sprite(g, f.sprite, f.x, f.y, f.x + f.y);
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       const q = y * n + x;
-      const road = map.road[q]!;
+      const road = roads[q]!;
       const rail = map.rail[q]!;
       const wet = map.land[q]! <= 0.3;
       if (road && rail) this.sprite(g, road === 10 ? 'crossing1_0' : 'crossing2_0', x, y, x + y + 0.5);
@@ -192,54 +213,79 @@ export class Scene {
       else if (rail && wet) this.sprite(g, `rail_bridge_${rail === 10 ? 0 : 1}`, x, y, x + y + 0.5);
       else if (road) this.sprite(g, `${map.street[q] ? 'street' : 'road'}${road}_0`, x, y, x + y + 0.4);
       else if (rail) this.sprite(g, `rail${rail}_0`, x, y, x + y + 0.4);
+      if (road && !rail && tram.has(q)) this.sprite(g, `tramway${tram.get(q)}_0`, x, y, x + y + 0.45);
     }
     g.sort();
   }
 
-  /** Buduje od nowa listę nieruchomych obiektów; tylko gdy miasto urosło albo punkt zmienił właściciela. */
-  refresh(populations: number[], mark: string, owner: (id: string) => string | null): boolean {
+  /** Wczytany zapis albo nowa firma: miasta od razu w stanie zgodnym z liczbą mieszkańców. */
+  settle(populations: number[]): void {
+    this.town.reset(populations);
+    this.buildGround();
+    this.owned = '';
+  }
+
+  /** Buduje od nowa listę nieruchomych obiektów, gdy punkt zmienił właściciela albo miasto coś zbudowało (najwyżej co 2 s). */
+  refresh(now: number, day: number, populations: number[], mark: string, look: (p: Place) => Look | null, ad: (spot: string) => string | null): { objects: boolean; ground: boolean } {
     mark += `|${this.glow}`;
-    const grew = populations.some((p, i) => !this.pops[i] || Math.abs(p / this.pops[i]! - 1) > 0.02);
-    if (!grew && mark === this.owned) return false;
+    const forced = mark !== this.owned;
+    const grown = this.town.update(day, populations);
+    if (grown.streets) this.buildGround();
+    this.stale ||= grown.buildings;
+    if (!forced && !(this.stale && now - this.drawn > 2000)) return { objects: false, ground: grown.streets };
     this.owned = mark;
-    this.pops = [...populations];
+    this.stale = false;
+    this.drawn = now;
+    this.version++;
     const { map } = this;
+    const { road: roads, spreads } = this.town;
     this.fixed.n = 0;
     this.shadows.n = 0;
     for (const t of map.trees) this.block(t.sprite, t.x, t.y, 0.84 + 0.34 * fbm(map.seed + 70, t.x * 0.21, t.y * 0.21, 2)); // plamy światła maskują powtórzenia
     for (const f of map.fields) if (f.sprite.startsWith('orchard')) this.block(f.sprite, f.x, f.y);
-    for (const p of [...map.places, ...map.stations] as Place[]) {
+    for (const p of map.stations) this.block(`station_${p.turn}`, p.x, p.y, 1, NOBODY);
+    for (const p of map.places) {
       const light = this.glow === p.id ? 1.28 : 1;
-      const color = p.type === 'station' ? null : owner(p.id);
-      if (p.type === 'hq' && !color) {
-        // plac, na którym żadna firma nie ma siedziby
-        for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) this.block((i + j) % 2 ? 'park1_0' : 'plaza_0', p.x + i, p.y + j, light);
-      } else this.block(`${p.sprite}_${p.turn}`, p.x, p.y, light, color ? tint(color) : NOBODY, !!color);
+      const q = look(p);
+      if (q) this.block(`${q.sprite}_${q.turn}`, p.x, p.y, light, q.color ? tint(q.color) : NOBODY, !!q.color);
+      else if (p.type === 'hqbig') for (let j = 0; j < p.d; j++) for (let i = 0; i < p.w; i++) this.block((i + j) % 2 ? 'park1_0' : 'plaza_0', p.x + i, p.y + j, light);
     }
-    for (const c of map.cities) for (const l of c.lots) for (const b of buildingsOn(c, l, populations[c.id]!, map.seed)) this.block(b.sprite, b.x, b.y);
+    for (const q of map.spots) {
+      if (q.kind === 'bus' || q.kind === 'tram' || q.grow > spreads[q.city]!) continue;
+      const light = this.glow === q.id ? 1.28 : 1;
+      const own = ad(q.id);
+      const color = own ? tint(own) : NOBODY;
+      if (q.kind === 'stop') this.prop(`stop_${q.turn}`, q.x, q.y, ...(q.turn ? [0.1, 0.5] : [0.5, 0.1]) as [number, number], light, color);
+      else this.block(`${q.kind}_${q.turn}`, q.x, q.y, light, color);
+    }
+    this.town.each(day, (sprite, x, y) => this.block(sprite, x, y));
     // latarnie i drzewa przy ulicach
     const n = map.n;
+    const stops = new Set(map.spots.filter((q) => q.kind === 'stop').map((q) => q.y * n + q.x));
     for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
       const q = y * n + x;
-      const m = map.road[q]!;
+      const m = roads[q]!;
       if (!map.street[q] || (m !== 5 && m !== 10)) continue;
+      if (stops.has(q)) continue;
       const h = hash(map.seed + 60, x, y);
       const side = h < 0.5 ? 0.13 : 0.87;
-      const at = (s: string, along: number, across: number) => {
-        const [fx, fy] = m === 10 ? [along, across] : [across, along];
-        const sp = this.atlas.sprites[s];
-        if (!sp) return;
-        const [layer, u, v, w, hh] = sp.box;
-        const gx = x + fx - 0.5;
-        const gy = y + fy - 0.5;
-        this.shadow(s, gx, gy);
-        this.fixed.add(x + fx + y + fy, px(gx, gy) + sp.x, py(gx, gy) + sp.y, w, hh, u, v, w, hh, layer);
-      };
+      const at = (name: string, along: number, across: number) => this.prop(name, x, y, ...(m === 10 ? [along, across] : [across, along]) as [number, number]);
       if ((x + y) % 2) at(`lamp_${m === 10 ? 0 : 1}`, 0.5, 0.12);
       else at(`single${h < 0.6 ? 1 : 2}_0`, 0.3 + h * 0.4, side);
     }
     this.fixed.sort();
-    return true;
+    return { objects: true, ground: grown.streets };
+  }
+
+  /** Drobny obiekt w dowolnym miejscu pola: latarnia, drzewko, wiata. */
+  private prop(name: string, x: number, y: number, fx: number, fy: number, light = 1, color: Tint | null = null): void {
+    const sp = this.atlas.sprites[name];
+    if (!sp) return;
+    const [layer, u, v, w, h] = sp.box;
+    const gx = x + fx - 0.5;
+    const gy = y + fy - 0.5;
+    this.shadow(name, gx, gy);
+    this.fixed.add(x + fx + y + fy, px(gx, gy) + sp.x, py(gx, gy) + sp.y, w, h, u, v, w, h, layer, 1, light, color);
   }
 
   frame(sheet: Sheet, list: List, x: number, y: number, heading: number, light = 1, index?: number, lift = 0, color: Tint | null = null): void {

@@ -1,4 +1,4 @@
-// Życie na mapie poza firmą gracza: auta, autobusy, przechodnie, statki, dym. Bez wpływu na ekonomię.
+// Życie na mapie poza firmami: auta, linie autobusów i tramwajów, przechodnie, statki, dym. Bez wpływu na ekonomię.
 import type { MapData } from '../world/gen';
 import { DIRS, lanePath, Path, TILE, type Cell } from '../world/route';
 import type { Atlas } from './assets';
@@ -17,6 +17,9 @@ interface Car {
   speed: number;
   path: Path;
   wait: number;
+  /** Pojazd miejskiej linii: miejsce na reklamę i miasto. */
+  line?: { spot: string; city: number };
+  pause: number;
 }
 interface Walker {
   look: number;
@@ -48,7 +51,7 @@ interface Ship {
   wait: number;
 }
 const CORNER: Cell[] = [[1.15, 1.15], [10.85, 1.15], [10.85, 10.85], [1.15, 10.85]];
-const CARS = ['car1', 'car2', 'car3', 'car4', 'car5', 'car6', 'car7', 'car8', 'car9', 'car10', 'car1', 'car3', 'car5', 'car2', 'car4', 'taxi', 'taxi', 'bus', 'garbage', 'truck_small'];
+const CARS = ['car1', 'car2', 'car3', 'car4', 'car5', 'car6', 'car7', 'car8', 'car9', 'car10', 'car1', 'car3', 'car5', 'car2', 'car4', 'taxi', 'taxi', 'garbage', 'truck_small'];
 
 export interface View {
   x0: number;
@@ -60,6 +63,11 @@ export interface View {
 
 export class Ambient {
   private cars: Car[] = [];
+  private readonly lines: Car[] = [];
+  private readonly started = new Set<string>();
+  private readonly stops: Set<number>;
+  private readonly rails: Set<number>[];
+  private seen = -1;
   private walkers: Walker[] = [];
   private puffs: Puff[] = [];
   private readonly ships: Ship[] = [];
@@ -68,6 +76,8 @@ export class Ambient {
 
   constructor(private readonly map: MapData, private readonly atlas: Atlas, private readonly scene: Scene) {
     const n = map.n;
+    this.stops = new Set(map.spots.filter((q) => q.kind === 'stop').map((q) => q.y * n + q.x));
+    this.rails = map.cities.map((c) => new Set(c.tram.map(([x, y]) => y * n + x)));
     const { x: qx, y: qy } = map.quay;
     // tor wodny: z krańca mapy łukiem do nabrzeża i dalej
     const along = map.seaSide ? qy : qx;
@@ -106,7 +116,7 @@ export class Ambient {
     }
   }
 
-  private tilePath(x: number, y: number, din: number, dout: number): Path {
+  private tilePath(din: number, dout: number): Path {
     const key = `${din}${dout}`;
     let p = this.turns.get(key);
     if (!p) {
@@ -118,13 +128,80 @@ export class Ambient {
       p = new Path(pts);
       this.turns.set(key, p);
     }
-    void x;
-    void y;
     return p;
   }
 
+  private get road(): Uint8Array {
+    return this.scene.town.road;
+  }
+
+  /** Nowe linie wyjeżdżają, gdy miasto do nich dorośnie. */
+  private openLines(): void {
+    const { map } = this;
+    const n = map.n;
+    for (const q of map.spots) {
+      if ((q.kind !== 'bus' && q.kind !== 'tram') || this.started.has(q.id) || q.grow > this.scene.town.spreads[q.city]!) continue;
+      this.started.add(q.id);
+      const c = map.cities[q.city]!;
+      const k = Number(q.id.split('.')[1]);
+      const cells = q.kind === 'tram' ? c.tram.filter(([x, y]) => this.road[y * n + x]) : c.lots.length ? this.around(c.x, c.y, q.city) : [];
+      const many = q.kind === 'tram' ? 2 : c.radius > 13 ? 3 : 2;
+      for (let i = 0; i < many; i++) {
+        const [x, y] = cells[Math.floor(((i + 0.5 + k * 0.31) / many) * cells.length) % Math.max(1, cells.length)] ?? [c.x, c.y];
+        const car: Car = { sheet: q.kind, x, y, din: 0, dout: 0, s: 0, speed: q.kind === 'tram' ? 8 : 9, path: this.tilePath(0, 0), wait: 0, line: { spot: q.id, city: q.city }, pause: 0 };
+        const m = this.road[y * n + x]!;
+        const ways = [0, 1, 2, 3].filter((d) => m & (1 << d) && (q.kind === 'bus' || this.rails[q.city]!.has((y + DIRS[d]![1]) * n + x + DIRS[d]![0])));
+        if (!ways.length) continue;
+        car.din = ways[i % ways.length]!;
+        car.dout = this.follow(x, y, car);
+        car.path = this.tilePath(car.din, car.dout);
+        this.lines.push(car);
+      }
+    }
+  }
+
+  /** Ulice miasta w kolejności od rynku. */
+  private around(x: number, y: number, city: number): Cell[] {
+    const n = this.map.n;
+    const out: Cell[] = [[x, y]];
+    const had = new Set([y * n + x]);
+    for (let i = 0; i < out.length && i < 160; i++) for (let d = 0; d < 4; d++) {
+      const [a, b] = out[i]!;
+      const q = (b + DIRS[d]![1]) * n + a + DIRS[d]![0];
+      if (!(this.road[b * n + a]! & (1 << d)) || had.has(q) || this.map.street[q] !== city + 1) continue;
+      had.add(q);
+      out.push([q % n, (q / n) | 0]);
+    }
+    return out;
+  }
+
+  /** Dokąd z tego pola pojedzie autobus (po swoim mieście) albo tramwaj (po torach); na końcu zawraca. */
+  private follow(x: number, y: number, c: Car): number {
+    const n = this.map.n;
+    const m = this.road[y * n + x]!;
+    const opts: number[] = [];
+    for (let d = 0; d < 4; d++) {
+      const q = (y + DIRS[d]![1]) * n + x + DIRS[d]![0];
+      if (!(m & (1 << d)) || d === (c.din ^ 2)) continue;
+      if (c.sheet === 'tram' ? d === c.din && this.rails[c.line!.city]!.has(q) : this.map.street[q] === c.line!.city + 1) opts.push(d, ...(d === c.din ? [d] : []));
+    }
+    return opts.length ? opts[Math.floor(Math.random() * opts.length)]! : c.din ^ 2;
+  }
+
+  /** Linia, której pojazd kliknięto. */
+  pick(p: { x: number; y: number }, zoom: number): string | null {
+    let best: string | null = null;
+    let near = Math.max(34, 14 / zoom);
+    for (const c of this.lines) {
+      const q = c.path.at(c.s);
+      const d = Math.hypot(px(c.x + q.x / TILE, c.y + q.y / TILE) - p.x, py(c.x + q.x / TILE, c.y + q.y / TILE) - 14 - p.y);
+      if (d < near) [near, best] = [d, c.line!.spot];
+    }
+    return best;
+  }
+
   private choose(x: number, y: number, din: number): number {
-    const m = this.map.road[y * this.map.n + x]!;
+    const m = this.road[y * this.map.n + x]!;
     const opts: number[] = [];
     for (let d = 0; d < 4; d++) if (m & (1 << d) && d !== (din ^ 2)) opts.push(d, ...(d === din ? [d, d] : []));
     return opts.length ? opts[Math.floor(Math.random() * opts.length)]! : -1;
@@ -150,19 +227,19 @@ export class Ambient {
       const t = pickTile();
       if (!t) continue;
       const q = t[1] * n + t[0];
-      const m = map.road[q]!;
+      const m = this.road[q]!;
       if (!m || map.rail[q] || (!map.street[q] && Math.random() < 0.8)) continue;
       const din = Math.floor(Math.random() * 4);
       if (!(m & (1 << (din ^ 2)))) continue;
       const dout = this.choose(...t, din);
       if (dout < 0 || this.cars.some((c) => c.x === t[0] && c.y === t[1] && c.din === din)) continue;
-      const path = this.tilePath(...t, din, dout);
+      const path = this.tilePath(din, dout);
       const sheet = map.street[q] ? CARS[Math.floor(Math.random() * CARS.length)]! : CARS[Math.floor(Math.random() * 10)]!;
-      this.cars.push({ sheet, x: t[0], y: t[1], din, dout, s: Math.random() * path.length, speed: 8 + Math.random() * 4, path, wait: 0 });
+      this.cars.push({ sheet, x: t[0], y: t[1], din, dout, s: Math.random() * path.length, speed: 8 + Math.random() * 4, path, wait: 0, pause: 0 });
     }
     for (let k = 0; k < 24 && this.walkers.length < walkMax; k++) {
       const t = pickTile();
-      if (!t || !map.street[t[1] * n + t[0]]) continue;
+      if (!t || !map.street[t[1] * n + t[0]] || !this.road[t[1] * n + t[0]]) continue;
       const c = Math.floor(Math.random() * 4);
       const w: Walker = { look: Math.floor(Math.random() * 8), x: t[0], y: t[1], c, tx: t[0], ty: t[1], tc: c, t: 1, speed: 1.5 + Math.random() * 0.7, ox: Math.random() * 1.3 - 0.65, oy: Math.random() * 1.3 - 0.65 };
       this.stroll(w);
@@ -183,7 +260,7 @@ export class Ambient {
     const n = this.map.n;
     const [ox, oy, oc] = [w.x, w.y, w.c];
     [w.x, w.y, w.c] = [w.tx, w.ty, w.tc];
-    const m = this.map.road[w.y * n + w.x]!;
+    const m = this.road[w.y * n + w.x]!;
     const junction = (m & (m - 1) & ((m & (m - 1)) - 1)) !== 0;
     const opts: [number, number, number][] = [];
     // strony kafla: 0 = N (NW-NE), 1 = E (NE-SE), 2 = S (SE-SW), 3 = W (SW-NW)
@@ -194,7 +271,7 @@ export class Ambient {
     for (const [d, to] of cross[w.c]!) {
       const x = w.x + DIRS[d]![0];
       const y = w.y + DIRS[d]![1];
-      if (this.map.street[y * n + x]) opts.push([x, y, to]);
+      if (this.map.street[y * n + x] && this.road[y * n + x]) opts.push([x, y, to]);
     }
     const fresh = opts.filter(([x, y, c]) => x !== ox || y !== oy || c !== oc);
     const use = fresh.length ? fresh : opts;
@@ -203,19 +280,28 @@ export class Ambient {
   }
 
   update(dt: number, view: View, working: (site: string) => number, smoke: { x: number; y: number }[]): void {
+    if (this.seen !== this.scene.version) {
+      this.seen = this.scene.version;
+      this.openLines();
+    }
     this.spawn(view);
     const n = this.map.n;
     // auta: odstęp od poprzedzającego na tym samym albo następnym polu
     const lanes = new Map<number, Car[]>();
     const lane = (x: number, y: number, d: number) => (y * n + x) * 4 + d;
-    for (const c of this.cars) {
+    const all = [...this.cars, ...this.lines];
+    for (const c of all) {
       const k = lane(c.x, c.y, c.din);
       const l = lanes.get(k);
       if (l) l.push(c);
       else lanes.set(k, [c]);
     }
-    for (let i = this.cars.length - 1; i >= 0; i--) {
-      const c = this.cars[i]!;
+    const gone = new Set<Car>();
+    for (const c of all) {
+      if (c.pause > 0) {
+        c.pause -= dt;
+        continue;
+      }
       const len = this.atlas.sheets[c.sheet]?.length ?? 5;
       const gap = 4.5 + len;
       let free = true;
@@ -225,17 +311,20 @@ export class Ambient {
       if (c.s > c.path.length - gap) for (const o of lanes.get(lane(nx, ny, c.dout)) ?? []) if (o !== c && o.s + c.path.length - c.s < gap) free = false;
       c.wait = free ? 0 : c.wait + dt;
       if (!free && c.wait < 5) continue;
+      const s0 = c.s;
       c.s += c.speed * dt * (c.din === c.dout ? 1 : 0.7);
+      if (c.line && s0 < 6 && c.s >= 6 && this.stops.has(c.y * n + c.x)) c.pause = 1.8;
       if (c.s < c.path.length) continue;
-      const out = this.choose(nx, ny, c.dout);
+      const out = c.line ? this.follow(nx, ny, { ...c, din: c.dout }) : this.choose(nx, ny, c.dout);
       if (out < 0) {
-        this.cars.splice(i, 1);
+        gone.add(c);
         continue;
       }
       c.s -= c.path.length;
       [c.x, c.y, c.din, c.dout] = [nx, ny, c.dout, out];
-      c.path = this.tilePath(nx, ny, c.din, out);
+      c.path = this.tilePath(c.din, out);
     }
+    if (gone.size) this.cars = this.cars.filter((c) => !gone.has(c));
     for (const w of this.walkers) {
       const [ax, ay] = CORNER[w.c]!;
       const [bx, by] = CORNER[w.tc]!;
@@ -274,8 +363,14 @@ export class Ambient {
     }
   }
 
-  draw(list: List, view: View): void {
+  draw(list: List, view: View, ad: (spot: string) => string | null): void {
     const { sheets, sprites } = this.atlas;
+    for (const c of this.lines) {
+      const p = c.path.at(c.s);
+      const own = ad(c.line!.spot);
+      const sh = sheets[c.sheet];
+      if (sh) this.scene.frame(sh, list, c.x * TILE + p.x, c.y * TILE + p.y, p.heading, 1, undefined, 0, own ? tint(own) : PLAIN);
+    }
     for (const c of this.cars) {
       const p = c.path.at(c.s);
       const sh = sheets[c.sheet];

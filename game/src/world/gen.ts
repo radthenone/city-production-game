@@ -1,5 +1,5 @@
 // Generator świata: morze, rzeka, jeziora, miasta z funkcjami, zakłady, drogi, kolej, pola i lasy.
-import { CITIES, CITY_ORDER, FOOT, KIOSKS, NAMES, RETAILERS, type CityKind, type SiteType } from './catalog';
+import { CITIES, CITY_ORDER, FOOT, KIOSKS, NAMES, RETAILERS, spread, type AdKind, type CityKind, type SiteType } from './catalog';
 import { fbm, hash, Rng } from './rng';
 import { DIRS, findPath, type Cell } from './route';
 
@@ -13,6 +13,8 @@ export interface Lot {
   turn: 0 | 1;
   /** Odległość od centrum 0..1 z odrobiną losu: im mniejsza, tym wcześniej i wyżej się zabudowuje. */
   rank: number;
+  /** Tuż przed miejscem na centralę: zabudowa zostaje niska, żeby jej nie zasłonić. */
+  low?: boolean;
   use: 'mix' | 'works' | 'park' | 'church' | 'town_hall' | 'school' | 'hospital' | 'stadium' | 'gas_station';
 }
 export interface City {
@@ -23,6 +25,18 @@ export interface City {
   y: number;
   radius: number;
   lots: Lot[];
+  /** Prosta linia tramwajowa przez rynek; pusta, gdy miasto nie ma tramwajów. */
+  tram: Cell[];
+}
+/** Miejsce na reklamę. Linie autobusów i tramwajów jeżdżą po całym mieście, więc ich położenie to rynek. */
+export interface Spot {
+  id: string;
+  kind: AdKind;
+  city: number;
+  x: number;
+  y: number;
+  turn: 0 | 1;
+  grow: number;
 }
 export interface Place {
   id: string;
@@ -35,6 +49,8 @@ export interface Place {
   turn: 0 | 1;
   gate: Cell; // pole drogi przed bramą
   sprite: string; // nazwa obrazka bez obrotu
+  /** Miasto zbuduje ten punkt, gdy zabudowa sięgnie tak daleko (patrz `spread`); 0 = stoi od początku. */
+  grow: number;
 }
 export interface Deco {
   sprite: string;
@@ -50,10 +66,13 @@ export interface MapData {
   road: Uint8Array; // maska połączeń
   rail: Uint8Array;
   street: Uint8Array; // 1 = ulica miejska, wartość miasta + 1
+  /** Kiedy powstaje ulica: 0 = od początku, inaczej zasięg zabudowy miasta. */
+  paved: Float32Array;
   used: Uint8Array;
   cities: City[];
   places: Place[];
   stations: Place[];
+  spots: Spot[];
   stops: Cell[]; // środek toru przy stacji
   fields: Deco[];
   trees: Deco[];
@@ -141,7 +160,7 @@ function attempt(id: number, seed: number): MapData | null {
   };
 
   // --- położenie miast ----------------------------------------------------------------
-  const spots: { kind: CityKind; x: number; y: number }[] = [];
+  const sites: { kind: CityKind; x: number; y: number }[] = [];
   let quay = { x: 0, y: 0 };
   for (const kind of CITY_ORDER) {
     const r = CITIES[kind].radius;
@@ -157,7 +176,7 @@ function attempt(id: number, seed: number): MapData | null {
       } else [x, y] = [rng.range(r + 7, n - r - 7), rng.range(r + 7, n - r - 7)];
       x = Math.round(x);
       y = Math.round(y);
-      const gap = Math.min(...spots.map((s) => Math.hypot(s.x - x, s.y - y) - CITIES[s.kind].radius - r), 60);
+      const gap = Math.min(...sites.map((s) => Math.hypot(s.x - x, s.y - y) - CITIES[s.kind].radius - r), 60);
       if (gap < 15) continue;
       let ok = 0;
       let all = 0;
@@ -170,17 +189,19 @@ function attempt(id: number, seed: number): MapData | null {
       if (ok / all > 0.8 && v > score) [best, score] = [[x, y], v];
     }
     if (!best) return null;
-    spots.push({ kind, x: best[0], y: best[1] });
+    sites.push({ kind, x: best[0], y: best[1] });
   }
 
   // --- port: nabrzeże na brzegu, przed nim głęboka woda --------------------------------
   const places: Place[] = [];
   const stations: Place[] = [];
+  const spots: Spot[] = [];
+  const paved = new Float32Array(n * n);
   const stops: Cell[] = [];
   const turnOf = seaSide;
   const size = (type: SiteType | 'station', turn: number): Cell => (turn ? [FOOT[type][1], FOOT[type][0]] : [...FOOT[type]] as Cell);
   {
-    const s = spots[0]!;
+    const s = sites[0]!;
     const [a] = toAB(s.x, s.y);
     const a0 = Math.round(a) - 2;
     const b0 = Math.round(Math.min(...[0, 1, 2, 3, 4].map((i) => coast(a0 + i)))) - 3;
@@ -201,7 +222,7 @@ function attempt(id: number, seed: number): MapData | null {
     // brama od strony lądu
     const [gx, gy] = fromAB(a0 + 2, b0 - 1);
     if (!dry(gx, gy)) return null;
-    places.push({ id: 'port', type: 'port', city: 0, x: px, y: py, w, d, turn: turnOf, gate: [gx, gy], sprite: 'port' });
+    places.push({ id: 'port', type: 'port', city: 0, x: px, y: py, w, d, turn: turnOf, gate: [gx, gy], sprite: 'port', grow: 0 });
     const [qx, qy] = fromAB(a0 + 2.5, b0 + 4);
     quay = { x: qx, y: qy };
   }
@@ -214,11 +235,11 @@ function attempt(id: number, seed: number): MapData | null {
   };
   const cities: City[] = [];
   const count: Record<string, number> = {};
-  const addPlace = (type: SiteType, city: number, x: number, y: number, w: number, d: number, at0: { turn: 0 | 1; gate: Cell }) => {
+  const addPlace = (type: SiteType, city: number, x: number, y: number, w: number, d: number, at0: { turn: 0 | 1; gate: Cell }, grow = 0) => {
     const k = (count[type] = (count[type] ?? 0) + 1);
-    places.push({ id: `${type}${k}`, type, city, x, y, w, d, ...at0, sprite: type === 'kiosk' ? `kiosk${1 + (k % KIOSKS)}` : type });
+    places.push({ id: `${type}${k}`, type, city, x, y, w, d, ...at0, sprite: type === 'kiosk' ? `kiosk${1 + (k % KIOSKS)}` : type, grow });
   };
-  for (const [id, s] of spots.entries()) {
+  for (const [id, s] of sites.entries()) {
     const prof = CITIES[s.kind];
     const R = prof.radius;
     const shape = (x: number, y: number) => Math.hypot(x - s.x, y - s.y) / (R * (0.82 + fbm(seed + 31 + id, x * 0.13, y * 0.13, 2) * 0.42));
@@ -244,6 +265,7 @@ function attempt(id: number, seed: number): MapData | null {
       const x = q % n;
       const y = (q / n) | 0;
       street[q] = id + 1;
+      paved[q] = Math.max(0.01, shape(x, y) - 0.05);
       DIRS.forEach(([dx, dy], d) => {
         if (seen.has(at(x + dx, y + dy))) road[q]! |= 1 << d;
       });
@@ -258,7 +280,7 @@ function attempt(id: number, seed: number): MapData | null {
       street[q] = 0;
       road[o]! &= ~(1 << opp(d));
     }
-    const city: City = { id, kind: s.kind, name: rng.pick(NAMES[s.kind].filter((q) => !cities.some((c) => c.name === q))), x: s.x, y: s.y, radius: R, lots: [] };
+    const city: City = { id, kind: s.kind, name: rng.pick(NAMES[s.kind].filter((q) => !cities.some((c) => c.name === q))), x: s.x, y: s.y, radius: R, lots: [], tram: [] };
     cities.push(city);
     // przedłużenia ulic zostają wolne, żeby drogi miały którędy wyjechać z miasta
     for (let y = s.y - R - 6; y <= s.y + R + 6; y++) for (let x = s.x - R - 6; x <= s.x + R + 6; x++) {
@@ -276,20 +298,38 @@ function attempt(id: number, seed: number): MapData | null {
     const cells: Cell[] = [];
     for (let y = s.y - R - 4; y <= s.y + R + 4; y++) for (let x = s.x - R - 4; x <= s.x + R + 4; x++) if (inside(x, y) && shape(x, y) < 1.12) cells.push([x, y]);
     cells.sort((a, b) => shape(...a) - shape(...b));
-    const trade: [SiteType, number][] = [['hq', 0.16]];
-    const reach: Partial<Record<SiteType, number>> = { store: 0.02, supermarket: 0.3, carshop: 0.62, kiosk: 0.12 };
-    for (const type of RETAILERS) {
-      const many = prof.shops[type] ?? 0;
-      if (type !== 'mall') for (let k = 0; k < many; k++) trade.push([type, reach[type]! + (k / many) * (0.85 - reach[type]!)]);
+    const now = spread(s.kind, prof.population);
+    const trade: [SiteType, number, boolean][] = [['hqbig', 0.2, true], ['hq', 0.14, true], ['hq', 0.34, true], ['hq', 0.5, true]];
+    if (prof.ads.metro) trade.push(['hqbig', 0.42, true]);
+    const reach: Partial<Record<SiteType, number>> = { store: 0.02, supermarket: 0.2, carshop: 0.35, kiosk: 0.1 };
+    for (const type of RETAILERS) if (type !== 'mall') {
+      const [first, more] = [prof.shops[type] ?? 0, prof.later[type] ?? 0];
+      for (let k = 0; k < first; k++) trade.push([type, reach[type]! + (k / first) * (now - 0.08 - reach[type]!), true]);
+      for (let k = 0; k < more; k++) trade.push([type, now + 0.06 + ((k + 0.3) / more) * (0.94 - now), false]);
     }
     trade.sort((a, b) => FOOT[b[0]][0] - FOOT[a[0]][0]);
-    for (const [type, r0] of trade) {
+    for (const [type, r0, open] of trade) {
       const [w, d] = FOOT[type];
       const from = Math.max(0, cells.findIndex(([x, y]) => shape(x, y) > r0));
       const spot = [...cells.slice(from), ...cells.slice(0, from).reverse()].find(([x, y]) => freeRect(x, y, w, d) && front(x, y, w, d));
       if (!spot) return null;
       mark(...spot, w, d, PLACE);
-      addPlace(type, id, ...spot, w, d, front(...spot, w, d)!);
+      addPlace(type, id, ...spot, w, d, front(...spot, w, d)!, open ? 0 : shape(spot[0] + w / 2, spot[1] + d / 2) + 0.05);
+    }
+    // tramwaj: dłuższa z dwóch prostych ulic przez rynek
+    if (prof.ads.tram) {
+      const line = (axis: 0 | 1) => {
+        const out: Cell[] = [[s.x, s.y]];
+        for (const d of axis ? [0, 2] : [3, 1]) for (let [x, y]: Cell = [s.x, s.y]; road[at(x, y)]! & (1 << d);) {
+          [x, y] = [x + DIRS[d]![0], y + DIRS[d]![1]];
+          if (street[at(x, y)] !== id + 1) break;
+          if (d === 0 || d === 3) out.unshift([x, y]);
+          else out.push([x, y]);
+        }
+        return out;
+      };
+      const [a, b] = [line(0), line(1)];
+      city.tram = a.length >= b.length ? a : b;
     }
 
     const put = (x: number, y: number, w: number, d: number, use: Lot['use']) => {
@@ -333,6 +373,25 @@ function attempt(id: number, seed: number): MapData | null {
       mark(x, y, 1, 1, LOT);
       city.lots.push({ x, y, w: 1, d: 1, turn: 0, rank: shape(x, y), use: 'park' });
     }
+    // miejsca na reklamę: od rynku po obrzeża, w odstępach
+    const add = (kind: AdKind, k: number, x: number, y: number, turn: 0 | 1, grow: number) => spots.push({ id: `${kind}${id}.${k}`, kind, city: id, x, y, turn, grow });
+    for (const kind of ['bus', 'tram'] as const) for (let k = 0; k < (prof.ads[kind] ?? 0); k++) add(kind, k, s.x, s.y, 0, k ? 0.45 + k * 0.17 : 0);
+    const mine = () => spots.filter((q) => q.city === id && q.kind !== 'bus' && q.kind !== 'tram');
+    const clear = (x: number, y: number) => mine().every((q) => Math.hypot(q.x - x, q.y - y) > 3.5);
+    const spots1 = city.lots.filter((l) => l.w === 1 && l.d === 1 && (l.use === 'mix' || l.use === 'park') && front(l.x, l.y, 1, 1)).sort((a, b) => a.rank - b.rank);
+    for (const kind of ['metro', 'billboard'] as const) for (let k = 0, many = prof.ads[kind] ?? 0; k < many; k++) {
+      const r0 = 0.12 + (k / many) * 0.72;
+      const l = spots1.find((q) => q.rank > r0 && clear(q.x, q.y));
+      if (!l) continue;
+      city.lots.splice(city.lots.indexOf(l), 1);
+      spots1.splice(spots1.indexOf(l), 1);
+      add(kind, k, l.x, l.y, l.turn, l.rank < now - 0.04 ? 0 : l.rank + 0.05);
+    }
+    const straights = cells.filter(([x, y]) => (road[at(x, y)] === 5 || road[at(x, y)] === 10) && street[at(x, y)]);
+    for (let k = 0, many = prof.ads.stop ?? 0; k < many; k++) {
+      const c = straights.find(([x, y]) => shape(x, y) > 0.08 + (k / many) * 0.72 && clear(x, y));
+      if (c) add('stop', k, ...c, road[at(...c)] === 10 ? 0 : 1, shape(...c) < now - 0.04 ? 0 : shape(...c) + 0.03);
+    }
   }
 
   // --- stacje: tor biegnie tyłem budynku --------------------------------------------------
@@ -357,7 +416,7 @@ function attempt(id: number, seed: number): MapData | null {
         track.forEach((q) => (used[at(...q)] = BLOCK));
         seeRail.push({ cells: track, city: c.id });
         stops.push(track[5]!);
-        stations.push({ id: `station${c.id}`, type: 'station', city: c.id, x: cx, y: cy, w, d, turn, gate: turn ? [cx + w, cy + 2] : [cx + 2, cy + d], sprite: 'station' });
+        stations.push({ id: `station${c.id}`, type: 'station', city: c.id, x: cx, y: cy, w, d, turn, gate: turn ? [cx + w, cy + 2] : [cx + 2, cy + d], sprite: 'station', grow: 0 });
         used[at(...stations[stations.length - 1]!.gate)] = BLOCK;
         done = true;
       }
@@ -366,8 +425,12 @@ function attempt(id: number, seed: number): MapData | null {
   }
 
   // --- zakłady wokół miast --------------------------------------------------------------------
-  const wanted = cities.flatMap((c) => [...Array<SiteType>(CITIES[c.kind].shops.mall ?? 0).fill('mall'), ...CITIES[c.kind].sites].map((type) => [type, c] as const));
-  for (const [type, c] of wanted) {
+  const wanted = cities.flatMap((c) => {
+    const { shops, later, sites: works } = CITIES[c.kind];
+    const malls = Array.from({ length: (shops.mall ?? 0) + (later.mall ?? 0) }, (_, k) => ['mall', c, k < (shops.mall ?? 0) ? 0 : 0.78 + 0.16 * k] as const);
+    return [...malls, ...works.map((type) => [type, c, 0] as const)];
+  });
+  for (const [type, c, grow] of wanted) {
     let done = false;
     for (let r = c.radius + (type === 'mall' ? -1 : 1); r < c.radius + 19 && !done; r += 0.5) {
       const start = rng.range(0, 6.28);
@@ -382,7 +445,7 @@ function attempt(id: number, seed: number): MapData | null {
         const gate: Cell = turn ? [x + w, y + (d >> 1)] : [x + (w >> 1), y + d];
         mark(x, y, w, d, PLACE);
         used[at(...gate)] = BLOCK;
-        addPlace(type, c.id, x, y, w, d, { turn, gate });
+        addPlace(type, c.id, x, y, w, d, { turn, gate }, grow);
         done = true;
       }
     }
@@ -482,6 +545,7 @@ function attempt(id: number, seed: number): MapData | null {
     if (!network.has(g)) return null;
   }
   for (let q = 0; q < n * n; q++) if (used[q] === BLOCK) used[q] = FREE;
+  pave(n, road, street, paved, cities, [...places, ...stations]);
 
   // --- pola uprawne ------------------------------------------------------------------------------------
   const fields: Deco[] = [];
@@ -538,5 +602,34 @@ function attempt(id: number, seed: number): MapData | null {
     } else if (h < 0.045) trees.push({ sprite: `single${3 + Math.floor(h * 1000) % 4}_0`, x, y });
     else if (h > 0.988) trees.push({ sprite: `rocks${1 + (Math.floor(h * 1e5) % 2)}_0`, x, y });
   }
-  return { seed: id, n, land, forest, road, rail, street, used, cities, places, stations, stops, fields, trees, seaSide, quay };
+  for (const p of places) if (p.type === 'hq' || p.type === 'hqbig') {
+    for (const l of cities[p.city]!.lots) if (l.x + l.w > p.x && l.y + l.d > p.y && l.x < p.x + p.w + 3 && l.y < p.y + p.d + 3) l.low = true;
+  }
+  return { seed: id, n, land, forest, road, rail, street, paved, used, cities, places, stations, spots, stops, fields, trees, seaSide, quay };
+}
+
+/** Główne ulice (dojazdy do punktów i wyloty z miasta) istnieją od początku, a boczne powstają razem z zabudową wokół nich. */
+function pave(n: number, road: Uint8Array, street: Uint8Array, paved: Float32Array, cities: City[], places: Place[]): void {
+  for (let q = 0; q < n * n; q++) if (!street[q]) paved[q] = 0;
+  const next = (q: number) => DIRS.flatMap(([dx, dy], d) => (road[q]! & (1 << d) ? [q + dx + dy * n] : []));
+  for (const c of cities) {
+    const up = new Map<number, number>([[c.y * n + c.x, -1]]);
+    for (const q of up.keys()) for (const o of next(q)) if (!up.has(o)) up.set(o, q);
+    const open = (from: number, grow: number) => {
+      for (let q = from; q >= 0; q = up.get(q)!) paved[q] = Math.min(paved[q]!, grow);
+    };
+    open(c.y * n + c.x, 0);
+    for (const p of places) if (p.city === c.id) open(p.gate[1] * n + p.gate[0], p.grow);
+    for (const q of up.keys()) if (street[q] === c.id + 1 && next(q).some((o) => !street[o])) open(q, 0);
+    for (const [x, y] of c.tram) if (paved[y * n + x]! < 0.55) paved[y * n + x] = 0;
+  }
+  // boczna ulica nie może powstać przed tą, od której odchodzi
+  const queue: number[] = [];
+  const done = new Float32Array(n * n).fill(Infinity);
+  for (let q = 0; q < n * n; q++) if (road[q] && !paved[q]) queue.push(q), (done[q] = 0);
+  for (let i = 0; i < queue.length; i++) for (const o of next(queue[i]!)) {
+    const v = Math.max(paved[o]!, done[queue[i]!]!);
+    if (v < done[o]!) (done[o] = v), queue.push(o);
+  }
+  for (let q = 0; q < n * n; q++) if (road[q]) paved[q] = done[q]!;
 }

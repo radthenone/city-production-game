@@ -5,7 +5,7 @@ import '@fontsource/barlow/latin-ext-600.css';
 import '@fontsource/barlow-condensed/latin-600.css';
 import '@fontsource/barlow-condensed/latin-ext-600.css';
 import './ui/hud.css';
-import { DEFAULT_NAMES, PRODUCTS, VEHICLES } from './sim/config';
+import { DEFAULT_NAMES, HQ, PRODUCTS, VEHICLES } from './sim/config';
 import { DEFAULT_FOUNDING, ME, newState, Sim, type Founding, type State } from './sim/sim';
 import { FoundForm } from './ui/found';
 import { Hud, type Selection } from './ui/hud';
@@ -16,10 +16,12 @@ import { MapCamera } from './view/camera';
 import { HH, HW, Renderer } from './view/gl';
 import { List, px, py, Scene } from './view/scene';
 import { drawVehicles, pickPlace, pickVehicle } from './view/fleet';
-import { generate } from './world/gen';
+import type { Look } from './view/scene';
+import { isHq } from './world/catalog';
+import { generate, type Place } from './world/gen';
 import { TILE } from './world/route';
 
-const SAVE_KEY = 'miasto-i-fracht.v3';
+const SAVE_KEY = 'miasto-i-fracht.v4';
 const $ = (id: string) => document.getElementById(id)!;
 const cover = $('cover');
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
@@ -27,7 +29,7 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeou
 function loadSave(): State | null {
   try {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null') as State | null;
-    return s?.version === 3 && !s.companies[ME]!.bankrupt ? s : null;
+    return s?.version === 4 && !s.companies[ME]!.bankrupt ? s : null;
   } catch {
     return null;
   }
@@ -39,14 +41,14 @@ async function start(): Promise<void> {
   const { atlas, images } = await loadAssets((q) => ($('coverBar').style.width = `${q * 100}%`));
   const renderer = new Renderer(canvas, atlas, images);
   const thumbs = new Thumbs(atlas, images);
-  const hud = new Hud(thumbs, (p) => -(atlas.sprites[`${p.sprite}_${p.turn}`]?.y ?? 0) - 8, { select: (s) => select(s), found: () => found(), zoom: (k) => cam.step(k) });
+  const hud = new Hud(thumbs, (p) => {
+    const q = look(p);
+    return -(atlas.sprites[q ? `${q.sprite}_${q.turn}` : 'plaza_0']?.y ?? 0) - 8;
+  }, { select: (s) => select(s), found: () => found(), zoom: (k) => cam.step(k) });
   let before: State | null = null; // gra, do której można wrócić z formularza
   let founding = false;
   const form = new FoundForm(thumbs, {
-    look: (f, home) => {
-      setSim(newState(sim.map, f));
-      if (home) view(f.home);
-    },
+    look: (f) => setSim(newState(sim.map, f)),
     world: (n) => void newWorld(n ?? randomWorld()),
     start: () => play(),
     cancel: () => {
@@ -66,10 +68,19 @@ async function start(): Promise<void> {
     const p = cam.toWorld(sx, sy);
     const v = pickVehicle(sim, p, cam.zoom);
     if (v !== null) return select({ kind: 'vehicle', id: v });
-    const place = pickPlace(sim.map, atlas, p);
-    if (place) return select({ kind: 'site', id: place });
+    const seen = sim.map.places.flatMap((q) => {
+      const l = look(q);
+      return l ? [{ ...q, sprite: `${l.sprite}_${l.turn}` }] : isHq(q.type) ? [{ ...q, sprite: 'plaza_0' }] : [];
+    });
+    const boards = sim.map.spots.filter((q) => (q.kind === 'billboard' || q.kind === 'metro') && q.grow <= sim.spread(q.city)).map((q) => ({ ...q, w: 1, d: 1, sprite: `${q.kind}_${q.turn}` }));
+    const hit = pickPlace([...seen, ...boards], atlas, p);
+    if (hit) return select(sim.net.places.has(hit) ? { kind: 'site', id: hit } : { kind: 'ad', id: hit });
+    const line = ambient.pick(p, cam.zoom);
+    if (line) return select({ kind: 'ad', id: line });
     const x = Math.floor((p.x / HW + p.y / HH) / 2);
     const y = Math.floor((p.y / HH - p.x / HW) / 2);
+    const stop = sim.map.spots.find((q) => q.kind === 'stop' && q.x === x && q.y === y && q.grow <= sim.spread(q.city));
+    if (stop) return select({ kind: 'ad', id: stop.id });
     const c = sim.map.cities.find((q) => Math.hypot(q.x - x, q.y - y) < q.radius + 1);
     select(c ? { kind: 'city', id: c.id } : null);
   });
@@ -79,18 +90,58 @@ async function start(): Promise<void> {
     const o = sim.site(id).owner;
     return o < 0 ? null : sim.company(o).color;
   };
+  /** Wygląd punktu: centrala według poziomu, a w trakcie budowy plac budowy. */
+  const look = (p: Place): Look | null => {
+    const color = owner(p.id);
+    const st = sim.site(p.id);
+    const works = (half: boolean): Look => (p.w >= p.d ? { sprite: `${half ? 'rise' : 'dig'}${p.w}${p.d}`, turn: 0, color } : { sprite: `${half ? 'rise' : 'dig'}${p.d}${p.w}`, turn: 1, color });
+    if (isHq(p.type)) {
+      if (st.owner < 0) return p.type === 'hq' ? { sprite: 'hq1', turn: p.turn, color: null } : null;
+      if (st.build) return works(sim.state.day > (st.build.from + st.build.until) / 2);
+      return { sprite: HQ[st.level - 1]!.sprite, turn: p.turn, color };
+    }
+    const stage = sim.stage(p.id);
+    return stage === 0 ? null : stage < 3 ? works(stage === 2) : { sprite: p.sprite, turn: p.turn, color };
+  };
+  const adColor = (spot: string) => {
+    const a = sim.ad(spot);
+    return a ? sim.company(a.owner).color : null;
+  };
+  /** Etapy budów, które zmieniają obraz bez zmiany właściciela. */
+  const phases = () => {
+    let out = '';
+    for (const p of sim.map.places) {
+      if (p.grow) out += sim.stage(p.id);
+      else if (isHq(p.type)) {
+        const b = sim.site(p.id).build;
+        if (b) out += `${p.id}${sim.state.day > (b.from + b.until) / 2}`;
+      }
+    }
+    return out;
+  };
+  let mapped = -1;
+  let mappedAt = 0;
   const rebuild = () => {
-    if (!scene.refresh(sim.state.cities.map((c) => c.population), `${series}.${sim.changes}`, owner)) return;
-    renderer.shadows.set(scene.shadows.data, scene.shadows.n);
+    const now = performance.now();
+    const done = scene.refresh(now, sim.state.day, sim.state.cities.map((c) => c.population), `${series}.${sim.changes}.${phases()}`, look, adColor);
+    if (done.ground) renderer.ground.set(scene.ground.data, scene.ground.n);
+    if (done.objects) renderer.shadows.set(scene.shadows.data, scene.shadows.n);
+    if (mapped !== scene.version && now - mappedAt > 4000) {
+      mapped = scene.version;
+      mappedAt = now;
+      minimap.load(sim.map, scene.town);
+    }
   };
   const setSim = (state: State) => {
     sim = new Sim(sim.map, state);
     series++;
+    scene.settle(state.cities.map((c) => c.population));
+    renderer.ground.set(scene.ground.data, scene.ground.n);
     hud.load(sim);
   };
   const view = (city: number) => {
     const c = sim.map.cities[city]!;
-    const hq = sim.map.places.find((p) => p.type === 'hq' && p.city === city) ?? c;
+    const hq = sim.me.hq && sim.me.home === city ? sim.place(sim.me.hq) : c;
     cam.inset = founding && innerWidth > 760 ? { x: -200, y: 0 } : { x: 0, y: 0 };
     cam.focus(px(hq.x + 1, hq.y + 1), py(hq.x + 1, hq.y + 1), innerWidth < 760 ? 0.42 : 0.55);
   };
@@ -99,14 +150,15 @@ async function start(): Promise<void> {
     const map = generate(seed);
     sim = new Sim(map, state ?? newState(map));
     series++;
-    scene = new Scene(atlas, map);
+    scene = new Scene(atlas, map, sim.state.cities.map((c) => c.population));
     ambient = new Ambient(map, atlas, scene);
     renderer.setMap(map);
     renderer.ground.set(scene.ground.data, scene.ground.n);
+    mappedAt = 0;
+    mapped = -1;
     rebuild();
-    minimap.load(map);
     hud.load(sim);
-    const c = map.cities[sim.me.home]!;
+    const c = map.cities[Math.max(0, sim.me.home)]!;
     cam.jump(px(c.x, c.y), py(c.x, c.y) + 60, innerWidth < 760 ? 0.42 : 0.55);
   };
   /** Formularz na tle nowego świata; założenia firmy nie da się cofnąć dopiero po zatwierdzeniu. */
@@ -115,18 +167,17 @@ async function start(): Promise<void> {
     founding = true;
     const f = old ?? { ...DEFAULT_FOUNDING, name: DEFAULT_NAMES[seed % DEFAULT_NAMES.length]! };
     if (sim?.map.seed !== seed || sim.state === before) open(seed);
-    f.home = Math.min(f.home, sim.map.cities.length - 1);
     setSim(newState(sim.map, f));
     document.body.classList.add('founding');
     form.show(sim.map, f, !!before);
-    view(f.home);
+    view(1);
   };
   const newWorld = async (seed: number) => {
-    const { name, color, logo, home } = sim.me;
+    const { name, color, logo } = sim.me;
     $('coverText').textContent = 'Układam nowy świat';
     cover.classList.remove('off');
     await new Promise((r) => setTimeout(r, 350));
-    found(seed, { name, color, logo, home, rivals: sim.state.companies.length - 1, difficulty: sim.state.difficulty });
+    found(seed, { name, color, logo, rivals: sim.state.companies.length - 1, difficulty: sim.state.difficulty });
     await nextFrame();
     cover.classList.add('off');
   };
@@ -135,7 +186,14 @@ async function start(): Promise<void> {
     before = null;
     form.hide();
     document.body.classList.remove('founding');
-    view(sim.me.home);
+    if (sim.me.hq) view(sim.me.home);
+    else {
+      // drugi krok: cały kraj w kadrze i lista miast w panelu
+      cam.inset = innerWidth > 760 ? { x: 185, y: 0 } : { x: 0, y: innerHeight * 0.2 };
+      const n = sim.map.n;
+      cam.focus(px(n / 2, n / 2), py(n / 2, n / 2), innerWidth < 760 ? 0.045 : 0.075);
+    }
+    hud.refresh(true);
     if (!hud.speed) hud.setSpeed(1);
     save();
   };
@@ -154,11 +212,14 @@ async function start(): Promise<void> {
     // panel zasłania część mapy, więc środek widoku przesuwamy na resztę ekranu
     const wide = innerWidth > 760;
     cam.inset = s ? (wide ? { x: 185, y: 0 } : { x: 0, y: innerHeight * 0.25 }) : { x: 0, y: 0 };
-    scene.glow = s?.kind === 'site' ? s.id : null;
+    scene.glow = s?.kind === 'site' || s?.kind === 'ad' ? s.id : null;
     rebuild();
     if (s?.kind === 'site') {
       const p = sim.place(s.id);
       cam.focus(px(p.x + p.w / 2, p.y + p.d / 2), py(p.x + p.w / 2, p.y + p.d / 2) - 60, Math.max(0.5, cam.zoom));
+    } else if (s?.kind === 'ad') {
+      const q = sim.spot(s.id);
+      if (q.kind !== 'bus' && q.kind !== 'tram') cam.focus(px(q.x + 0.5, q.y + 0.5), py(q.x + 0.5, q.y + 0.5) - 30, Math.max(0.8, cam.zoom));
     } else if (s?.kind === 'city') {
       const c = sim.map.cities[s.id]!;
       cam.focus(px(c.x, c.y), py(c.x, c.y), Math.max(0.3, cam.zoom));
@@ -201,6 +262,10 @@ async function start(): Promise<void> {
     if (s?.kind === 'site') {
       const { x, y, w, d } = sim.place(s.id);
       line([[x, y + d], [x + w, y + d], [x + w, y]], '#ffffff', 2.5);
+    } else if (s?.kind === 'ad') {
+      const q = sim.spot(s.id);
+      if (q.kind === 'billboard' || q.kind === 'metro') line([[q.x, q.y + 1], [q.x + 1, q.y + 1], [q.x + 1, q.y]], '#ffffff', 2.5);
+      else if (q.kind === 'tram') line(sim.map.cities[q.city]!.tram.map(([x, y]) => [x + 0.5, y + 0.5]), adColor(q.id) ?? '#8b9298', 3);
     } else if (s?.kind === 'vehicle') {
       const v = sim.state.vehicles.find((o) => o.id === s.id);
       if (v) line(sim.path(v).pts.map(([x, y]) => [x / TILE, y / TILE]), PRODUCTS[v.product].color, 3.5);
@@ -216,7 +281,7 @@ async function start(): Promise<void> {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
     time += dt;
-    const speed = founding || sim.me.bankrupt ? 0 : hud.speed;
+    const speed = founding || !sim.me.hq || sim.me.bankrupt ? 0 : hud.speed;
     sim.step(dt * speed);
     if (hud.selection?.kind === 'vehicle') {
       const { id } = hud.selection;
@@ -241,8 +306,8 @@ async function start(): Promise<void> {
     rebuild();
     moving.n = 0;
     const steam = drawVehicles(sim, atlas, scene, moving);
-    ambient.update(speed || founding ? dt * (1 + Math.max(0, speed - 1) * 0.35) : 0, view, working, steam);
-    ambient.draw(moving, view);
+    ambient.update(speed || founding || !sim.me.hq ? dt * (1 + Math.max(0, speed - 1) * 0.35) : 0, view, working, steam);
+    ambient.draw(moving, view, adColor);
     const c = { x: cam.x, y: cam.y, zoom: cam.zoom * dpr };
     const out = scene.compose(moving, c, w, h, drawn);
     drawn = out.data;

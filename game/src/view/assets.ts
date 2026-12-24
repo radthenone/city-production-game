@@ -75,11 +75,11 @@ export class Thumbs {
       g.drawImage(images.atlas[layer]!, u * q, v * q, bw * q, bh * q, (w - bw * k) / 2, (h - bh * k) / 2, bw * k, bh * k);
       this.raw.set(name, c);
     };
-    for (const s of [...Object.keys(FOOT).filter((t) => t !== 'kiosk'), ...Array.from({ length: KIOSKS }, (_, i) => `kiosk${i + 1}`)]) {
+    for (const s of [...Object.keys(FOOT).filter((t) => t !== 'kiosk'), ...Array.from({ length: KIOSKS }, (_, i) => `kiosk${i + 1}`), 'hq1', 'hq2', 'hq4', 'hq5', 'billboard', 'metro', 'stop', 'rise33', 'rise22']) {
       const sp = atlas.sprites[`${s}_0`];
       if (sp) cut(s, 480, 240, sp.box, 0.94);
     }
-    for (const [name, s] of Object.entries(atlas.sheets)) if (/^(truck|loco)/.test(name)) cut(name, 180, 90, s.frames[0]!, 0.94);
+    for (const [name, s] of Object.entries(atlas.sheets)) if (/^(truck|loco|bus$|tram$)/.test(name)) cut(name, 180, 90, s.frames[0]!, 0.94);
   }
 
   get(name: string, color = '#8b9298'): string {
