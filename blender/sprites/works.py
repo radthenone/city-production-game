@@ -534,6 +534,79 @@ def port(g, k):
     g.model("flatbed-delivery-lorry", 20, 10, 90, 1, 0.03)
 
 
+@item("site", 12, 7)
+def airport(g, k):
+    """Lotnisko: pas przy froncie, za nim droga kołowania, płyta postojowa i budynki. Wjazd z tyłu po stronie +X."""
+    W, D = 12 * T, 7 * T
+    lot(g, 12, 7)
+    r = g.r
+    tar, slab = mat("asphalt", "#4c4d50"), mat("concrete", "#a9a69d", 5.0, 5.0)
+    white, yellow = mat("flat", "#eceae2", 0.8), mat("flat", "#d9b23a", 0.8)
+    edge = mat("asphalt", "#66675f")
+    # pas startowy
+    g.rect(1, 3.4, W - 1, 22.6, 0.02, edge)
+    g.rect(1, 4.6, W - 1, 21.4, 0.03, tar)
+    for x in range(22, 122, 9):
+        g.rect(x, 12.75, x + 5, 13.25, 0.05, white)
+    for x0 in (3, W - 13):
+        for i in range(8):
+            y = 5.6 + i * 1.95
+            g.rect(x0, y, x0 + 10, y + 1.05, 0.05, white)
+    for x in (30, W - 38):
+        for y in (8.2, 16.4):
+            g.rect(x, y, x + 8, y + 1.4, 0.05, white)
+    for y in (5.0, 20.8):
+        g.rect(1.5, y, W - 1.5, y + 0.2, 0.05, white)
+    lamp = mat("flat", "#fff2c0", 0.3)
+    for x in range(4, 144, 10):
+        for y in (3.9, 22.1):
+            g.box(x, y - 0.15, 0, x + 0.3, y + 0.15, 0.45, lamp)
+    # droga kołowania z dwoma zjazdami i płyta
+    g.rect(6, 35, W - 6, 45, 0.03, tar)
+    for x in (6, W - 16):
+        g.rect(x, 21, x + 10, 36, 0.035, tar)
+        g.rect(x + 4.8, 21.6, x + 5.2, 40, 0.06, yellow)
+    g.rect(11, 39.8, W - 11, 40.2, 0.06, yellow)
+    g.rect(18, 45, 126, 62, 0.03, slab)
+    for x in (34, 66):
+        g.rect(x, 40, x + 0.35, 58, 0.06, yellow)
+        g.rect(x - 3, 58, x + 3.35, 58.35, 0.06, yellow)
+    # od lewej: hangar, magazyn towarowy, terminal z wieżą
+    g.rect(1.5, 62, W - 0.06, D - 0.06, 0.025, mat("asphalt", "#5d5e60"))
+    g.model("vehicle-depot-hangar", 12, 71.5, 0, 1.12, 0.02)
+    hall(g, (25, 63, 61, 80), 8.2, mat("seam", "#9fb0b8", 0.6), None, "gable")
+    glass, frame, wall = mat("glass", "#22303a", 1), mat("flat", "#d9dcdc", 0.4), mat("plaster", "#ece8de")
+    t = (70, 64, 114, 76)
+    walls(g, t, 0, lambda q: q.ribbon(0, 4.2, 2, wall, frame, glass))
+    flat_roof(g, t, 8.4, wall, 0.8)
+    rooftop(g, t, 8.4, 1)
+    sign = mat("flat", "#2f5f8f", 0.5)
+    g.box(84, 63.4, 8.6, 100, 63.9, 11.4, sign)
+    g.box(86, 63.25, 9.5, 98, 63.4, 10.5, white)
+    for x in (78, 104):  # rękawy
+        g.box(x, 57.5, 2.6, x + 2.6, 64, 5.4, mat("seam", "#dfe1e0", 0.6))
+        for y in (58.2, 61.5):
+            g.beam((x + 1.3, y, 0), (x + 1.3, y, 2.6), 0.5, frame)
+    g.model("control-tower", 121, 71, 0, 0.62, 0.02)
+    # samoloty na postoju, wózki i kontenery
+    g.model("business-jet", 91, 52.5, 180, 0.92, 0.05)
+    g.model("single-engine-light-aircraft", 113, 52, 200, 1.0, 0.05)
+    g.model("single-engine-light-aircraft", 14, 53, 165, 1.0, 0.05)
+    paints = ["#a63a2c", "#2f5f8f", "#d0872f", "#3f7a5a", "#7d8488"]
+    for i in range(4):
+        g.model("container-dolly", 28 + i * 4.4, 60.3, 90, 1, 0.03)
+        if i % 2:
+            g.box(27 + i * 4.4, 59.2, 0.9, 29.4 + i * 4.4, 61.3, 2.8, mat("seam", r.choice(paints), 0.4))
+    for x in (30, 38, 46):
+        g.model("delivery-truck", x, 81.6, 90, 1, 0.03)
+    parking(g, 72, 78, 106, 83.4, 0.7)
+    for x, y in ((3, 28), (24, 29), (66, 28.5), (110, 29), (134, 60), (138, 70), (3, 50)):
+        tree(g, x, y, 4)
+    mast = mat("flat", "#d9dcdd", 0.4, 0.5)
+    g.cyl(60, 29, 0, 6, 0.12, mast, 0.08, 8)
+    g.beam((60, 29, 5.8), (62.6, 28.6, 5.3), 0.7, mat("flat", "#d9622b", 0.7))
+
+
 # --- pola, sady i lasy ------------------------------------------------------------------------
 def rows(g, soil, colors, step, w, h, gap=0.0, jitter=0.12):
     """Łan z kępek ustawionych w rzędy."""

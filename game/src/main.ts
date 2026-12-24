@@ -7,6 +7,7 @@ import '@fontsource/barlow-condensed/latin-ext-600.css';
 import './ui/hud.css';
 import { DEFAULT_NAMES, HQ, PRODUCTS, VEHICLES } from './sim/config';
 import { DEFAULT_FOUNDING, ME, newState, Sim, upgradeSave, type Founding, type State } from './sim/sim';
+import { deck } from './sim/trade';
 import { FoundForm } from './ui/found';
 import { Hud, type Selection } from './ui/hud';
 import { Minimap } from './ui/minimap';
@@ -153,6 +154,7 @@ async function start(): Promise<void> {
     scene = new Scene(atlas, map, sim.state.cities.map((c) => c.population));
     ambient = new Ambient(map, atlas, scene);
     ambient.brand = (city, r) => sim.street(city, r);
+    ambient.abroad = { day: () => sim.state.day, deck: (k) => deck(sim, k) };
     renderer.setMap(map);
     renderer.ground.set(scene.ground.data, scene.ground.n);
     mappedAt = 0;

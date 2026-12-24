@@ -513,11 +513,10 @@ function attempt(id: number, seed: number): MapData | null {
       DIRS.forEach(([dx, dy], d) => road[q]! & (1 << d) && st.push(q + dx + dy * n));
     }
   };
-  const build = (from: Cell, goal: (x: number, y: number) => boolean, hint?: Cell): boolean => {
+  const build = (from: Cell, goal: (x: number, y: number) => boolean, hint?: Cell): Cell[] | null => {
     const p = findPath({ n, cost: roadCost, straight, turn: 0.8 }, from, (x, y) => goal(x, y) && !straight(x, y), hint);
-    if (!p) return false;
-    p.forEach((c, i) => i && link(road, p[i - 1]!, c));
-    return true;
+    p?.forEach((c, i) => i && link(road, p[i - 1]!, c));
+    return p;
   };
   flood(at(cities[1]!.x, cities[1]!.y));
   const rest = cities.filter((c) => c.id !== 1);
@@ -601,6 +600,50 @@ function attempt(id: number, seed: number): MapData | null {
       used[q] = WOOD;
     } else if (h < 0.045) trees.push({ sprite: `single${3 + Math.floor(h * 1000) % 4}_0`, x, y });
     else if (h > 0.988) trees.push({ sprite: `rocks${1 + (Math.floor(h * 1e5) % 2)}_0`, x, y });
+  }
+  // --- lotnisko: wielki prostokąt za miastem, jak najbliżej stolicy ---------------------------------------
+  // powstaje na końcu i bez losowania, więc reszta świata nie zależy od tego, gdzie się zmieści
+  {
+    const capital = cities[1]!;
+    let best: Omit<Place, 'id' | 'type' | 'city' | 'sprite' | 'grow'> | null = null;
+    let score = Infinity;
+    for (const turn of [0, 1] as const) {
+      const [w, d] = size('airport', turn);
+      // zajęte pola zliczone narastająco, żeby każdy prostokąt sprawdzić od razu
+      const sum = new Uint32Array((n + 1) * (n + 1));
+      for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+        const q = at(x, y);
+        const bad = !dry(x, y) || road[q] || rail[q] || used[q] === LOT || used[q] === PLACE || used[q] === BLOCK ? 1 : 0;
+        sum[(y + 1) * (n + 1) + x + 1] = bad + sum[y * (n + 1) + x + 1]! + sum[(y + 1) * (n + 1) + x]! - sum[y * (n + 1) + x]!;
+      }
+      const full = (x: number, y: number, i: number, j: number) => sum[j * (n + 1) + i]! - sum[y * (n + 1) + i]! - sum[j * (n + 1) + x]! + sum[y * (n + 1) + x]!;
+      for (let y = 4; y < n - d - 4; y++) for (let x = 4; x < n - w - 4; x++) {
+        if (full(x - 1, y - 1, x + w + 1, y + d + 1)) continue;
+        const [cx, cy] = [x + w / 2, y + d / 2];
+        const city = Math.min(...cities.map((c) => Math.hypot(c.x - cx, c.y - cy) - c.radius));
+        if (city < 9) continue;
+        const v = Math.hypot(capital.x - cx, capital.y - cy);
+        if (v < score) [best, score] = [{ x, y, w, d, turn, gate: turn ? [x + 1, y - 1] : [x + w, y + 1] }, v];
+      }
+    }
+    if (!best) return null;
+    mark(best.x, best.y, best.w, best.d, PLACE);
+    const way = build(best.gate, (x, y) => network.has(at(x, y)) && !paved[at(x, y)], [capital.x, capital.y]);
+    if (!way) return null;
+    for (const [x, y] of way) paved[at(x, y)] = used[at(x, y)] = forest[at(x, y)] = 0;
+    const { x: x0, y: y0, w: w0, d: d0 } = best;
+    // także drzewa tuż przed pasem, bo by go zasłoniły
+    const veil = (x: number, y: number) => x >= x0 && y >= y0 && x < x0 + w0 + 3 && y < y0 + d0 + 3;
+    const gone = (q: Deco) => used[at(q.x, q.y)] === PLACE || road[at(q.x, q.y)]! > 0;
+    for (const list of [fields, trees]) for (let i = list.length - 1; i >= 0; i--) {
+      const { x, y } = list[i]!;
+      if (gone(list[i]!) || (list === trees && (hides(x, y) || veil(x, y)))) list.splice(i, 1);
+    }
+    for (let j = y0; j < y0 + d0 + 3; j++) for (let i = x0; i < x0 + w0 + 3; i++) {
+      forest[at(i, j)] = 0;
+      if (used[at(i, j)] === WOOD) used[at(i, j)] = FREE;
+    }
+    places.push({ id: 'airport', type: 'airport', city: capital.id, ...best, sprite: 'airport', grow: 0 });
   }
   for (const p of places) if (p.type === 'hq' || p.type === 'hqbig') {
     for (const l of cities[p.city]!.lots) if (l.x + l.w > p.x && l.y + l.d > p.y && l.x < p.x + p.w + 3 && l.y < p.y + p.d + 3) l.low = true;

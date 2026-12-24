@@ -1,14 +1,16 @@
 // Interfejs mapy: pasek górny, menu firmy, etykiety nad budynkami i panel zaznaczonego miejsca. Zwykły DOM, bez bibliotek.
 import {
-  ADS, AD_DAYS, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, DAYS_PER_MONTH, IMPORTS, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, SELL_BACK, SITES, CARS, CAR_IDS, TRAIN, WAGON_OF, WAGONS_MAX, VEHICLES, VEHICLE_KINDS,
+  ADS, AD_DAYS, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, DAYS_PER_MONTH, IMPORTS, PRODUCTS, RETAIL, RETAIL_IDS, SELL_BACK, SITES, CARS, CAR_IDS, TRAIN, WAGON_OF, WAGONS_MAX, VEHICLES, VEHICLE_KINDS,
   type Product, type CarModel, type Retail, type VehicleKind,
 } from '../sim/config';
 import { GOALS, ME, total, type Notice, type Route, type Sim, type Vehicle } from '../sim/sim';
 import type { Thumbs } from '../view/assets';
 import type { MapCamera } from '../view/camera';
 import { px, py } from '../view/scene';
-import { CITIES, isHq, type SiteType } from '../world/catalog';
+import { CITIES, isHq, isHub, type SiteType } from '../world/catalog';
 import { hasRoom, WAGE } from '../sim/room';
+import { giveUp, hubOf, place as sign, wayOf, type Deal, type Way } from '../sim/trade';
+import { adjust, hubBox, NEW_DEAL, suggest } from './trade';
 import { Inside } from './inside';
 import type { Place } from '../world/gen';
 import { $, badge, bar, cap, esc, firm, ICONS, int, km, live, logo, many, Pane, pct, short, signed, swatch, tons, zl } from './parts';
@@ -33,6 +35,8 @@ export class Hud {
   readonly inside = new Inside({ goods: (id) => this.goods(id), changed: () => this.refresh(true), name: (id) => this.name(id) });
   private kind: VehicleKind = 'truck_small';
   private wagons = 2; // ile wagonów w nowym zestawie
+  private deal: Deal = NEW_DEAL;
+  private quit = ''; // umowa, której zerwanie czeka na potwierdzenie
   private target = ''; // tylko świadomy wybór gracza; inaczej podpowiadamy najbliższy cel
   private selling = ''; // punkt, którego sprzedaż czeka na potwierdzenie
   private marks = new Map<string, Mark>();
@@ -61,6 +65,7 @@ export class Hud {
         this.target = el.value;
         this.refresh(true);
       }
+      if (el.dataset.deal) this.setDeal(el.dataset.deal === 'repeat' ? { repeat: el.checked } : { product: el.value as Product });
       if (el.dataset.reroute) {
         this.sim.reroute(Number(el.dataset.reroute), this.route(el.value));
         this.refresh(true);
@@ -85,6 +90,7 @@ export class Hud {
     this.selection = this.choice = null;
     this.panel.key = this.window.key = this.goalKey = '';
     this.target = this.selling = '';
+    this.deal = NEW_DEAL;
     $('goals').innerHTML = $('toasts').innerHTML = '';
     this.buildTop();
     this.buildMarks();
@@ -110,8 +116,20 @@ export class Hud {
     return `${ADS[q.kind].name} ${q.kind === 'bus' || q.kind === 'tram' ? 'nr ' : ''}${k}`;
   }
 
+  private setQuit(id: string): void {
+    this.quit = id;
+    if (this.choice) this.choice.quit = id;
+  }
+
+  private setDeal(more: Partial<Deal>): void {
+    this.deal = adjust(this.sim, this.deal, more);
+    if (this.choice) this.choice.deal = this.deal;
+    this.refresh(true);
+  }
+
   open(tab: Tab | null, more: Partial<Choice> = {}): void {
-    this.choice = tab ? { tab, company: -1, city: this.selection?.kind === 'city' ? this.selection.id : this.selection?.kind === 'ad' ? this.sim.spot(this.selection.id).city : this.selection?.kind === 'site' ? this.sim.place(this.selection.id).city : this.sim.me.home, asking: false, ...more } : null;
+    this.choice = tab ? { tab, company: -1, city: this.selection?.kind === 'city' ? this.selection.id : this.selection?.kind === 'ad' ? this.sim.spot(this.selection.id).city : this.selection?.kind === 'site' ? this.sim.place(this.selection.id).city : this.sim.me.home, asking: false, deal: this.deal, quit: '', ...more } : null;
+    if (tab === 'trade' && this.deal === NEW_DEAL) this.deal = this.choice!.deal = suggest(this.sim, 'sea');
     this.window.key = '';
     this.refresh(true);
     document.querySelector('#menu [aria-pressed=true]')?.scrollIntoView({ inline: 'center', block: 'nearest' });
@@ -120,6 +138,8 @@ export class Hud {
   private act(what: string, a: string): void {
     const { sim } = this;
     if (what !== 'sellSite') this.selling = '';
+    const quit = this.quit;
+    this.setQuit('');
     if (['site', 'city', 'vehicle', 'ad', 'show'].includes(what)) this.inside.close();
     switch (what) {
       case 'speed': return this.setSpeed(Number(a));
@@ -164,6 +184,23 @@ export class Hud {
       }
       case 'inside': this.choice = null; void this.inside.open(sim, a); break;
       case 'upgrade': sim.upgrade(a); break;
+      case 'abroad': this.deal = suggest(sim, a as Way); return this.open('trade');
+      case 'deal': {
+        const [field, v] = a.split('>') as [keyof Deal, string];
+        return this.setDeal({ [field]: field === 'qty' ? Number(v) : v });
+      }
+      case 'order': {
+        const o = sign(sim, ME, this.deal);
+        if (o) this.toast({ text: o.dir === 'export' ? `Umowa podpisana. Dowieź ${o.qty} t ${o.way === 'sea' ? 'do portu' : 'na lotnisko'}: ${PRODUCTS[o.product].name.toLowerCase()}` : 'Zamówienie złożone, towar rusza w drogę', tone: 'good' });
+        break;
+      }
+      case 'giveUp': {
+        const open = sim.state.orders.find((o) => o.id === Number(a))?.phase === 'open';
+        if (open && quit !== a) this.setQuit(a);
+        else giveUp(sim, Number(a));
+        break;
+      }
+      case 'boxes': sim.trade(Number(a)); break;
       case 'kind': this.kind = a as VehicleKind; this.target = ''; break;
       case 'wagons': this.wagons = Math.min(WAGONS_MAX, Math.max(1, this.wagons + Number(a))); break;
       case 'model': {
@@ -263,7 +300,7 @@ export class Hud {
         const type = this.sim.type(id);
         const { owner } = this.sim.site(id);
         const offer = isHq(type) && owner < 0;
-        const from = offer ? (choosing ? 0.2 : 9) : owner >= 0 ? 0.09 : type === 'port' ? 0.13 : type === 'kiosk' ? 0.55 : SITES[type].pull ? 0.42 : 0.26;
+        const from = offer ? (choosing ? 0.2 : 9) : owner >= 0 ? 0.09 : isHub(type) ? 0.13 : type === 'kiosk' ? 0.55 : SITES[type].pull ? 0.42 : 0.26;
         on = (sel || cam.zoom > from) && (isHq(type) || this.sim.stage(id) > 0) && (!choosing || offer || owner >= 0);
         rank = offer ? 2 : owner === ME ? 2 : owner > 0 ? 3 : 4;
       }
@@ -482,15 +519,16 @@ export class Hud {
     const afford = (n: number) => me.money >= n;
     const up = sim.upgradePrice(id);
     const ask = st.owner > 0 ? sim.askingPrice(id) : 0;
-    const key = ['site', id, sim.changes, st.level, !!st.build, sim.isOpen(id), sim.hasRoom(ME), here.map((v) => v.id).join(), afford(def.price), afford(ask), Math.round(ask / 5000), up !== null && afford(up), VEHICLE_KINDS.map((k) => afford(VEHICLES[k].price)).join(), this.selling].join('|');
+    const key = ['site', id, sim.changes, st.level, !!st.build, sim.isOpen(id), sim.hasRoom(ME), here.map((v) => v.id).join(), afford(def.price), afford(ask), Math.round(ask / 5000), up !== null && afford(up), isHub(type) && sim.hubGoods(type).join(), this.quit, VEHICLE_KINDS.map((k) => afford(VEHICLES[k].price)).join(), this.selling].join('|');
     this.setPanel(key, () => {
       const owner = st.owner < 0 ? null : sim.company(st.owner);
       let h = this.head(sim.place(id).sprite, def.name, def.text, owner?.color);
       if (owner) h += `<button class="owner" data-do="company" data-a="${owner.id}">${firm(owner)}</button>`;
       const bonus = sim.bonus(id);
       h += `<button class="link" data-do="city" data-a="${city.id}">${city.name}, ${CITIES[city.kind].title}${bonus > 1 ? `: wydajność +${Math.round((bonus - 1) * 100)}%` : ''}</button>`;
-      if (type === 'port') {
-        h += `<h3>Ceny za tonę</h3><table><tr><th></th><th>Skup</th><th>Import</th></tr>${PRODUCT_IDS.map((p) => `<tr><td>${swatch(p)}${PRODUCTS[p].name}</td><td>${live(() => zl(sim.exportPrice(p)))}</td><td>${IMPORTS.includes(p) ? live(() => zl(sim.importPrice(p))) : ''}</td></tr>`).join('')}</table>`;
+      if (isHub(type)) {
+        h += hubBox(sim, wayOf(type), this.quit);
+        h += `<h3>Od ręki, za tonę</h3><table><tr><th></th><th>Skup</th>${type === 'port' ? '<th>Sprzedaż</th>' : ''}</tr>${def.accepts.map((p) => `<tr><td>${swatch(p)}${PRODUCTS[p].name}</td><td>${live(() => zl(sim.exportPrice(p)))}</td>${type === 'port' ? `<td>${IMPORTS.includes(p) ? live(() => zl(sim.importPrice(p))) : ''}</td>` : ''}</tr>`).join('')}</table>`;
         h += this.dispatch(id);
         if (here.length) h += `<h3>Twoje pojazdy na trasach</h3>${this.vehicleList(here)}`;
         return `${h}</div>`;
@@ -613,21 +651,21 @@ export class Hud {
   /** Kupno pojazdu od razu z trasą. */
   private dispatch(from: string): string {
     const { sim } = this;
-    const port = sim.type(from) === 'port';
+    const port = isHub(sim.type(from));
     const def = VEHICLES[this.kind];
     const price = def.price * (def.rail ? this.wagons : 1);
     const routes = sim.routes(this.kind, from).sort((a, b) => sim.far(from, a.to) - sim.far(from, b.to));
     const id = (r: Route) => `${r.from}>${r.to}>${r.product}`;
-    const pick = routes.find((r) => id(r) === this.target) ?? routes.find((r) => sim.type(r.to) !== 'port') ?? routes[0];
+    const pick = routes.find((r) => id(r) === this.target) ?? routes.find((r) => !isHub(sim.type(r.to))) ?? routes[0];
     const ok = sim.me.money >= price;
     const out = sim.def(from).recipe?.out;
-    const missing = out ? sim.map.places.filter((p) => sim.site(p.id).owner < 0 && p.type !== 'port' && sim.isOpen(p.id) && sim.def(p.id).accepts.includes(out)).sort((a, b) => sim.far(from, a.id) - sim.far(from, b.id)).slice(0, 3) : [];
-    if (port && !sim.routes('truck_small', from).length) return '<p class="hint">Surowce sprowadzisz stąd do własnego zakładu. Na razie nie masz żadnego, który je przyjmuje.</p>';
-    return `<h3>${port ? 'Sprowadź surowiec' : `Wyślij towar: ${PRODUCTS[out!].name.toLowerCase()}`}</h3>
+    const missing = out ? sim.map.places.filter((p) => sim.site(p.id).owner < 0 && !isHub(p.type) && sim.isOpen(p.id) && sim.def(p.id).accepts.includes(out)).sort((a, b) => sim.far(from, a.id) - sim.far(from, b.id)).slice(0, 3) : [];
+    if (port && !sim.routes('truck_small', from).length) return `<p class="hint">${sim.type(from) === 'port' ? 'Surowce sprowadzisz stąd do własnego zakładu. Na razie nie masz żadnego, który je przyjmuje.' : 'Gdy zamówisz import samolotem, stąd odbierzesz towar własnymi pojazdami.'}</p>`;
+    return `<h3>${port ? 'Odbierz towar' : `Wyślij towar: ${PRODUCTS[out!].name.toLowerCase()}`}</h3>
       <div class="kinds">${VEHICLE_KINDS.map((k) => `<button data-do="kind" data-a="${k}" aria-pressed="${k === this.kind}"><img src="${this.vehicleImg(k, sim.me.color, out ?? pick?.product)}" alt="" width="180" height="90"><b>${VEHICLES[k].name}</b><small>${VEHICLES[k].capacity} t, ${zl(VEHICLES[k].price)}</small></button>`).join('')}</div>
       ${def.rail ? `<div class="step"><span>Liczba wagonów</span><button data-do="wagons" data-a="-1" aria-label="Mniej" ${this.wagons > 1 ? '' : 'disabled'}>${ICONS.minus}</button><b>${this.wagons}</b><button data-do="wagons" data-a="1" aria-label="Więcej" ${this.wagons < WAGONS_MAX ? '' : 'disabled'}>${ICONS.plus}</button></div>
       <p class="hint">Ogólny pociąg zabierze je na stacji w mieście ${sim.city(from).name}. Kolej bierze ${zl(TRAIN.fee)} za tonę i kilometr.</p>` : ''}
-      ${pick ? `<label class="row">Dokąd <select data-target>${routes.map((r) => `<option value="${id(r)}" ${r === pick ? 'selected' : ''}>${port ? `${PRODUCTS[r.product].name}: ` : ''}${this.name(r.to)}, ok. ${km(sim.far(from, r.to))}</option>`).join('')}</select></label>
+      ${pick ? `<label class="row">Dokąd <select data-target>${routes.map((r) => `<option value="${id(r)}" ${r === pick ? 'selected' : ''}>${port ? `${PRODUCTS[r.product].name}: ` : ''}${this.name(r.to)}${sim.state.orders.some((o) => o.owner === ME && o.phase === 'open' && o.product === r.product && hubOf(o.way) === r.to) ? ', masz umowę' : ''}, ok. ${km(sim.far(from, r.to))}</option>`).join('')}</select></label>
       <button class="go" data-do="send" data-a="${id(pick)}" ${ok ? '' : 'disabled'}>${ok ? `Kup i wyślij za ${zl(price)}` : `Brakuje ${zl(price - sim.me.money)}`}</button>` : '<p class="hint">Wagony jeżdżą między stacjami różnych miast. W innym mieście nie masz jeszcze zakładu, który przyjmie ten towar.</p>'}
       ${missing.length ? `<p class="hint">Ten towar przyjmą też, gdy je kupisz:</p>${missing.map((p) => `<button class="link" data-do="site" data-a="${p.id}">${this.name(p.id)}, ok. ${km(sim.far(from, p.id))}, ${short(sim.def(p.id).price)}</button>`).join('')}` : ''}`;
   }
@@ -640,10 +678,11 @@ export class Hud {
     const { sim } = this;
     const at = (id: string) => sim.site(id).stock[v.product] ?? 0;
     if (v.phase === 'loading') {
-      if (sim.type(v.from) === 'port') return at(v.to) + v.cargo >= sim.capacity(v.to, v.product) ? 'czeka, magazyn celu pełny' : 'załadunek';
+      const hub = sim.type(v.from);
+      if (isHub(hub)) return at(v.to) + v.cargo >= sim.capacity(v.to, v.product) ? 'czeka, magazyn celu pełny' : (sim.company(v.owner).yard[hub][v.product] ?? 0) < 0.05 && !sim.buysHere(hub, v.product, v.owner) ? 'czeka na dostawę z zagranicy' : 'załadunek';
       return at(v.from) < 0.1 && v.cargo < sim.capacityOf(v) ? 'czeka na towar' : 'załadunek';
     }
-    if (v.phase === 'unloading') return sim.type(v.to) !== 'port' && at(v.to) >= sim.capacity(v.to, v.product) - 0.1 ? 'czeka, magazyn pełny' : 'rozładunek';
+    if (v.phase === 'unloading') return !isHub(sim.type(v.to)) && at(v.to) >= sim.capacity(v.to, v.product) - 0.1 ? 'czeka, magazyn pełny' : 'rozładunek';
     if (v.kind === 'wagon' && v.train < 0) {
       const days = sim.trainIn(v);
       return days === Infinity ? 'czeka na pociąg' : `czeka na pociąg, ok. ${many(Math.max(1, Math.round(days)), 'dzień', 'dni', 'dni')}`;

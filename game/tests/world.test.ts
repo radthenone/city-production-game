@@ -75,6 +75,16 @@ describe('generator świata', () => {
     }
   });
 
+  it('lotnisko leży za miastem, na wolnym terenie i przy drodze', () => {
+    for (const m of maps) {
+      const [a] = m.places.filter((p) => p.type === 'airport');
+      expect(a, `${m.seed}`).toBeDefined();
+      for (const c of m.cities) expect(Math.hypot(a!.x + a!.w / 2 - c.x, a!.y + a!.d / 2 - c.y)).toBeGreaterThan(c.radius + 5);
+      const under = (q: { x: number; y: number }) => q.x >= a!.x && q.y >= a!.y && q.x < a!.x + a!.w && q.y < a!.y + a!.d;
+      expect([...m.trees, ...m.fields].filter((q) => under(q) || m.road[q.y * m.n + q.x])).toHaveLength(0);
+    }
+  });
+
   it('nic nie stoi na drodze, w wodzie ani na innym budynku', () => {
     for (const m of maps) {
       const taken = new Set<number>();

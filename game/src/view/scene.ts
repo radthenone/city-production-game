@@ -288,13 +288,13 @@ export class Scene {
     this.fixed.add(x + fx + y + fy, px(gx, gy) + sp.x, py(gx, gy) + sp.y, w, h, u, v, w, h, layer, 1, light, color);
   }
 
-  frame(sheet: Sheet, list: List, x: number, y: number, heading: number, light = 1, index?: number, lift = 0, color: Tint | null = null): void {
+  frame(sheet: Sheet, list: List, x: number, y: number, heading: number, light = 1, index?: number, lift = 0, color: Tint | null = null, z = 0, alpha = 1): void {
     const n = sheet.dirs;
     const d = ((Math.round((heading / (2 * Math.PI)) * n) % n) + n) % n;
     const f = sheet.frames[index ?? d]!;
     const tx = x / TILE;
     const ty = y / TILE;
-    list.add(tx + ty + lift, px(tx, ty) + f[5], py(tx, ty) + f[6], f[3], f[4], f[1], f[2], f[3], f[4], f[0], 1, light, color);
+    list.add(tx + ty + lift + z * 0.01, px(tx, ty) + f[5], py(tx, ty) + f[6] - z * HEIGHT, f[3], f[4], f[1], f[2], f[3], f[4], f[0], alpha, light, color);
   }
 
   /** Składa widoczne obiekty nieruchome i ruchome w jedną listę od najdalszych do najbliższych. */

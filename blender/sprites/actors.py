@@ -83,7 +83,8 @@ def ship_box(g):
         y = -L / 2 + 13 + bay * 6.6
         for row in range(1 if bay == 0 else 0, 4 if bay == 0 else 5):  # przy dziobie kadłub jest węższy
             x = -B / 2 + 0.4 + row * 2.46
-            for z in range(g.r.choice([2, 3, 3, 4])):
+            # rzędy 1..4 mają dwie warstwy, a wyżej gra stawia kontenery firm
+            for z in range(2 if bay < 5 else g.r.choice([3, 4, 4])):
                 g.box(x, y, D - 0.6 + z * 2.5, x + 2.36, y + 6.1, D - 0.6 + z * 2.5 + 2.4, mat("seam", g.r.choice(paints), 0.3))
     bridge(g, (-5.4, 21, 5.4, 28), D - 0.9, 4)
     g.box(-1.8, 29.5, D, 1.8, 33, D + 10, mat("flat", "#23405c", 0.5), mat("flat", "#1c1a19", 1.0))
@@ -148,7 +149,7 @@ def spot(px, py):
     return (a - b) / 2, (a + b) / 2
 
 
-def sheet(name, frames, cell, foot, samples, extra):
+def sheet(name, frames, cell, foot, samples, extra, part="all"):
     """frames: lista wierszy, każdy to lista (siatki, kąt). foot: położenie punktu (0, 0) w komórce od lewego dołu."""
     if args.only and args.only not in name:
         return
@@ -165,6 +166,10 @@ def sheet(name, frames, cell, foot, samples, extra):
                 sc.collection.objects.link(ob)
                 obs.append(ob)
     cols = max(map(len, frames))
+    # samolot w locie: osobno sama bryła i osobno sam cień na ziemi
+    ground.is_shadow_catcher = ground.visible_camera = part != "body"
+    for ob in obs:
+        ob.visible_camera = part != "shadow"
     studio.shoot(f"{args.out}/{name}.png", (0, 0, cols * cw, H), samples)
     json.dump({"cell": cell, "foot": [foot[0], ch - foot[1]], "cols": cols, "rows": len(frames), **extra}, open(f"{args.out}/{name}.json", "w"))
     for o in obs:
@@ -172,7 +177,7 @@ def sheet(name, frames, cell, foot, samples, extra):
     print("@", name, cols * cw, H, flush=True)
 
 
-def turntable(name, make, length, n=16, height=4.0, per_row=8, samples=None):
+def turntable(name, make, length, n=16, height=4.0, per_row=8, samples=None, part="all"):
     r = length / 2 * 1.02 * studio.S
     cw = int(math.ceil((2 * r + height * 0.7 * studio.S * 0.7 + 10) / 8) * 8)
     up = r / 2 + height * studio.CE * studio.S + 6
@@ -180,7 +185,7 @@ def turntable(name, make, length, n=16, height=4.0, per_row=8, samples=None):
     ch = int(math.ceil((up + down) / 8) * 8)
     parts = make()
     row = [(parts, 2 * math.pi * k / n, 1.0) for k in range(n)]
-    sheet(name, [row[i:i + per_row] for i in range(0, n, per_row)], (cw, ch), (r + 5, down), samples or args.samples, {"dirs": n, "length": length})
+    sheet(name, [row[i:i + per_row] for i in range(0, n, per_row)], (cw, ch), (r + 5, down), samples or args.samples, {"dirs": n, "length": length}, part)
 
 
 CARS = [("family-crossover-suv", "#b9bcc0", 4.7), ("compact-hatchback", "#8f2323", 4.0), ("compact-hatchback", "#e4e4e2", 4.0), ("family-minivan", "#2f5a7f", 4.9),
@@ -255,6 +260,8 @@ def container(g, y0=-3.05, z=0.0):
 
 turntable("own_box", lambda: model("flatbed-wagon", z=0.08)() + [(built(lambda g: container(g))()[0][0], Matrix.Translation((0, 0, 1.75)))], 9, height=4.6)
 turntable("container", built(container), 6.1, height=2.7)
+for part, name in (("body", "plane"), ("shadow", "plane_shadow")):
+    turntable(name, lambda: [(studio.tinted("cargo-freighter", None), Matrix.Translation((0, 0, 0.05)) @ Matrix.Scale(0.8, 4))], 35, height=13, part=part)
 turntable("tractor", model("compact-tractor"), 2.8, height=2.1)
 turntable("loco_steam", model("tender-steam-locomotive", z=0.08), 12, height=4.6)
 turntable("loco_diesel", model("mainline-diesel-locomotive", z=0.08), 16, height=4.6)
