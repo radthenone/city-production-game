@@ -1,6 +1,6 @@
 // Ekran wnętrza: panel z wyposażeniem, towarem, załogą i wynikami oraz tryb budowy na podłodze sali.
 import { DAYS_PER_MONTH, PRODUCTS, SELL_BACK, type Product, type Retail } from '../sim/config';
-import { catalogue, findPlace, fits, FLOORS, footprint, hasRoom, isDecor, isShelf, ITEMS, WAGE, WAGE_RANGE, WALLS, type Item, type ItemKind, type Turn } from '../sim/room';
+import { catalogue, findPlace, fits, FLOORS, footprint, hasRoom, isDecor, isShelf, ITEMS, WAGE, WAGE_RANGE, WALLS, type FloorStyle, type Item, type ItemKind, type Room, type Turn, type WallStyle } from '../sim/room';
 import { ME, type Sim } from '../sim/sim';
 import { small } from '../view/assets';
 import { InsideArt, InsideView, type Ghost } from '../view/inside';
@@ -21,6 +21,8 @@ export class Inside {
   private tab: Tab = 'items';
   private selected = -1;
   private ghost: Ghost | null = null;
+  /** Przymierzana podłoga i ściany; płaci się dopiero po zatwierdzeniu. */
+  private trial: Partial<Pick<Room, 'floor' | 'wall'>> = {};
   private version = 0;
   private loading = 0;
   private readonly canvas = $('roomView') as HTMLCanvasElement;
@@ -44,7 +46,7 @@ export class Inside {
       if (e.code === 'KeyR') this.act('turn', '');
       else if (e.code === 'Escape') {
         e.stopImmediatePropagation();
-        if (this.ghost || this.selected >= 0) this.act('cancel', '');
+        if (this.ghost || this.selected >= 0 || this.trying) this.act('cancel', '');
         else this.close();
       } else if (e.code === 'Delete' && this.selected >= 0 && !this.ghost) this.act('sell', '');
     }, true);
@@ -58,6 +60,7 @@ export class Inside {
     this.tab = 'items';
     this.selected = -1;
     this.ghost = null;
+    this.trial = {};
     this.view = null;
     this.panel.key = this.tools.key = '';
     document.body.classList.add('indoors');
@@ -86,6 +89,7 @@ export class Inside {
     this.id = null;
     this.view = null;
     this.ghost = null;
+    this.trial = {};
     this.loading++;
     document.body.classList.remove('indoors');
     $('inside').hidden = true;
@@ -102,7 +106,7 @@ export class Inside {
       this.width = sim.room(id).w;
     }
     view.crowd.update(dt);
-    view.draw({ grid: this.tab === 'items' && (!!this.ghost || this.selected >= 0), selected: this.selected, ghost: this.ghost, blocked: sim.stats(id).blocked });
+    view.draw({ grid: this.tab === 'items' && (!!this.ghost || this.selected >= 0), selected: this.selected, ghost: this.ghost, blocked: sim.stats(id).blocked, trial: this.trial });
   }
   private width = 0;
 
@@ -122,12 +126,14 @@ export class Inside {
       case 'tab':
         this.tab = a as Tab;
         this.ghost = null;
+        this.trial = {};
         this.selected = -1;
         break;
       case 'take': {
         const kind = a as ItemKind;
         const { w, d } = sim.room(id);
         this.selected = -1;
+        this.trial = {};
         this.ghost = { item: findPlace(sim.room(id), kind) ?? { kind, x: w >> 1, y: d >> 1, turn: 0 }, moving: -1, ok: false };
         this.check(this.ghost.item);
         break;
@@ -138,7 +144,8 @@ export class Inside {
       case 'turn': this.turn(); break;
       case 'put': this.put(false); break;
       case 'cancel':
-        if (!this.ghost) this.selected = -1;
+        if (this.trying) this.trial = {};
+        else if (!this.ghost) this.selected = -1;
         this.ghost = null;
         break;
       case 'sell':
@@ -147,12 +154,36 @@ export class Inside {
           this.changed();
         }
         break;
-      case 'floor': case 'wall': if (sim.restyle(id, what, a)) this.changed(); break;
+      case 'floor': case 'wall': {
+        const { [what]: _, ...rest } = this.trial;
+        this.trial = a === sim.room(id)[what] ? rest : { ...rest, [what]: a as FloorStyle & WallStyle };
+        this.selected = -1;
+        this.ghost = null;
+        break;
+      }
+      case 'restyle': {
+        if (sim.me.money < this.trialPrice()) break;
+        const { floor, wall } = this.trial;
+        this.trial = {};
+        if (floor) sim.restyle(id, 'floor', floor);
+        if (wall) sim.restyle(id, 'wall', wall);
+        this.changed();
+        break;
+      }
       case 'staff': sim.setStaff(id, a === 'full' ? null : sim.staff(id) + Number(a)); this.version++; break;
       case 'fit': this.view?.fit(); return;
       case 'zoom': this.view?.scale(Number(a), this.canvas.clientWidth / 2, this.canvas.clientHeight / 2); return;
     }
     this.refresh(true);
+  }
+
+  private get trying(): boolean {
+    return !!(this.trial.floor || this.trial.wall);
+  }
+
+  private trialPrice(): number {
+    const { floor, wall } = this.trial;
+    return (floor ? this.sim.stylePrice(this.id!, 'floor', floor) : 0) + (wall ? this.sim.stylePrice(this.id!, 'wall', wall) : 0);
   }
 
   private check(item: Item): void {
@@ -246,6 +277,7 @@ export class Inside {
         if (e.pointerType === 'mouse') this.put(true);
         return;
       }
+      if (this.trying) return;
       this.selected = this.view.pick(p.x, p.y);
       if (this.selected >= 0) this.tab = 'items';
       this.refresh(true);
@@ -269,7 +301,7 @@ export class Inside {
     const type = sim.type(id) as Works | Retailer;
     const list = catalogue(type, sim.def(id).accepts);
     const can = list.map((k) => (money >= ITEMS[k].price ? 1 : 0)).join('');
-    const key = [this.tab, id, this.version, st.level, !!st.build, this.selected, !!this.art, this.tab === 'items' ? can + this.styles().map((s) => (money >= s.price ? 1 : 0)).join('') : '', this.tab === 'goods' ? sim.changes + sim.state.vehicles.length : ''].join('|');
+    const key = [this.tab, id, this.version, st.level, !!st.build, this.selected, !!this.art, this.tab === 'items' ? `${can}${this.trial.floor}${this.trial.wall}` : '', this.tab === 'goods' ? sim.changes + sim.state.vehicles.length : ''].join('|');
     this.panel.set(key, () => `<div class="roomhead"><div><h2>${this.on.name(id)}</h2><p>${live(() => `Wynik w tym miesiącu: ${signed(st.month)}`)}</p></div><button class="exit" data-in="exit">${ICONS.close}<span>Na mapę</span></button></div>
       <div class="tabs" role="tablist">${TABS.map(([t, n]) => `<button role="tab" data-in="tab" data-a="${t}" aria-selected="${t === this.tab}">${n}</button>`).join('')}</div>
       <div class="scroll">${this.tab === 'items' ? this.items(list) : this.tab === 'goods' ? this.on.goods(id) : this.tab === 'crew' ? this.crew() : this.result()}</div>`, force);
@@ -279,7 +311,16 @@ export class Inside {
   private toolbar(force: boolean): void {
     const { ghost, sim, id } = this;
     const i = ghost?.item ?? sim.room(id!).items[this.selected];
-    $('roomTools').hidden = !i;
+    $('roomTools').hidden = !i && !this.trying;
+    if (this.trying) {
+      const { floor, wall } = this.trial;
+      const price = this.trialPrice();
+      const poor = sim.me.money < price;
+      const what = [floor && `podłoga: ${FLOORS[floor].name.toLowerCase()}`, wall && `ściany: ${WALLS[wall].name.toLowerCase()}`].filter(Boolean).join(', ');
+      this.tools.set(['trial', floor, wall, price, poor].join('|'), () => `<b>Podgląd</b><small>${what[0]!.toUpperCase()}${what.slice(1)}. ${poor ? 'Za mało gotówki.' : 'Jeszcze nic nie kosztuje.'}</small>
+      <div><button class="go" data-in="restyle" ${poor ? 'disabled' : ''}>Zatwierdź za ${zl(price)}</button><button class="second" data-in="cancel">Cofnij</button></div>`, force);
+      return;
+    }
     if (!i) return;
     const def = ITEMS[i.kind];
     const poor = !!ghost && ghost.moving < 0 && sim.me.money < def.price;
@@ -311,13 +352,13 @@ export class Inside {
     };
     const card = (k: ItemKind) => `<button class="item" data-in="take" data-a="${k}" ${money >= ITEMS[k].price ? '' : 'disabled'} title="${ITEMS[k].text}">${art ? `<img src="${art.thumb(k)}" alt="" width="168" height="120">` : ''}<b>${ITEMS[k].name}</b><small>${zl(ITEMS[k].price)}, ${effect(k)}</small><i>${have(k)}</i></button>`;
     const room = sim.room(id);
-    const swatches = (what: 'floor' | 'wall') => `<div class="styles">${this.styles().filter((s) => s.what === what).map((s) => `<button data-in="${what}" data-a="${s.style}" aria-pressed="${room[what] === s.style}" ${room[what] === s.style || money >= s.price ? '' : 'disabled'}><b>${s.name}</b><small>${room[what] === s.style ? 'teraz' : zl(s.price)}</small></button>`).join('')}</div>`;
+    const swatches = (what: 'floor' | 'wall') => `<div class="styles">${this.styles().filter((s) => s.what === what).map((s) => `<button data-in="${what}" data-a="${s.style}" aria-pressed="${(this.trial[what] ?? room[what]) === s.style}"><b>${s.name}</b><small>${room[what] === s.style ? 'teraz' : zl(s.price)}</small></button>`).join('')}</div>`;
     const bad = st.blocked.filter(Boolean).length;
     return `<p class="hint">Wybierz przedmiot i wskaż mu miejsce. To, co już stoi, możesz przestawić, obrócić albo sprzedać: kliknij je w sali.</p>
       ${bad ? `<p class="warn">${many(bad, 'przedmiot jest zastawiony', 'przedmioty są zastawione', 'przedmiotów jest zastawionych')} i nie działa. Zostaw przejście od wejścia.</p>` : ''}
       <div class="items">${list.filter((k) => !isDecor(k)).map(card).join('')}</div>
       <h3>Wygoda i wystrój <span>+${pct1(shop ? st.charm : st.charm * 0.4)}</span></h3><div class="items">${list.filter(isDecor).map(card).join('')}</div>
-      <h3>Podłoga</h3>${swatches('floor')}<h3>Ściany</h3>${swatches('wall')}`;
+      <h3>Podłoga</h3><p class="hint">Dotknij, żeby zobaczyć podgląd w sali. Płacisz dopiero po zatwierdzeniu.</p>${swatches('floor')}<h3>Ściany</h3>${swatches('wall')}`;
   }
 
   private crew(): string {

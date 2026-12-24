@@ -394,8 +394,8 @@ export class InsideView {
     return list.find(({ i }) => this.art.solid(this.art.meta.sprites[`${i.kind}_${i.turn}`]!, x - sx(i.x, i.y), y - sy(i.x, i.y)))?.k ?? -1;
   }
 
-  private paintFloor(): HTMLCanvasElement {
-    const { w, d, floor } = this.room;
+  private paintFloor(floor: Room['floor']): HTMLCanvasElement {
+    const { w, d } = this.room;
     const key = `${w}|${d}|${floor}`;
     if (this.floor && this.floorKey === key) return this.floor;
     const c = document.createElement('canvas');
@@ -417,8 +417,9 @@ export class InsideView {
     g.closePath();
   }
 
-  draw(o: { grid: boolean; selected: number; ghost: Ghost | null; blocked: boolean[] }): void {
+  draw(o: { grid: boolean; selected: number; ghost: Ghost | null; blocked: boolean[]; trial?: Partial<Pick<Room, 'floor' | 'wall'>> }): void {
     const { canvas, art, room } = this;
+    const look = { floor: room.floor, wall: room.wall, ...o.trial };
     const dpr = Math.min(2, devicePixelRatio || 1);
     const [cw, ch] = [Math.round(canvas.clientWidth * dpr), Math.round(canvas.clientHeight * dpr)];
     if (canvas.width !== cw || canvas.height !== ch) [canvas.width, canvas.height] = [cw, ch];
@@ -442,8 +443,8 @@ export class InsideView {
     };
     side(0, d, w, d, '#8d857a');
     side(w, d, w, 0, '#6f685f');
-    g.drawImage(this.paintFloor(), -d * CX, 0);
-    const wall = (s: 0 | 1, x: number, y: number, kind: string) => art.draw(g, art.meta.sprites[`wall_${room.wall}_${s}_${kind}`]!, sx(x, y), sy(x, y));
+    g.drawImage(this.paintFloor(look.floor), -d * CX, 0);
+    const wall = (s: 0 | 1, x: number, y: number, kind: string) => art.draw(g, art.meta.sprites[`wall_${look.wall}_${s}_${kind}`]!, sx(x, y), sy(x, y));
     const door = doorOf(room)[1];
     for (let x = 0; x < w; x++) wall(0, x, 0, x % 3 === 1 ? 'window' : 'plain');
     for (let y = 0; y < d; y++) wall(1, 0, y + 1, y === door ? 'door' : y % 3 === 1 && y < door - 1 ? 'window' : 'plain');
