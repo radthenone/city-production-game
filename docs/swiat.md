@@ -18,4 +18,4 @@
 
 - Drogi i tory to maski kierunków na polach (bity: 1 północ, 2 wschód, 4 południe, 8 zachód).
 - `route.ts` szuka trasy i zamienia pola na gładki tor jazdy prawym pasem.
-- Port, lotnisko i każdy zakład mają bramę (`gate`), czyli pole drogi, do którego dojeżdżają ciężarówki.
+- Port, lotnisko i każdy zakład mają bramę (`gate`), czyli pole drogi, do którego dojeżdżają ciężarówki. Dla tras droga kończy się na tym polu; `buildGround` w `view/scene.ts` tylko dorysowuje odnogę do samej działki.

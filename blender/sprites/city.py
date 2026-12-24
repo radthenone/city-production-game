@@ -1,5 +1,5 @@
 """Budynki miejskie: domy, kamienice, bloki, biurowce, wieżowce, usługi i parki."""
-from kit import (T, bush, car, chimney, cornice, fence, flat_roof, gable, hedge, hip, lot, mat, parking, rooftop, tree, walls)
+from kit import (T, bush, car, chimney, cornice, driveway, fence, flat_roof, gable, gate_x, hedge, hip, lot, mat, parking, rooftop, tree, walls)
 
 FRAME = "#f0ede6"
 ITEMS = {}  # nazwa -> (szerokość, głębokość, strefa, funkcja, ziarno, liczba ustawień)
@@ -279,11 +279,14 @@ def supermarket(g, k):
     W.slab(8.8, 5.2, 13.7, 6.4, 0.45, mat("flat", "#ffffff", 0.5))
     flat_roof(g, b, 6, wall, 0.5, mat("bitumen", "#a8a69f"))
     rooftop(g, b, 6, 1.6)
-    parking(g, 0.8, 1.0, 21, 6.2, 0.75)
-    parking(g, 0.8, 6.2, 21, 9.0, 0.0)
+    x = gate_x(g, 2)
+    driveway(g, 2, 7.4, 0.5, 23.5, 2.0)
+    if x > 12:
+        parking(g, 0.4, 0.2, 14.2, 5.2, 0.8)
+    else:
+        parking(g, 9.8, 0.2, 23.6, 5.2, 0.8)
     g.rect(0.5, 9.6, 23.5, 11.5, 0.05, mat("pave", "#b7b0a4"))
-    for y in (2, 6):
-        tree(g, 22.8, y, 5)
+    tree(g, 22.8 if x > 12 else 1.2, 1.6, 5)
 
 
 @item("shop", 2, 1)

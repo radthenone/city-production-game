@@ -57,6 +57,7 @@ Pojedynczy budynek: `render_all.py build/obrazki --only tenement1 --force`, a po
 
 - Obrazek portu nie ma suwnic. Każda to trzy osobne obrazki (`craneb`, `cranef`, `cranet`), bo tiry jeżdżą między nogami, a statek stoi pod wysięgnikiem.
 - Stanowiska, rampy i pasy ciężarówek w `works.py` muszą się zgadzać z liczbami w `view/freight.ts` i `view/cranes.ts` (metry na działce). Zmiana jednego wymaga zmiany drugiego.
+- Zakłady, supermarket, salon i centrum handlowe mają wjazd od frontu: `driveway(g, w, lane)` z `kit.py` rysuje bramę i pas postojowy, a `LANES` w `view/lanes.ts` trzyma tę samą odległość pasa od drogi. Pas zostaje pusty, a przed nim nie stawiaj nic wysokiego, bo ciężarówki rysują się nad budynkiem. Brama działek o parzystej szerokości wypada gdzie indziej w obu obrotach (`gate_x`, `g.turn`).
 
 ## Modele
 

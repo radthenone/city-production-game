@@ -209,6 +209,7 @@ class Mesh:
     def __init__(self, seed=0):
         self.v, self.f, self.uv, self.mi, self.mats = [], [], [], [], []
         self.r = random.Random(seed)
+        self.turn = 0  # 1 = obrazek działki obróconej frontem w prawo
         self.extra = []  # (nazwa modelu, x, y, z, obrót, skala, barwa)
 
     def quad(self, p, m, uv=None):
@@ -619,6 +620,33 @@ PAINTS = ["#b9bcc0", "#e4e4e2", "#24272b", "#7f1d1d", "#1f3f6b", "#4c5358", "#87
 
 def car(g, x, y, rot, name=None):
     g.model(name or g.r.choice(CARS), x, y, rot, 1.0, 0.03, g.r.choice(PAINTS))
+
+
+def gate_x(g, w):
+    """Środek wjazdu z ulicy na froncie działki; generator mapy stawia drogę przy tym samym polu."""
+    return (w - (w >> 1) - 0.5) * T if g.turn else ((w >> 1) + 0.5) * T
+
+
+def driveway(g, w, lane=4.6, x0=1.0, x1=None, wide=2.3):
+    """Wjazd z drogi i pas, na którym staje ciężarówka; `lane` musi się zgadzać z LANES w view/drive.ts."""
+    x, asp, edge = gate_x(g, w), mat("asphalt", "#5d5c59"), mat("flat", "#b9b6aa", 0.8)
+    x1 = w * T - 1.0 if x1 is None else x1
+    y0, y1 = lane - wide, lane + wide
+    g.rect(x0 - 0.18, y0 - 0.18, x1 + 0.18, y1 + 0.18, 0.012, edge)
+    g.rect(x - 3.78, -0.06, x + 3.78, y0, 0.013, edge)
+    g.rect(x0, y0, x1, y1, 0.02, asp)
+    g.rect(x - 3.6, -0.06, x + 3.6, y0 + 0.1, 0.021, asp)
+    line = mat("flat", "#d5d3c8", 0.8)
+    for i in range(6):  # linia zatrzymania przed drogą
+        g.rect(x - 3.2 + i * 0.55, 0.9, x - 2.9 + i * 0.55, 1.2, 0.03, line)
+    for s in (1, -1):  # koperta na miejsce rozładunku
+        a = x + s * 4.4
+        b = max(x0 + 0.5, min(x1 - 0.5, x + s * 15.5))
+        if (b - a) * s < 9:
+            continue
+        for y in (y0 + 0.15, y1 - 0.27):
+            g.rect(min(a, b), y, max(a, b), y + 0.12, 0.03, line)
+        g.rect(b - 0.06, y0 + 0.15, b + 0.06, y1 - 0.15, 0.03, line)
 
 
 def parking(g, x0, y0, x1, y1, fill=0.6, row="x"):
