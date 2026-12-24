@@ -1,7 +1,8 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ADS, AD_DAYS, CARS, DESIGN_DAYS, DAY_SECONDS, HQ, IMPORT_MARKUP, SELL_BACK, UPGRADE_DAYS, VEHICLES } from '../src/sim/config';
+import { ADS, AD_DAYS, CARS, DESIGN_DAYS, DAY_SECONDS, EXPORT_DAYS, HQ, IMPORT_MARKUP, PARTNERS, PLANES, SELL_BACK, SHIPS, UPGRADE_DAYS, VEHICLES } from '../src/sim/config';
 import { DEFAULT_FOUNDING, ME, newState, Sim, total, upgradeSave, type State } from '../src/sim/sim';
 import { findPlace, ITEMS } from '../src/sim/room';
+import { abroad, deck, fill, freeBoxes, freight, giveUp, next, ordersOf, place, quote, shipPhase, type Deal } from '../src/sim/trade';
 import { CITIES, isHq } from '../src/world/catalog';
 import { generate } from '../src/world/gen';
 
@@ -484,5 +485,134 @@ describe('ogólne pociągi', () => {
     expect(next.state.vehicles[0]).toMatchObject({ kind: 'wagon', count: 3, train: -1 });
     next.step(month);
     expect(next.carReady('mini')).toBe(true);
+  });
+});
+
+describe('handel zagraniczny', () => {
+  const deal = (more: Partial<Deal> = {}): Deal => ({ dir: 'export', way: 'sea', partner: 'sweden', product: 'bread', qty: 40, repeat: false, ...more });
+  const days = (n: number) => sim.step(n * DAY_SECONDS);
+
+  it('przy nabrzeżu stoi naraz jeden statek, a rozkład się powtarza', () => {
+    for (let d = 0; d < 120; d += 0.5) {
+      const docked = Array.from({ length: SHIPS.count }, (_, k) => shipPhase(k, d)).filter((q) => q >= SHIPS.dock && q < SHIPS.leave);
+      expect(docked.length).toBeLessThanOrEqual(1);
+    }
+    for (const way of ['sea', 'air'] as const) for (const what of ['unload', 'leave'] as const) {
+      const first = next(way, what, 5);
+      expect(first).toBeGreaterThanOrEqual(5);
+      expect(next(way, what, first + 1) - first).toBe(way === 'sea' ? SHIPS.every : PLANES.every);
+    }
+    expect(Array.from({ length: SHIPS.count }, (_, k) => shipPhase(k, next('sea', 'leave', 40)))).toContain(SHIPS.leave);
+  });
+
+  it('towar dowieziony do portu wypływa statkiem, a zapłata przychodzi po rejsie', () => {
+    sim.me.money = 1e7;
+    const mill = nearest('mill', 'port');
+    sim.buySite(mill);
+    sim.site(mill).stock.bread = 60;
+    const spot = sim.exportPrice('bread');
+    const o = place(sim, ME, deal())!;
+    expect(o.price).toBeGreaterThan(spot);
+    send('truck_big', mill, 'port');
+    for (let i = 0; i < 100 && o.phase === 'open'; i++) days(1);
+    expect(o.phase).toBe('ready');
+    expect(sim.me.sold.export).toBeLessThan(20 * spot); // najwyżej resztka z pełnej ciężarówki
+    for (let i = 0; i < SHIPS.every + 1 && o.phase === 'ready'; i++) days(1);
+    expect(o.phase).toBe('away');
+    expect(sim.me.month.freight + sim.me.lastMonth.freight).toBeLessThan(0);
+    const before = sim.me.sold.export; // nadwyżkę ponad umowę port skupuje od razu
+    days(PARTNERS.sweden.sea + 1);
+    expect(sim.me.sold.export - before).toBeGreaterThanOrEqual(40 * o.price - 1);
+    expect(sim.me.deals).toBe(1);
+    expect(sim.state.goals).toContain('abroad');
+  });
+
+  it('import opłaca się z góry, a odbierają go własne pojazdy', () => {
+    sim.me.money = 1e7;
+    const shop = nearest('store', 'port');
+    sim.buySite(shop);
+    expect(sim.routes('truck_small', 'port').some((r) => r.product === 'tv')).toBe(false);
+    const { money } = sim.me;
+    const d = deal({ dir: 'import', partner: 'china', product: 'tv', qty: 20 });
+    const q = quote(sim, ME, d)!;
+    const o = place(sim, ME, d)!;
+    expect(sim.me.money).toBe(money - q.goods - q.freight);
+    const v = sim.buyVehicle('truck_small', { from: 'port', to: shop, product: 'tv' })!;
+    days(20);
+    expect(v.cargo).toBe(0);
+    days(o.until - sim.state.day + 1);
+    expect((sim.me.yard.port.tv ?? 0) + v.cargo + (sim.site(shop).stock.tv ?? 0)).toBeGreaterThan(15);
+    days(40);
+    expect(sim.me.sold.tv).toBeGreaterThan(0);
+    expect(ordersOf(sim, ME)).toHaveLength(0);
+  });
+
+  it('samolot jest szybszy i droższy, a ciężkich towarów nie bierze', () => {
+    sim.me.money = 1e7;
+    const air = place(sim, ME, deal({ dir: 'import', way: 'air', partner: 'china', product: 'tv', qty: 20 }))!;
+    const sea = place(sim, ME, deal({ dir: 'import', partner: 'china', product: 'tv', qty: 20 }))!;
+    expect(air.until).toBeLessThan(sea.until);
+    expect(freight('air', 'china', 20)).toBeGreaterThan(freight('sea', 'china', 20));
+    expect(place(sim, ME, deal({ way: 'air', product: 'grain' }))).toBeNull();
+    days(air.until - sim.state.day + 1);
+    expect(sim.me.yard.airport.tv).toBeCloseTo(20, 5);
+    expect(sim.hubGoods('airport')).toEqual(['tv']);
+  });
+
+  it('własny kontener obniża fracht i wraca po rejsie', () => {
+    sim.me.money = 1e7;
+    expect(sim.trade(1)).toBe(true);
+    const q = quote(sim, ME, deal())!;
+    expect([q.own, q.rented]).toEqual([1, 1]);
+    expect(q.freight).toBeLessThan(freight('sea', 'sweden', 40));
+    const o = place(sim, ME, deal())!;
+    expect(freeBoxes(sim, ME)).toBe(0);
+    expect(sim.trade(-1)).toBe(false);
+    fill(sim, ME, 'port', 'bread', 40, null);
+    days(SHIPS.every + PARTNERS.sweden.sea * 2 + 3);
+    expect(sim.state.orders).not.toContain(o);
+    expect(freeBoxes(sim, ME)).toBe(1);
+    const seen = new Set<string | null>();
+    place(sim, ME, deal());
+    fill(sim, ME, 'port', 'bread', 40, null);
+    for (let i = 0; i < SHIPS.every; i++) {
+      days(1);
+      for (let k = 0; k < SHIPS.count; k++) deck(sim, k).forEach((c) => seen.add(c));
+    }
+    expect(seen).toContain(sim.me.color);
+  });
+
+  it('po terminie firma płaci karę za brakujący towar, a reszta i tak płynie', () => {
+    const o = place(sim, ME, deal())!;
+    fill(sim, ME, 'port', 'bread', 15, null);
+    days(EXPORT_DAYS + 1);
+    expect(o.qty).toBe(15);
+    expect(o.phase).not.toBe('open');
+    expect(sim.me.month.export + sim.me.lastMonth.export).toBeLessThan(0);
+  });
+
+  it('stałe zlecenie ponawia się samo, a duże ilości psują cenę', () => {
+    sim.me.money = 1e7;
+    const first = place(sim, ME, deal({ repeat: true, qty: 200 }))!;
+    expect(abroad(sim, 'export', 'sweden', 'bread')).toBeLessThan(first.price);
+    fill(sim, ME, 'port', 'bread', 200, null);
+    days(SHIPS.every + 1);
+    const again = ordersOf(sim, ME).find((o) => o.phase === 'open')!;
+    expect(again).toMatchObject({ product: 'bread', qty: 200, repeat: true });
+    expect(giveUp(sim, again.id)).toBe(true);
+    expect(ordersOf(sim, ME)).not.toContain(again);
+  });
+
+  it('starszy zapis dostaje lotnisko i puste zlecenia', () => {
+    const old = structuredClone(sim.state) as State;
+    Object.assign(old, { version: 6 });
+    Reflect.deleteProperty(old.sites, 'airport');
+    for (const k of ['orders', 'abroad']) Reflect.deleteProperty(old, k);
+    for (const c of old.companies) for (const k of ['boxes', 'yard', 'deals']) Reflect.deleteProperty(c, k);
+    const later = new Sim(map, upgradeSave(old));
+    later.step(month);
+    expect(later.usable('airport', ME)).toBe(true);
+    expect(later.me.money).not.toBeNaN();
+    expect(place(later, ME, deal())).not.toBeNull();
   });
 });

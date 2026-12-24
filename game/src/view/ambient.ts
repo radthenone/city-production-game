@@ -1,8 +1,12 @@
 // Życie na mapie poza firmami: auta, linie autobusów i tramwajów, przechodnie, statki, dym. Bez wpływu na ekonomię.
+import { shipPhase } from '../sim/trade';
+import { SHIPS } from '../sim/config';
+import { hash } from '../world/rng';
 import type { MapData } from '../world/gen';
 import { DIRS, lanePath, Path, TILE, type Cell } from '../world/route';
 import type { Atlas } from './assets';
 import { List, px, py, tint, type Emitter, type Scene } from './scene';
+import { flight, type Flight } from './flight';
 
 const LANE = 1.8;
 /** Furgonetki drobnych przedsiębiorców, żeby nie myliły się z firmowymi. */
@@ -49,11 +53,15 @@ interface Ship {
   sheet: string;
   path: Path;
   s: number;
-  stop: number;
-  wait: number;
 }
 const CORNER: Cell[] = [[1.15, 1.15], [10.85, 1.15], [10.85, 10.85], [1.15, 10.85]];
 const CARS = ['car1', 'car2', 'car3', 'car4', 'car5', 'car6', 'car7', 'car8', 'car9', 'car10', 'car1', 'car3', 'car5', 'car2', 'car4', 'taxi', 'taxi', 'garbage', 'truck_small'];
+
+const SEA = 1e4; // morze i niebo są zawsze przed lądem
+/** Miejsca na kontenery w górnych warstwach kontenerowca: do przodu, w bok i w górę od środka, w metrach. */
+const SLOTS = [11.9, 14.4].flatMap((z) => [0, 1, 2, 3].flatMap((bay) => [0, 1, 2, 3, 4].map((row) => ({ along: 16.35 - bay * 6.6, side: (row - 2) * 2.46, z }))));
+const RENTED = ['#a63a2c', '#2f5f8f', '#d0872f', '#3f7a5a', '#8a9094', '#c9c4b6', '#7f2f3f'].map(tint);
+const REACH = 1150; // tyle metrów przed portem statek wyłania się z morza
 
 export interface View {
   x0: number;
@@ -73,6 +81,11 @@ export class Ambient {
   private walkers: Walker[] = [];
   private puffs: Puff[] = [];
   private readonly ships: Ship[] = [];
+  /** Tor ogólnych kontenerowców; ich położenie wynika z rozkładu, a nie z czasu animacji. */
+  private readonly voyage: Path;
+  private readonly flight: Flight | null;
+  /** Dzień gry i kolory kontenerów na statku; null = wynajęty. */
+  abroad: { day: () => number; deck: (ship: number) => (string | null)[] } = { day: () => 0, deck: () => [] };
   private readonly turns = new Map<string, Path>();
   private emit = 0;
   /** Losuje samochód firmy sprzedany w mieście; null = zwykłe auto. */
@@ -94,12 +107,12 @@ export class Ambient {
       return Math.abs(a - along) < 5 ? 0 : b;
     });
     const clear = (a: number) => Math.max(...coast.slice(Math.max(0, Math.floor(a) - 5), Math.max(1, Math.floor(a) + 6)), 0) + 2;
-    const lane = (near: number, dirn: 1 | -1) => {
+    const lane = (near: number, dirn: 1 | -1, far0 = far, bend = 26) => {
       const pts: [number, number][] = [];
       const raw = Array.from({ length: 161 }, (_, i) => {
         const a = along + (i / 80 - 1) * (n * 0.9 + 20) * dirn;
-        const q = Math.min(1, Math.abs(a - along) / 26);
-        return [a, Math.max(near + (far - near) * q * q * (3 - 2 * q), Math.abs(a - along) < 9 ? 0 : clear(a) + near - edge)] as const;
+        const q = Math.min(1, Math.abs(a - along) / bend);
+        return [a, Math.max(near + (far0 - near) * q * q * (3 - 2 * q), Math.abs(a - along) < 9 ? 0 : clear(a) + near - edge)] as const;
       });
       for (let k = 0; k < raw.length; k++) {
         const [a] = raw[k]!;
@@ -110,13 +123,14 @@ export class Ambient {
       }
       return new Path(pts);
     };
-    const near = lane(edge + 0.95, 1);
+    this.voyage = lane(edge + 0.95, 1, n + 14, 88);
+    const place = map.places.find((p) => p.type === 'airport');
+    this.flight = place ? flight(place) : null;
     const out = lane(far + 3, -1);
-    this.ships.push({ sheet: 'ship_box', path: near, s: near.length * 0.36, stop: near.length / 2, wait: 0 });
-    this.ships.push({ sheet: 'ship_bulk', path: out, s: out.length * 0.45, stop: -1, wait: 0 });
+    this.ships.push({ sheet: 'ship_bulk', path: out, s: out.length * 0.45 });
     for (let i = 0; i < 4; i++) {
       const p = lane(edge + 5 + i * 1.7, i % 2 ? 1 : -1);
-      this.ships.push({ sheet: 'boat', path: p, s: p.length * ((i * 0.27 + 0.3) % 1), stop: -1, wait: 0 });
+      this.ships.push({ sheet: 'boat', path: p, s: p.length * ((i * 0.27 + 0.3) % 1) });
     }
   }
 
@@ -355,16 +369,7 @@ export class Ambient {
       w.t += (w.speed * dt) / L;
       if (w.t >= 1) this.stroll(w);
     }
-    for (const s of this.ships) {
-      if (s.wait > 0) {
-        s.wait -= dt;
-        continue;
-      }
-      const near = s.stop > 0 ? Math.min(1, Math.abs(s.stop - s.s) / 90 + 0.12) : 1;
-      const v = (s.sheet === 'boat' ? 5 : 9) * near * dt;
-      if (s.stop > 0 && s.s < s.stop && s.s + v >= s.stop) s.wait = 35;
-      s.s = (s.s + v) % s.path.length;
-    }
+    for (const s of this.ships) s.s = (s.s + (s.sheet === 'boat' ? 5 : 9) * dt) % s.path.length;
     // dym z kominów czynnych zakładów i pary z parowozów
     this.emit += dt;
     if (this.emit > 0.22) {
@@ -414,14 +419,43 @@ export class Ambient {
     for (const s of this.ships) {
       const sh = sheets[s.sheet];
       const p = s.path.at(s.s);
-      if (sh) this.scene.frame(sh, list, p.x, p.y, p.heading, 1, undefined, 1e4); // morze jest zawsze przed lądem
+      if (sh) this.scene.frame(sh, list, p.x, p.y, p.heading, 1, undefined, SEA);
     }
+    this.liners(list);
+    this.flight?.draw(this.abroad.day(), this.scene, sheets, list, SEA * 1.5);
     const puff = sprites.puff;
     if (puff) for (const p of this.puffs) {
       const q = p.age / p.life;
       const r = p.size * (0.7 + q * 2.6);
       const [layer, u, v, w, h] = puff.box;
       list.add(p.key, p.x - r, p.y - r, 2 * r, 2 * r, u, v, w, h, layer, 0.5 * (1 - q) * Math.min(1, p.age * 4), p.dark);
+    }
+  }
+
+  /** Ogólne kontenerowce według rozkładu, z kontenerami firm w ich kolorach. */
+  private liners(list: List): void {
+    const { ship_box: hull, container } = this.atlas.sheets;
+    if (!hull || !container) return;
+    const day = this.abroad.day();
+    for (let k = 0; k < SHIPS.count; k++) {
+      const at = shipPhase(k, day);
+      if (at >= SHIPS.gone) continue;
+      const before = Math.max(0, 1 - at / SHIPS.dock);
+      const after = Math.max(0, (at - SHIPS.leave) / (SHIPS.gone - SHIPS.leave));
+      const p = this.voyage.at(this.voyage.length / 2 + REACH * (after ** 1.7 - before ** 1.7));
+      const alpha = Math.min(1, (at / SHIPS.dock) * 12, ((SHIPS.gone - at) / (SHIPS.gone - SHIPS.leave)) * 12);
+      this.scene.frame(hull, list, p.x, p.y, p.heading, 1, undefined, SEA + k * 100, null, 0, alpha);
+      const own = this.abroad.deck(k);
+      const [cos, sin] = [Math.cos(p.heading), Math.sin(p.heading)];
+      const trip = Math.floor((day - at) / SHIPS.every + 0.5);
+      // obce kontenery dopełniają pokład; kolejność miejsc zależy od rejsu, więc nie skacze między klatkami
+      const few = 24 + Math.floor(hash(trip, k, 5) * 8);
+      const order = Array.from({ length: Math.min(SLOTS.length, Math.max(few, own.length)) }, (_, i) => i).sort((a, b) => hash(trip, k, a) - hash(trip, k, b));
+      order.forEach((slot, i) => {
+        const { along, side, z } = SLOTS[slot]!;
+        const color = own[i] ? tint(own[i]!) : RENTED[Math.floor(hash(trip + 7, k, slot) * RENTED.length)]!;
+        this.scene.frame(container, list, p.x + cos * along - sin * side, p.y + sin * along + cos * side, p.heading, 1, undefined, SEA + k * 100 + 1, color, z, alpha);
+      });
     }
   }
 }

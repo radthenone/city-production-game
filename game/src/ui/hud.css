@@ -73,7 +73,7 @@ button:disabled { cursor: default; }
 #zoom button:hover { background: #f3efee; }
 #zoom svg { width: 17px; fill: var(--ink); }
 #menu { display: flex; gap: 2px; padding: 5px; background: var(--paper); border-radius: 8px; box-shadow: 0 3px 14px #0003; overflow-x: auto; }
-#menu button { flex: 1 0 auto; min-width: 66px; display: grid; justify-items: center; gap: 2px; padding: 6px 7px 5px; border-radius: 5px; font-size: 13px; line-height: 1.2; }
+#menu button { flex: 1 0 auto; min-width: 54px; display: grid; justify-items: center; gap: 2px; padding: 6px 5px 5px; border-radius: 5px; font-size: 13px; line-height: 1.2; }
 #menu svg { width: 23px; height: 23px; fill: var(--teal-deep); }
 #menu button:hover { background: #f3efee; }
 #menu [aria-pressed=true] { background: var(--teal); color: #fff; }
@@ -387,3 +387,20 @@ body:is(.windowed, .indoors) .toast:not(:last-child) { display: none; }
 .cars dl { margin: 4px 0; }
 .cars .tag { font-weight: 600; margin-top: 8px; }
 .cars .go, .cars .second { margin-top: auto; }
+.seg { display: flex; gap: 0; margin-top: 8px; border-radius: 7px; background: #eee9e8; padding: 3px; }
+.seg button { flex: 1; min-height: 40px; border-radius: 5px; font-weight: 600; }
+.seg [aria-pressed=true] { background: var(--teal); color: #fff; }
+.traders, .orders { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 6px; }
+.traders button { display: grid; grid-template-columns: 1fr auto; gap: 0 12px; width: 100%; padding: 8px 12px; text-align: left; border-radius: 7px; box-shadow: inset 0 0 0 2px var(--line); }
+.traders button:hover { background: #f6f3f2; }
+.traders [aria-pressed=true] { box-shadow: inset 0 0 0 3px var(--teal); }
+.traders .num { font-weight: 600; text-align: right; }
+.traders small, .orders small { font-size: 13px; color: var(--soft); }
+.traders .end { text-align: right; }
+.orders li { display: flex; align-items: center; gap: 12px; padding: 9px 0; border-bottom: 1px solid var(--line); }
+.orders li > div { flex: 1; }
+.orders b { font-weight: 600; }
+.orders small { display: block; }
+.orders button { flex: none; }
+.check { display: flex; align-items: center; gap: 9px; min-height: 44px; }
+.check input { width: 20px; height: 20px; accent-color: var(--teal); }

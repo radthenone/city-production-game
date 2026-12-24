@@ -2,10 +2,12 @@
 import { ADS, AD_DAYS, AD_KINDS, HQ, CITY_ROLE, DAYS_PER_MONTH, CARS, CAR_IDS, DESIGN_DAYS, FACELIFT, IMPORTS, LOAN_MAX, LOAN_STEP, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SITES, VEHICLES, type CarModel, type Product, type Retail } from '../sim/config';
 import { MAKER } from '../sim/rivals';
 import { GOALS, ME, total, type Company, type Ledger, type Sim } from '../sim/sim';
-import { CITIES, isHq, type SiteType } from '../world/catalog';
+import { ordersOf, type Deal } from '../sim/trade';
+import { tradeWindow } from './trade';
+import { CITIES, isHq, isHub, type SiteType } from '../world/catalog';
 import { badge, bar, cap, esc, firm, ICONS, int, live, many, pct, short, signed, swatch, tons, zl } from './parts';
 
-export type Tab = 'firm' | 'money' | 'rivals' | 'market' | 'goods' | 'transport' | 'cars' | 'ads' | 'goals' | 'help';
+export type Tab = 'firm' | 'money' | 'rivals' | 'market' | 'goods' | 'transport' | 'trade' | 'cars' | 'ads' | 'goals' | 'help';
 export const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'firm', name: 'Firma', icon: ICONS.firm },
   { id: 'money', name: 'Finanse', icon: ICONS.money },
@@ -13,6 +15,7 @@ export const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'market', name: 'Rynek', icon: ICONS.market },
   { id: 'goods', name: 'Towary', icon: ICONS.goods },
   { id: 'transport', name: 'Transport', icon: ICONS.truck },
+  { id: 'trade', name: 'Zagranica', icon: ICONS.ship },
   { id: 'cars', name: 'Auta', icon: ICONS.car },
   { id: 'ads', name: 'Reklama', icon: ICONS.ads },
   { id: 'goals', name: 'Cele', icon: ICONS.goal },
@@ -24,6 +27,8 @@ export interface Choice {
   company: number; // otwarta firma w oknie konkurencji, -1 = ranking
   city: number; // miasto w oknie rynku, -1 = cały kraj
   asking: boolean; // pytanie o nową grę
+  deal: Deal; // zlecenie, które gracz właśnie układa
+  quit: string; // umowa, której zerwanie czeka na potwierdzenie
 }
 export interface Names {
   site: (id: string) => string;
@@ -34,7 +39,7 @@ export interface Names {
 }
 
 const LEDGER: Record<keyof Ledger, string> = {
-  shop: 'Sprzedaż w sklepach', export: 'Eksport', import: 'Import', upkeep: 'Utrzymanie punktów i centrali', wages: 'Pensje', ads: 'Reklama', vehicles: 'Utrzymanie pojazdów', interest: 'Odsetki', invest: 'Inwestycje',
+  shop: 'Sprzedaż w sklepach', export: 'Eksport', import: 'Import', freight: 'Fracht za granicę', upkeep: 'Utrzymanie punktów i centrali', wages: 'Pensje', ads: 'Reklama', vehicles: 'Utrzymanie pojazdów', interest: 'Odsetki', invest: 'Inwestycje',
 };
 const go = (id: string, text: string) => `<button class="cell" data-do="site" data-a="${id}">${text}</button>`;
 const alive = (sim: Sim) => sim.state.companies.filter((c) => !c.bankrupt);
@@ -51,6 +56,7 @@ export function windowOf(sim: Sim, c: Choice, n: Names): { key: string; html: ()
     case 'market': return { key: `${c.city}|${sim.changes}|${Math.floor(s.day / 5)}`, html: () => marketWindow(sim, c.city) };
     case 'goods': return { key: String(sim.changes), html: () => goodsWindow(sim) };
     case 'transport': return { key: own, html: () => transportWindow(sim, n) };
+    case 'trade': return { key: `${JSON.stringify(c.deal)}|${c.quit}|${sim.changes}|${ordersOf(sim, ME).length}|${Math.floor(sim.me.money / 1000)}|${Math.floor(s.day / 10)}`, html: () => tradeWindow(sim, c.deal, c.quit) };
     case 'cars': return { key: `${sim.changes}|${Math.floor(s.day / 10)}|${CAR_IDS.map((m) => Number(sim.me.money >= sim.designPrice(m))).join('')}`, html: () => carsWindow(sim, n) };
     case 'ads': return { key: `${c.city}|${sim.changes}|${Math.floor(s.day / 10)}|${Math.floor(sim.me.money / 5000)}`, html: () => adsWindow(sim, Math.max(0, c.city), n) };
     case 'goals': return { key: s.goals.join(), html: () => goalsWindow(sim) };
@@ -166,7 +172,7 @@ function marketWindow(sim: Sim, city: number): string {
 function goodsWindow(sim: Sim): string {
   const made = (p: Product) => sim.map.places.reduce((a, q) => a + (q.type === MAKER[p] && sim.site(q.id).owner >= 0 ? sim.rate(q.id) * sim.site(q.id).running : 0), 0) * DAYS_PER_MONTH;
   const need = (p: Product) => (p in RETAIL ? sim.map.cities.reduce((a, c) => a + sim.demand(c.id, p as Retail), 0) * DAYS_PER_MONTH : null);
-  const where = (p: Product) => (Object.keys(SITES) as SiteType[]).filter((t) => t !== 'port' && !isHq(t) && SITES[t].accepts.includes(p)).map((t) => SITES[t].name.toLowerCase()).join(', ');
+  const where = (p: Product) => (Object.keys(SITES) as SiteType[]).filter((t) => !isHub(t) && !isHq(t) && SITES[t].accepts.includes(p)).map((t) => SITES[t].name.toLowerCase()).join(', ');
   return `<h2>Towary</h2><p>Kto co robi, z czego i gdzie to sprzedać. Ceny są za tonę.</p>
     <div class="wide"><table class="grid goods"><tr><th>Towar</th><th class="t">Powstaje w</th><th class="t">Z czego</th><th class="t">Kto przyjmie</th><th>Skup w porcie</th><th>Import</th><th>Zwykła cena w sklepie</th><th>Firmy robią miesięcznie</th><th>Klienci chcą miesięcznie</th></tr>${PRODUCT_IDS.map((p) => {
       const parts = Object.entries(SITES[MAKER[p]].recipe!.in) as [Product, number][];
@@ -254,8 +260,8 @@ function helpWindow(sim: Sim, asking: boolean): string {
     <p>W panelu swojego punktu wybierz „Wejdź do środka”. Dostawisz tam regały, maszyny i ozdoby, zatrudnisz ludzi i ustalisz pensje. Półka musi mieć wolne dojście od wejścia, a kasjer miejsce za ladą.</p>
     <h3>Konkurencja</h3>
     <p>Klienci wybierają sklep według ceny i wielkości. Punkt innej firmy możesz odkupić, ale zapłacisz więcej niż za wolny. Gdy firma zbankrutuje, jej punkty znów są do kupienia.</p>
-    <h3>Port i kolej</h3>
-    <p>Są wspólne dla wszystkich. Do ogólnych pociągów doczepiasz własne wagony, które opłacają się na dużych odległościach. Port skupuje każdy towar i sprowadza surowce z zagranicy.</p></div><div>
+    <h3>Port, lotnisko i kolej</h3>
+    <p>Są wspólne dla wszystkich. Do ogólnych pociągów doczepiasz własne wagony, które opłacają się na dużych odległościach. Port skupuje każdy towar i sprowadza surowce od ręki. Lepsze ceny dają zlecenia w oknie Zagranica: statkiem, najlepiej we własnych kontenerach, albo szybkim i drogim samolotem.</p></div><div>
     <h3 class="first">Sterowanie</h3>
     <dl><dt>Przesuwanie</dt><dd>przeciąganie, WSAD lub strzałki</dd><dt>Przybliżanie</dt><dd>kółko myszy, dwa palce, + i -</dd><dt>Skok w inne miejsce</dt><dd>mała mapa</dd><dt>Pauza</dt><dd>spacja</dd><dt>Tempo</dt><dd>1, 2, 3</dd><dt>Obrót mebla</dt><dd>R</dd></dl>
     <h3>Świat nr ${sim.map.seed}</h3>

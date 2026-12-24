@@ -1,6 +1,7 @@
 // Decyzje firm konkurencyjnych. Grają według tych samych zasad co gracz: kupują, wożą i sprzedają za własne pieniądze.
-import { AD_DAYS, HQ, CARS, CAR_IDS, IMPORTS, LOAN_MAX, RETAIL, RETAIL_IDS, SITES, VEHICLES, type Product, type Retail, type CarModel, type VehicleKind } from './config';
-import type { Works } from '../world/catalog';
+import { AD_DAYS, HQ, CARS, CAR_IDS, IMPORTS, LOAN_MAX, PARTNER_IDS, RETAIL, RETAIL_IDS, SITES, VEHICLES, type Partner, type Product, type Retail, type CarModel, type VehicleKind } from './config';
+import { isHub, type Works } from '../world/catalog';
+import { daysOf, freeBoxes, ordersOf, place, quote, type Deal } from './trade';
 import { total, type Company, type Route, type Sim, type Vehicle } from './sim';
 
 /** Zakład, który robi dany towar. */
@@ -30,9 +31,36 @@ export function think(sim: Sim, c: Company): void {
   office(sim, c);
   adverts(sim, c);
   cars(sim, c);
+  abroad(sim, c);
   if (!sim.hasRoom(c.id)) return;
   if (c.money > 60_000 && expand(sim, c)) return;
   chain(sim, c);
+}
+
+/** Nadwyżki, których nie przyjmą własne sklepy, płyną na umowę za granicę; bogatsza firma kupuje do tego kontenery. */
+function abroad(sim: Sim, c: Company): void {
+  for (const f of sim.sitesOf(c.id)) {
+    const p = sim.def(f.id).recipe?.out;
+    if (!p) continue;
+    const full = (sim.site(f.id).stock[p] ?? 0) / sim.capacity(f.id, p);
+    const trucks = sim.state.vehicles.filter((v) => v.owner === c.id && v.from === f.id && v.to === 'port');
+    if (ordersOf(sim, c.id).some((o) => o.product === p && o.phase === 'open')) continue;
+    if (full < 0.75) {
+      // bez nadwyżki ciężarówka do portu tylko zabierałaby towar sklepom
+      for (const v of trucks) if (full < 0.4 && v.cargo < 0.1 && sim.state.vehicles.some((q) => q.owner === c.id && q.from === f.id && q.to !== 'port')) sim.sellVehicle(v.id);
+      continue;
+    }
+    if (c.money < 150_000) continue;
+    const deal = (partner: Partner): Deal => ({ dir: 'export', way: 'sea', partner, product: p, qty: 60, repeat: false });
+    const net = (partner: Partner) => {
+      const q = quote(sim, c.id, deal(partner));
+      return q ? q.price - q.freight / 60 - daysOf('sea', partner) * 2 : 0;
+    };
+    const best = [...PARTNER_IDS].sort((a, b) => net(b) - net(a))[0]!;
+    if (net(best) < sim.exportPrice(p) || !(trucks.length || sim.buyVehicle('truck_big', { from: f.id, to: 'port', product: p }, c.id))) continue;
+    if (c.money > 260_000 && freeBoxes(sim, c.id) < 3 && c.boxes < 12) sim.trade(3, c.id);
+    place(sim, c.id, deal(best));
+  }
 }
 
 /** Większa centrala, gdy brakuje miejsca na kolejne punkty; bogata firma stawia wieżowiec. */
@@ -128,7 +156,7 @@ function deliveries(sim: Sim, c: Company): void {
     }
   }
   for (const v of fleet) {
-    if (v.phase !== 'unloading' || v.wait < 25 || sim.type(v.to) === 'port') continue;
+    if (v.phase !== 'unloading' || v.wait < 25 || isHub(sim.type(v.to))) continue;
     const to = goal(v.from, v.product, fleet);
     if (to && to !== v.to && (!VEHICLES[v.kind].rail || sim.place(v.from).city !== sim.place(to).city)) sim.reroute(v.id, { from: v.from, to, product: v.product });
   }

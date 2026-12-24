@@ -26,6 +26,9 @@ export const PRODUCT_IDS = Object.keys(PRODUCTS) as Product[];
 export const IMPORTS: Product[] = ['grain', 'wood', 'coal', 'ore', 'oil', 'steel', 'plastic'];
 export const IMPORT_MARKUP = 1.6;
 
+/** Lekkie towary, które opłaca się wozić samolotem. */
+export const AIR_GOODS: Product[] = ['bread', 'milk', 'furniture', 'tools', 'tv'];
+
 export interface SiteDef {
   name: string;
   price: number;
@@ -59,6 +62,7 @@ export const SITES: Record<SiteType, SiteDef> = {
   hq: { name: 'Biuro na centralę', price: 0, upkeep: 0, accepts: [], text: 'Małe biuro, które rozbudujesz do wieży. Centrala może stać tylko w jednym miejscu.' },
   hqbig: { name: 'Teren pod centrum firmy', price: 0, upkeep: 0, accepts: [], text: 'Duża działka w śródmieściu. Stanie na niej centrum firmy, a potem wieżowiec.' },
   port: { name: 'Port', price: 0, upkeep: 0, accepts: PRODUCT_IDS, text: 'Wspólny dla wszystkich firm. Skupuje towary na eksport i sprowadza surowce.' },
+  airport: { name: 'Lotnisko', price: 0, upkeep: 0, accepts: AIR_GOODS, text: 'Wspólne dla wszystkich firm. Samolot dowozi lekki towar w kilka dni, ale fracht jest drogi.' },
 };
 
 export interface HqDef {
@@ -142,6 +146,38 @@ export const WAGON_OF: Record<Product, WagonType> = {
   grain: 'hopper', coal: 'hopper', ore: 'hopper', wood: 'open', steel: 'open', car: 'open', oil: 'tank', milk: 'tank', bread: 'van', furniture: 'van', tools: 'box', plastic: 'box', tv: 'box',
 };
 export const WAGON_LENGTH: Record<WagonType, number> = { hopper: 7, van: 6.5, open: 6, tank: 6.2, box: 9 };
+
+// --- handel zagraniczny ---------------------------------------------------------------
+export type Partner = 'germany' | 'sweden' | 'britain' | 'china' | 'usa';
+export interface PartnerDef {
+  name: string;
+  /** Dni w drodze statkiem i samolotem. */
+  sea: number;
+  air: number;
+  /** Co kupuje i co sprzedaje, jako krotność zwykłej ceny skupu w porcie. */
+  buys: Partial<Record<Product, number>>;
+  sells: Partial<Record<Product, number>>;
+}
+export const PARTNERS: Record<Partner, PartnerDef> = {
+  germany: { name: 'Niemcy', sea: 12, air: 2, buys: { bread: 1.28, milk: 1.3, furniture: 1.25, coal: 1.55, plastic: 1.25 }, sells: { steel: 1.38, tools: 1.3, tv: 1.34 } },
+  sweden: { name: 'Szwecja', sea: 9, air: 2, buys: { grain: 1.6, bread: 1.32, plastic: 1.28, tv: 1.22, car: 1.2 }, sells: { wood: 1.15, ore: 1.15, furniture: 1.32, steel: 1.42 } },
+  britain: { name: 'Wielka Brytania', sea: 16, air: 3, buys: { milk: 1.42, furniture: 1.3, coal: 1.65, tools: 1.22, car: 1.24 }, sells: { oil: 1.2, bread: 1.3, plastic: 1.38 } },
+  china: { name: 'Chiny', sea: 42, air: 5, buys: { grain: 1.95, wood: 1.9, ore: 1.95, milk: 1.55, steel: 1.3, car: 1.34 }, sells: { tv: 1.12, tools: 1.14, plastic: 1.12, furniture: 1.15 } },
+  usa: { name: 'Stany Zjednoczone', sea: 32, air: 4, buys: { furniture: 1.42, tools: 1.32, steel: 1.28, tv: 1.28, wood: 1.75 }, sells: { grain: 1, oil: 1, coal: 1.05, milk: 1.3 } },
+};
+export const PARTNER_IDS = Object.keys(PARTNERS) as Partner[];
+/** Kontener mieści 20 t. Własny kosztuje raz, a potem płaci się tylko część frachtu. */
+export const BOX = { load: 20, price: 8_000, base: 1_300, perDay: 45, own: 0.35, max: 12 };
+/** Fracht lotniczy liczy się od tony. */
+export const AIR = { load: 5, base: 260, perDay: 70, max: 8 };
+/** Umowa eksportowa: tyle dni na dowiezienie towaru, potem kara od brakującej części. */
+export const EXPORT_DAYS = 150;
+export const EXPORT_FINE = 0.1;
+/** Po tylu tonach w krótkim czasie cena u partnera pogarsza się o ćwierć. */
+export const GLUT = { full: 500, drop: 0.25, fade: 0.985 };
+/** Rozkład ogólnych statków i samolotów: dni od pojawienia się na horyzoncie. */
+export const SHIPS = { count: 3, every: 19, dock: 20, unload: 23, leave: 30, gone: 50, shift: 22 };
+export const PLANES = { every: 12, land: 2.4, unload: 5, leave: 7, gone: 11.2, shift: 3 };
 
 export interface CarDef {
   name: string;
