@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { SITES } from '../src/sim/config';
-import { catalogue, extend, findPlace, fits, footprint, hasRoom, layout, MACHINES, standard, statsOf, type Room } from '../src/sim/room';
+import { catalogue, extend, findPlace, fits, footprint, hasRoom, layout, MACHINES, rebuild, standard, statsOf, type Room } from '../src/sim/room';
 import type { SiteType, Works } from '../src/world/catalog';
 
 const types = (Object.keys(SITES) as SiteType[]).filter(hasRoom);
@@ -20,7 +20,7 @@ describe('wnętrza', () => {
       const s = statsOf(r);
       expect(s.blocked.some(Boolean)).toBe(false);
       r.items.forEach((i, k) => expect(fits(r, i, k)).toBe(true));
-      if (type in MACHINES) expect(s.machines).toBe(statsOf(layout(type, 1)).machines + level - 1);
+      if (type in MACHINES) expect(s.machines).toBe(statsOf(layout(type, 1)).machines * (type === 'farm' || type === 'dairy' ? 1 : level) + (type === 'farm' || type === 'dairy' ? level - 1 : 0));
       else {
         for (const p of SITES[type].accepts) expect(s.shelves[p as 'bread']).toBeGreaterThan(0);
         expect(s.checkouts * 6).toBeGreaterThanOrEqual(s.stands);
@@ -39,6 +39,19 @@ describe('wnętrza', () => {
     expect(big.w).toBeGreaterThan(r.w);
     expect(big.items.slice(0, r.items.length)).toEqual(r.items);
     expect(big.items.slice(r.items.length).every((i) => i.x >= r.w)).toBe(true);
+  });
+
+  it('dawna hala dostaje nowy układ, a dokupione maszyny i wystrój zostają', () => {
+    const old: Room = { w: 13, d: 7, floor: 'firm', wall: 'firm', items: [
+      ...[0, 5].map((x) => ({ kind: 'line', x, y: 3, turn: 0 }) as const), { kind: 'line', x: 0, y: 5, turn: 0 }, { kind: 'rack', x: 0, y: 0, turn: 0 }, { kind: 'rack', x: 2, y: 0, turn: 0 }, { kind: 'vending', x: 12, y: 0, turn: 0 },
+    ] };
+    const { room, refund } = rebuild('electro', 1, old);
+    expect([room.floor, room.wall, refund]).toEqual(['firm', 'firm', 0]);
+    expect(room.d).toBe(layout('electro', 1).d);
+    const s = statsOf(room, 'electro');
+    expect(s.machines).toBe(standard('electro', 1).machines + 1);
+    expect(s.blocked.some(Boolean)).toBe(false);
+    expect(room.items.some((i) => i.kind === 'vending')).toBe(true);
   });
 
   it('zastawiony regał przestaje działać', () => {

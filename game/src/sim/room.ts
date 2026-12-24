@@ -3,8 +3,8 @@ import type { Retailer, SiteType, Works } from '../world/catalog';
 import type { Retail } from './config';
 
 export type Machine = 'tractor' | 'milking' | 'packline' | 'oven' | 'saw' | 'bench' | 'cart' | 'furnace' | 'press' | 'pump' | 'reactor' | 'line' | 'robot';
-export type Decor = 'plant' | 'poster' | 'lounge' | 'vending' | 'trolleys';
-export type ItemKind = Retail | Machine | Decor | 'checkout' | 'rack';
+export type Decor = 'feeder' | 'plant' | 'poster' | 'lounge' | 'vending' | 'trolleys';
+export type ItemKind = Retail | Machine | Decor | 'checkout' | 'rack' | 'pallet';
 export type Turn = 0 | 1 | 2 | 3;
 export interface Item {
   kind: ItemKind;
@@ -52,6 +52,7 @@ export const ITEMS: Record<ItemKind, ItemDef> = {
   car: shelf('Podest z samochodem', 5, 3, 15_000, 'Nowy model w kolorze firmy.'),
   checkout: { name: 'Kasa', w: 2, d: 1, price: 3000, crew: 1, charm: 0, text: 'Jedna wystarcza na sześć stoisk. Kasjer stoi z tyłu, więc zostaw mu miejsce.' },
   rack: { name: 'Regał magazynowy', w: 2, d: 1, price: 2000, crew: 0, charm: 0, text: 'Magazyn większy o 20 t na każdy towar.' },
+  pallet: { name: 'Paleta z towarem', w: 1, d: 1, price: 700, crew: 0, charm: 0, text: 'Zajmuje mało miejsca. Magazyn większy o 5 t na każdy towar.' },
   tractor: machine('Ciągnik', 3, 2, 14_000, 1, 'Z każdym ciągnikiem praca na polach idzie szybciej.'),
   milking: machine('Stanowisko udojowe', 3, 3, 16_000, 1, 'Dwie krowy przy żłobie i dojarka.'),
   packline: machine('Linia pakująca', 4, 2, 14_000, 1, 'Pakuje towar w kartony i worki.'),
@@ -65,6 +66,7 @@ export const ITEMS: Record<ItemKind, ItemDef> = {
   reactor: machine('Reaktor chemiczny', 3, 2, 36_000, 2, 'Zamienia ropę w plastik.'),
   line: machine('Taśma montażowa', 4, 2, 45_000, 2, 'Składa telewizory.'),
   robot: machine('Robot spawalniczy', 5, 4, 90_000, 3, 'Składa karoserie.'),
+  feeder: decor('Karmidło', 3, 1, 1800, 0.05, 'Siano pod daszkiem. Najedzone krowy dają więcej mleka.'),
   plant: decor('Roślina', 1, 1, 300, 0.015, 'Trochę zieleni.'),
   poster: decor('Stojak reklamowy', 1, 1, 600, 0.02, 'Promocja tygodnia.'),
   vending: decor('Automat z napojami', 1, 1, 3000, 0.035, 'Coś zimnego dla klientów i załogi.'),
@@ -89,12 +91,15 @@ export const WALLS: Record<WallStyle, { name: string; price: number; charm: numb
 };
 export const CHARM_MAX = 0.3;
 export const RACK_STORE = 20;
+const PALLET = 0.25; // paleta mieści tyle regału
 export const WAGE = 3000; // zwykła pensja miesięczna
 export const WAGE_RANGE = [2000, 5000] as const;
 
 const RETAIL_KINDS: readonly string[] = ['bread', 'milk', 'spuds', 'greens', 'soap', 'furniture', 'toys', 'tools', 'bikes', 'tv', 'agd', 'car'];
 export const isShelf = (k: ItemKind): k is Retail => RETAIL_KINDS.includes(k);
 export const isDecor = (k: ItemKind): k is Decor => ITEMS[k].charm > 0;
+export const isStore = (k: ItemKind): boolean => k === 'rack' || k === 'pallet';
+export const isMachine = (k: ItemKind): k is Machine => !isShelf(k) && !isDecor(k) && !isStore(k) && k !== 'checkout';
 
 export type Shop = Retailer;
 export const MACHINES: Record<Works, Machine> = {
@@ -113,6 +118,21 @@ interface Plan {
   /** Położenia liczone od początku dobudowanej części. */
   next: (ItemKind | Spot)[];
 }
+/** Hala magazynowa sięga od tylnej ściany do tej linii, a przed nią stoją maszyny. */
+export const STORE_DEPTH = 5;
+/**
+ * Zakład: każdy poziom to para hal, z tyłu magazyn, z przodu produkcja jednej linii.
+ * Kolejna para ma tę samą szerokość i to samo wyposażenie; `at` to położenia maszyn od początku pary.
+ */
+function works(kind: Machine, look: Plan['look'], at: [number, number][], w = 9, d = 12): Plan {
+  const racks = Array.from({ length: (w - 1) >> 1 }, (_, k): Spot => ['rack', k * 2, 0]);
+  const pallets = Array.from({ length: w - 2 }, (_, k) => k + 1).filter((x) => x % 3).map((x): Spot => ['pallet', x, 3]);
+  // gotowy towar czeka na ciężarówkę przy przedniej krawędzi
+  const ready = [w - 3, w - 2].map((x): Spot => ['pallet', x, d - 1, 2]);
+  const items = [...racks, ...pallets, ...ready, ...at.map(([x, y]): Spot => [kind, x, y])];
+  return { size: [w, d], look, items, more: w, next: items };
+}
+const ROW = STORE_DEPTH + 1;
 const PLANS: Record<Works | Retailer, Plan> = {
   kiosk: {
     size: [8, 6], look: ['tiles', 'plaster'], more: 5,
@@ -164,24 +184,30 @@ const PLANS: Record<Works | Retailer, Plan> = {
     next: [['car', 1, 1], ['checkout', 2, 6], ['plant', 0, 0], ['plant', 6, 11]],
   },
   farm: { size: [11, 7], look: ['dirt', 'wood'], items: ['tractor', 'tractor', 'rack'], more: 3, next: ['tractor'] },
-  dairy: { size: [11, 8], look: ['concrete', 'wood'], items: ['milking', 'milking', 'rack'], more: 4, next: ['milking'] },
-  mill: { size: [11, 7], look: ['tiles', 'brick'], items: ['oven', 'oven', 'rack', 'rack'], more: 4, next: ['oven'] },
-  packer: { size: [12, 7], look: ['tiles', 'steel'], items: ['packline', 'packline', 'rack', 'rack'], more: 5, next: ['packline'] },
-  sawmill: { size: [12, 7], look: ['concrete', 'wood'], items: ['saw', 'saw', 'rack'], more: 5, next: ['saw'] },
-  furniture: { size: [12, 7], look: ['wood', 'brick'], items: ['bench', 'bench', 'bench', 'rack', 'rack'], more: 4, next: ['bench', 'rack'] },
-  coal: { size: [12, 7], look: ['concrete', 'steel'], items: ['cart', 'cart', 'cart', 'rack'], more: 4, next: ['cart'] },
-  iron: { size: [12, 7], look: ['concrete', 'steel'], items: ['cart', 'cart', 'cart', 'rack'], more: 4, next: ['cart'] },
-  steel: { size: [12, 8], look: ['concrete', 'steel'], items: ['furnace', 'furnace', 'rack', 'rack'], more: 4, next: ['furnace'] },
-  tools: { size: [12, 7], look: ['concrete', 'brick'], items: ['press', 'press', 'press', 'rack', 'rack'], more: 4, next: ['press', 'rack'] },
-  oil: { size: [11, 7], look: ['concrete', 'steel'], items: ['pump', 'pump', 'rack'], more: 4, next: ['pump'] },
-  chem: { size: [12, 7], look: ['tiles', 'steel'], items: ['reactor', 'reactor', 'rack', 'rack'], more: 4, next: ['reactor'] },
-  electro: { size: [13, 7], look: ['tiles', 'plaster'], items: ['line', 'line', 'rack', 'rack'], more: 5, next: ['line'] },
-  carplant: { size: [16, 11], look: ['concrete', 'steel'], items: ['robot', 'robot', 'rack', 'rack'], more: 6, next: ['robot'] },
+  dairy: {
+    size: [12, 9], look: ['concrete', 'wood'], more: 4,
+    items: [['milking', 1, 0], ['milking', 5, 0], ['rack', 9, 0], ['feeder', 3, 8], ['feeder', 7, 8]],
+    next: [['milking', 0, 0], ['feeder', 0, 8]],
+  },
+  mill: works('oven', ['tiles', 'brick'], [[1, ROW], [5, ROW]]),
+  packer: works('packline', ['tiles', 'steel'], [[0, ROW], [5, ROW]]),
+  sawmill: works('saw', ['concrete', 'wood'], [[0, ROW], [5, ROW]]),
+  furniture: works('bench', ['wood', 'brick'], [[0, ROW], [3, ROW], [6, ROW]]),
+  coal: works('cart', ['concrete', 'steel'], [[1, ROW], [5, ROW]]),
+  iron: works('cart', ['concrete', 'steel'], [[1, ROW], [5, ROW]]),
+  steel: works('furnace', ['concrete', 'steel'], [[1, ROW], [5, ROW]], 9, 13),
+  tools: works('press', ['concrete', 'brick'], [[0, ROW], [3, ROW], [6, ROW]]),
+  oil: works('pump', ['concrete', 'steel'], [[1, ROW], [5, ROW]]),
+  chem: works('reactor', ['tiles', 'steel'], [[1, ROW], [5, ROW]]),
+  electro: works('line', ['tiles', 'plaster'], [[0, ROW], [5, ROW]]),
+  carplant: works('robot', ['concrete', 'steel'], [[1, ROW], [7, ROW]], 13, 15),
 };
-/** Farmę urządza się na zewnątrz: podwórze między zabudowaniami i pole obok, bez ścian. */
-export const isYard = (t: SiteType): boolean => t === 'farm';
+/** Farmy ogląda się od zewnątrz: podwórze albo obora, a obok pola lub pastwiska, po jednym na poziom. */
+export const isYard = (t: SiteType): boolean => t === 'farm' || t === 'dairy';
+/** Zakład z halą magazynową za produkcją. */
+export const hasHalls = (t: SiteType): t is Works => t in MACHINES && !isYard(t);
 /** Nawierzchnie do wyboru; ziemia i bruk pasują tylko na podwórze. */
-export const floorsOf = (t: SiteType): FloorStyle[] => (Object.keys(FLOORS) as FloorStyle[]).filter((f) => (isYard(t) ? ['dirt', 'cobble', 'concrete', 'stone'] : ['tiles', 'firm', 'wood', 'stone', 'concrete']).includes(f));
+export const floorsOf = (t: SiteType): FloorStyle[] => (Object.keys(FLOORS) as FloorStyle[]).filter((f) => (t === 'farm' ? ['dirt', 'cobble', 'concrete', 'stone'] : ['tiles', 'firm', 'wood', 'stone', 'concrete']).includes(f));
 export const hasRoom = (t: SiteType): t is Works | Retailer => t in PLANS;
 
 export const footprint = (i: Pick<Item, 'kind' | 'turn'>): [number, number] => {
@@ -286,7 +312,7 @@ export function statsOf(r: Room, type?: Works | Retailer): RoomStats {
       out.shelves[i.kind] = (out.shelves[i.kind] ?? 0) + 1;
       out.stands++;
     } else if (i.kind === 'checkout') out.checkouts++;
-    else if (i.kind === 'rack') out.racks++;
+    else if (isStore(i.kind)) out.racks += i.kind === 'rack' ? 1 : PALLET;
     else if (!isDecor(i.kind)) {
       out.machines++;
       if (type) out.lines[sectionOf(type, i)]!++;
@@ -297,8 +323,8 @@ export function statsOf(r: Room, type?: Works | Retailer): RoomStats {
   return out;
 }
 
-/** Miejsce na przedmiot w pustej części sali (od kolumny `from`): pod ścianą, a gdy brak, w rzędach. */
-export function findPlace(r: Room, kind: ItemKind, from = 0): Item | null {
+/** Miejsce na przedmiot w pustej części sali (od kolumny `from`): pod ścianą, a gdy brak, w rzędach. Maszyny najpierw szukają go od rzędu `top`. */
+export function findPlace(r: Room, kind: ItemKind, from = 0, top = 0): Item | null {
   const def = ITEMS[kind];
   const grid = occupied(r);
   const big = (def.crew >= 1 && kind !== 'checkout') || kind === 'car';
@@ -323,7 +349,8 @@ export function findPlace(r: Room, kind: ItemKind, from = 0): Item | null {
     left(2);
     row(r.d - 1, 2, true);
   } else if (!island) row(0, 0);
-  if (!isDecor(kind) || kind === 'vending') {
+  if (big && top) for (let y = top; y + def.d <= r.d; y++) row(y, 0);
+  if (!isDecor(kind) || kind === 'vending' || kind === 'feeder') {
     if (!big && !island) left(2);
     for (let y = big ? def.d + 1 : 3; y + def.d <= r.d; y += island ? 3 : 1) {
       if (island) for (let x = from + (from ? 0 : 3); x + def.w <= r.w - 1; x++) spots.push({ kind, x, y, turn: 0 });
@@ -368,6 +395,29 @@ export function extend(type: Works | Retailer, r: Room): Room {
   return fill({ ...r, w: r.w + p.more, items: r.items.map((i) => ({ ...i })) }, p.next, r.w);
 }
 
+/**
+ * Dawna hala zakładu przeniesiona do nowego układu: zostaje wystrój i wszystko, co gracz dokupił ponad fabryczne wyposażenie.
+ * Zwraca też wartość przedmiotów, na które zabrakło miejsca.
+ */
+export function rebuild(type: Works, level: number, old: Room): { room: Room; refund: number } {
+  const r: Room = structuredClone(layout(type, level));
+  if (floorsOf(type).includes(old.floor)) r.floor = old.floor;
+  r.wall = old.wall;
+  const main = MACHINES[type];
+  const had = { [main]: (['furniture', 'coal', 'iron', 'tools'].includes(type) ? 3 : 2) + level - 1, rack: (['dairy', 'sawmill', 'coal', 'iron', 'oil'].includes(type) ? 1 : 2) + (type === 'tools' || type === 'furniture' ? level - 1 : 0) } as Partial<Record<ItemKind, number>>;
+  let refund = 0;
+  for (const { kind } of old.items) {
+    if (had[kind]) {
+      had[kind]!--;
+      continue;
+    }
+    const i = findPlace(r, kind, 0, ROW);
+    if (i) r.items.push(i);
+    else refund += ITEMS[kind].price;
+  }
+  return { room: r, refund };
+}
+
 const cache = new Map<string, Room>();
 /** Fabryczne wyposażenie punktu na danym poziomie. Tego obiektu nie wolno zmieniać. */
 export function layout(type: Works | Retailer, level: number): Room {
@@ -390,5 +440,5 @@ export function standard(type: Works | Retailer, level: number): RoomStats {
 /** Co można tu postawić. */
 export function catalogue(type: Works | Retailer, accepts: readonly string[]): ItemKind[] {
   const own: ItemKind[] = type in MACHINES ? [MACHINES[type as Works]] : [...(accepts as Retail[]), 'checkout'];
-  return [...own, 'rack', 'plant', 'poster', 'vending', 'lounge', ...(type in MACHINES || type === 'carshop' ? [] : (['trolleys'] as const))];
+  return [...own, 'rack', ...(type === 'dairy' ? (['feeder'] as const) : hasHalls(type) ? (['pallet'] as const) : []), 'plant', 'poster', 'vending', 'lounge', ...(type in MACHINES || type === 'carshop' ? [] : (['trolleys'] as const))];
 }

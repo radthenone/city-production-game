@@ -93,7 +93,7 @@ describe('gospodarka', () => {
     for (const c of old.companies) delete (c.sold as Partial<typeof c.sold>).greens;
     for (const p of map.places) if (p.type === 'packer') delete old.sites[p.id];
     sim = new Sim(map, upgradeSave(old));
-    expect(sim.state.version).toBe(10);
+    expect(sim.state.version).toBe(11);
     expect(sim.site('dairy1').stock).toEqual({ rawmilk: 12 });
     expect(sim.sitesOf(ME).filter((p) => p.type === 'packer')).toHaveLength(1);
     sim.step(4 * month);

@@ -1,5 +1,6 @@
-// Farma z zewnątrz: zabudowania za podwórzem i trzy kwadratowe pola, każde z własną uprawą i własnym rytmem prac. Jednostką jest metr.
+// Farma z zewnątrz: zabudowania i trzy kwadratowe pola albo pastwiska, każde z własnym rytmem. Jednostką jest metr.
 import { hash } from '../world/rng';
+import { Pasture } from './pasture';
 
 export interface Thing {
   x0: number;
@@ -8,13 +9,15 @@ export interface Thing {
   y1: number;
   draw: () => void;
 }
-interface Actor {
+export interface Actor {
   sheet: string;
   x: number;
   y: number;
   dir: number;
-  act: 'walk' | 'work';
+  act: 'walk' | 'work' | 'stand';
   gone: number;
+  /** Pół długości; ludzie nie podają. */
+  size?: number;
 }
 interface Machine {
   sprite: string;
@@ -23,7 +26,7 @@ interface Machine {
   box: [number, number, number, number];
 }
 /** Obrazek w danym miejscu; brakujących nazw się nie rysuje. */
-type Draw = (sprite: string, x: number, y: number) => void;
+export type Draw = (sprite: string, x: number, y: number) => void;
 /** Co gra wie o polu; null = pole jeszcze niedostępne. */
 export interface Plot {
   crop: string;
@@ -31,15 +34,30 @@ export interface Plot {
   young: boolean;
 }
 
+/** Kwadrat ziemi należący do farmy: pole albo pastwisko. */
+export interface Ground {
+  readonly k: number;
+  readonly plot: Plot | null;
+  /** Czy ciągnik z podwórza pracuje teraz tutaj. */
+  readonly tractor: boolean;
+  at(w: number): [number, number];
+  update(dt: number, plot: Plot | null): void;
+  draw(w: number, draw: Draw, things: Thing[], actor: (a: Actor) => void): void;
+}
+
 const HOUSES: [sprite: string, x: number, y: number, w: number, d: number][] = [['yard_silo_0', -2.4, -4.6, 3, 3], ['yard_barn_0', 0.6, -7.4, 6, 7], ['yard_house_0', 7.6, -6.2, 6, 5]];
+/** Za oborą: silosy i dom, a sama obora jest otwarta, żeby było widać krowy. */
+const BARN: typeof HOUSES = [['yard_silo_0', -4.4, -4.2, 3, 3], ['yard_silo_0', -0.8, -5, 3, 3], ['yard_house_0', 6.4, -8.2, 6, 5]];
 export const SIDE = 12; // bok pola w metrach
 const TOP = -1;
+/** Tylny narożnik: pierwszy kwadrat na prawo od podwórza, drugi przed nim, trzeci przed podwórzem. */
+export const place = (k: number, w: number): [number, number] => (k === 0 ? [w + 1, TOP] : k === 1 ? [w + 1, TOP + SIDE + 1] : [w - SIDE, TOP + SIDE + 1]);
 const PLAN = { sow: 40, soil: 7, sprout: 15, ripe: 14, reap: 44, rest: 6 };
 const ROUND = Object.values(PLAN).reduce((a, b) => a + b, 0);
 const TALL = ['wheat', 'rye'];
 const ROWS = ['veg', 'potato', 'soil', 'sprout'];
 
-class Field {
+class Field implements Ground {
   private clock: number;
   plot: Plot | null = null;
 
@@ -48,9 +66,8 @@ class Field {
     this.clock = [PLAN.sow * 0.45, PLAN.sow + PLAN.soil + PLAN.sprout + PLAN.ripe + 14, PLAN.sow + PLAN.soil + PLAN.sprout + 2][k]!;
   }
 
-  /** Tylny narożnik: pierwsze pole na prawo od podwórza, drugie przed nim, trzecie przed podwórzem. */
   at(w: number): [number, number] {
-    return this.k === 0 ? [w + 1, TOP] : this.k === 1 ? [w + 1, TOP + SIDE + 1] : [w - SIDE, TOP + SIDE + 1];
+    return place(this.k, w);
   }
 
   update(dt: number, plot: Plot | null): void {
@@ -177,9 +194,14 @@ interface Hen {
 }
 
 export class Yard {
-  readonly fields = [0, 1, 2].map((k) => new Field(k));
+  readonly fields: Ground[];
   private readonly hens: Hen[] = Array.from({ length: 5 }, (_, i) => ({ x: 2 + i, y: 8.4 + (i % 2), tx: 2 + i, ty: 8.4 + (i % 2), turn: i % 4, wait: i }));
   private clock = 0;
+
+  /** `barn`: farma ze zwierzętami, na której zamiast podwórza jest obora ze ścianami. */
+  constructor(readonly barn: boolean) {
+    this.fields = [0, 1, 2].map((k) => (barn ? new Pasture(k) : new Field(k)));
+  }
 
   /** Ile metrów na prawo od podwórza i przed nim sięgają pola. */
   static readonly reach = SIDE + 2;
@@ -190,7 +212,7 @@ export class Yard {
     return this.fields.filter((f) => f.tractor).length;
   }
 
-  update(dt: number, w: number, plots: (Plot | null)[]): void {
+  update(dt: number, w: number, d: number, plots: (Plot | null)[]): void {
     this.clock += dt;
     this.fields.forEach((f, k) => f.update(dt, plots[k] ?? null));
     for (const h of this.hens) {
@@ -203,7 +225,7 @@ export class Yard {
         h.turn = Math.abs(ex) > Math.abs(ey) ? (ex > 0 ? 1 : 3) : ey > 0 ? 0 : 2;
       } else if ((h.wait -= dt) < 0) {
         // drepcze po trawie między podwórzem a polem
-        [h.tx, h.ty] = [Math.min(w - 1, Math.max(0.5, h.x + (Math.random() - 0.5) * 3)), 7.5 + Math.random() * 2.6];
+        [h.tx, h.ty] = [Math.min(w - 1, Math.max(0.5, h.x + (Math.random() - 0.5) * 3)), d + 0.5 + Math.random() * 2.6];
         h.wait = 2 + Math.random() * 5;
       }
     }
@@ -212,19 +234,20 @@ export class Yard {
   /** Zabudowania za podwórzem, płot z bramą, sad i drobiazgi. */
   buildings(w: number, d: number, gate: number, draw: Draw, things: Thing[]): void {
     const put = (sprite: string, x: number, y: number, bw: number, bd: number) => things.push({ x0: x, y0: y, x1: x + bw, y1: y + bd, draw: () => draw(sprite, x, y) });
-    for (const [s, x, y, bw, bd] of HOUSES) put(s, x, y, bw, bd);
-    for (let y = -1; y < d; y++) if (y !== gate) things.push({ x0: -0.1, y0: y, x1: 0, y1: y + 1, draw: () => draw('yard_fence_1', 0, y) });
+    for (const [s, x, y, bw, bd] of this.barn ? BARN : HOUSES) put(s, x, y, bw, bd);
     const [fx, fy] = this.fields[0]!.at(w);
-    put('yard_scarecrow_0', fx + SIDE * 0.7, fy - 1.3, 1, 1);
-    for (const [x, y, t] of [[fx + 2.2, fy - 1.7, 0], [fx + 3.3, fy - 1.9, 0], [fx + 2.7, fy - 2.7, 1], [fx + 5.4, fy - 1.8, 1]] as const) put(`yard_bale_${t}`, x, y, 1, 1);
     for (const [x, y] of [[-4.6, 0.4], [-4.9, 3.6], [-4.4, 6.8], [fx + 9.6, fy - 4.4], [fx + 12.8, fy - 3.2], [fx + 6.8, fy - 5.2], [-4.7, 13.5], [-4.3, 17.2]] as const) put('yard_tree_0', x, y, 2, 2);
+    for (const [x, y, t] of [[fx + 2.2, fy - 1.7, 0], [fx + 3.3, fy - 1.9, 0], [fx + 2.7, fy - 2.7, 1], [fx + 5.4, fy - 1.8, 1]] as const) put(`yard_bale_${t}`, x, y, 1, 1);
+    put('yard_barrow_1', w - 1.2, d + 0.6, 1, 1);
+    put(`yard_dog_0${this.frame(1.6, 0)}`, 6.6, d + 0.6, 1, 1);
+    this.hens.forEach((h, i) => things.push({ x0: h.x - 0.15, y0: h.y - 0.15, x1: h.x + 0.15, y1: h.y + 0.15, draw: () => draw(`yard_hen_${h.turn}${h.wait > 0 && Math.abs(h.tx - h.x) + Math.abs(h.ty - h.y) < 0.1 ? this.frame(3, i) : ''}`, h.x - 0.5, h.y - 0.5) }));
+    for (let y = -1; y < Yard.deep; y += 2) put('yard_hedge_1', fx + SIDE + 1, y, 1, 2);
+    if (this.barn) return;
+    for (let y = -1; y < d; y++) if (y !== gate) things.push({ x0: -0.1, y0: y, x1: 0, y1: y + 1, draw: () => draw('yard_fence_1', 0, y) });
+    put('yard_scarecrow_0', fx + SIDE * 0.7, fy - 1.3, 1, 1);
     put('yard_crates_0', 4.6, -0.95 + 0.02, 2, 0.9);
     put('yard_flowers_0', 8, -1.05, 2, 0.9);
     put('yard_flowers_0', 11.2, -1.05, 2, 0.9);
-    put('yard_barrow_1', w - 1.2, d + 0.6, 1, 1);
-    put(`yard_dog_0${this.frame(1.6, 0)}`, 6.6, 7.4, 1, 1);
-    for (let y = -1; y < Yard.deep; y += 2) put('yard_hedge_1', fx + SIDE + 1, y, 1, 2);
-    this.hens.forEach((h, i) => things.push({ x0: h.x - 0.15, y0: h.y - 0.15, x1: h.x + 0.15, y1: h.y + 0.15, draw: () => draw(`yard_hen_${h.turn}${h.wait > 0 && Math.abs(h.tx - h.x) + Math.abs(h.ty - h.y) < 0.1 ? this.frame(3, i) : ''}`, h.x - 0.5, h.y - 0.5) }));
   }
 
   private frame(speed: number, shift: number): string {

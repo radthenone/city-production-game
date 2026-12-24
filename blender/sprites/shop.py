@@ -746,41 +746,6 @@ def checkout(g):
             g.box(0.07 + k * 0.077, -0.012, z - 0.12, 0.13 + k * 0.077, 0.02, z + 0.02, flat(c, 0.35))
 
 
-@thing(2, 1)
-def rack(g):
-    """Regał magazynowy: stalowe słupy, belki, kartony, pojemniki i palety."""
-    r = g.r
-    blue, orange = flat("#2b5c92", 0.45, 0.3), flat("#dd7f26", 0.45, 0.2)
-    for x in (0.05, 1.95):
-        for y in (0.1, 0.9):
-            g.beam((x, y, 0), (x, y, 2.05), 0.06, blue)
-            g.box(x - 0.07, y - 0.07, 0, x + 0.07, y + 0.07, 0.015, blue)
-        for z in (0.35, 0.95, 1.55):
-            g.beam((x, 0.1, z), (x, 0.9, z + 0.3), 0.025, blue)
-    for z in (0.1, 0.78, 1.42):
-        for y in (0.1, 0.9):
-            g.box(0.05, y - 0.03, z - 0.09, 1.95, y + 0.03, z, orange)
-        g.box(0.05, 0.12, z - 0.02, 1.95, 0.88, z, mat("wood", "#b99a6c"))
-        x = 0.12
-        while x < 1.6:
-            w, h = r.choice([(0.4, 0.34), (0.34, 0.26), (0.5, 0.42), (0.3, 0.3)])
-            if x + w > 1.9:
-                break
-            if r.random() < 0.22:
-                c = flat(pick(r.random(), ["#2f7fb8", "#c0392b", "#4a5257"]), 0.4)
-                g.box(x, 0.2, z, x + 0.4, 0.8, z + 0.22, c, flat("#20262b", 0.7))
-                w = 0.4
-            else:
-                n = 2 if h < 0.3 else 1
-                for q in range(n):
-                    m = flat(r.choice(["#b98f5e", "#a87e4e", "#c49b6b", "#b08654"]), 0.9)
-                    j = r.uniform(-0.012, 0.012)
-                    g.box(x + j, 0.17, z + q * h, x + w + j, 0.83, z + q * h + h, m)
-                    g.box(x + w * 0.42 + j, 0.166, z + q * h, x + w * 0.58 + j, 0.834, z + q * h + h + 0.002, flat("#d9c6a0", 0.5))
-                    g.box(x + 0.03 + j, 0.163, z + q * h + h * 0.18, x + 0.13 + j, 0.17, z + q * h + h * 0.5, flat("#f7f5ee" if q else KEY, 0.7))
-            x += w + 0.04
-
-
 @thing(1, 1)
 def plant(g):
     """Roślina w dużej donicy."""

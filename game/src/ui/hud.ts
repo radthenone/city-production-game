@@ -555,7 +555,7 @@ export class Hud {
         else if (def.pull) h += this.marketTable(city.id, def.accepts as Retail[]);
         return `${h}</div>`;
       }
-      if (hasRoom(type)) h += `<button class="go" data-do="inside" data-a="${id}">${isYard(type) ? 'Podwórze i pole' : 'Wejdź do środka'}</button>`;
+      if (hasRoom(type)) h += `<button class="go" data-do="inside" data-a="${id}">${type === 'farm' ? 'Podwórze i pole' : type === 'dairy' ? 'Obora i pastwiska' : 'Wejdź do środka'}</button>`;
       h += `<dl><dt>Wynik w tym miesiącu</dt><dd>${live(() => signed(st.month))}</dd><dt>W poprzednim</dt><dd>${live(() => signed(st.last))}</dd></dl>`;
       if (def.recipe) h += this.lines(id);
       const products = [...def.accepts, ...(def.makes ?? [])];
@@ -580,23 +580,24 @@ export class Hud {
     const type = sim.type(id) as Works;
     const set = LINES[type];
     const farm = type === 'farm';
-    const [unit, next] = farm ? ['Pole', ['', 'drugie', 'trzecie']] : ['Linia', ['', 'drugą', 'trzecią']];
+    const barn = type === 'dairy';
+    const [unit, next] = barn ? ['Stado', ['', 'drugie', 'trzecie']] : farm ? ['Pole', ['', 'drugie', 'trzecie']] : ['Linia', ['', 'drugą', 'trzecią']];
     const cars = CAR_IDS.filter((m) => sim.carReady(m));
     const cards = st.lines.map((line, k) => {
-      if (k >= st.level) return k === st.level ? `<p class="unit locked"><b>${unit} ${k + 1}</b><small>${st.build ? 'W budowie' : `Poziom ${k + 1} daje ${next[k]} ${farm ? 'pole i własną uprawę na nim' : 'linię i miejsce na jej maszyny'}`}</small></p>` : '';
+      if (k >= st.level) return k === st.level ? `<p class="unit locked"><b>${unit} ${k + 1}</b><small>${st.build ? 'W budowie' : `Poziom ${k + 1} daje ${next[k]} ${barn ? 'pastwisko, stado i miejsce w oborze' : farm ? 'pole i własną uprawę na nim' : 'linię i miejsce na jej maszyny'}`}</small></p>` : '';
       const { recipe } = defOf(type, line);
       const cost = sim.linePrice(id, k);
       const { machines, lines } = sim.stats(id);
-      const n = farm ? machines : lines[k]!;
+      const n = isYard(type) ? machines : lines[k]!;
       const gear = sim.gear(id, k);
       const pick = set ? `<div class="picks">${set.list.map((l, q) => `<button data-do="line" data-a="${id}>${k}>${q}" aria-pressed="${q === line}" title="${l.text}" ${q !== line && sim.me.money < cost ? 'disabled' : ''}>${swatch(l.recipe.out === 'bread' ? (Object.keys(l.recipe.in)[0] as Product) : l.recipe.out)}<span>${l.name}</span></button>`).join('')}</div>`
         : type === 'carplant' ? `<div class="picks">${cars.map((m) => `<button data-do="model" data-a="${id}>${k}>${m}" aria-pressed="${m === st.models[k]}"><img src="${this.thumbs.get(`auto_${m}`, sim.me.color)}" alt="" width="180" height="90"><span>${CARS[m].name}</span></button>`).join('')}</div>` : '';
       const busy = () => (st.sown[k]! > sim.state.day ? `Nowy zasiew rośnie, ${left(st.sown[k]! - sim.state.day)} do zbiorów` : st.runs[k]! < 0.9 ? cap(this.why(id, k)) : 'Pełna moc');
       return `<div class="unit"><div class="top"><b>${unit} ${k + 1}: ${(type === 'carplant' ? CARS[st.models[k]!].name : (set?.list[line]?.name ?? PRODUCTS[recipe!.out].name)).toLowerCase()}</b>${live(() => `${sim.unitRate(id, k).toFixed(1).replace('.', ',')} t dziennie`, 'num')}</div>
-        ${bar(() => st.runs[k]!, 'work')}<small>${live(busy)}. ${farm ? (k ? '' : `Pola obrabia ${many(n, 'ciągnik', 'ciągniki', 'ciągników')}.`) : n ? `${cap(many(n, 'maszyna', 'maszyny', 'maszyn'))}${gear < 1.79 ? ', dokupienie następnej przyspieszy pracę' : ', więcej już nie przyspieszy'}.` : 'Nie ma tu maszyny, więc linia stoi. Dokup ją w środku.'}</small>
+        ${bar(() => st.runs[k]!, 'work')}<small>${live(busy)}. ${farm ? (k ? '' : `Pola obrabia ${many(n, 'ciągnik', 'ciągniki', 'ciągników')}.`) : barn && k ? '' : n ? `${cap(barn ? many(n, 'stanowisko udojowe', 'stanowiska udojowe', 'stanowisk udojowych') : many(n, 'maszyna', 'maszyny', 'maszyn'))}${gear < 1.79 ? ', dokupienie następnej przyspieszy pracę' : ', więcej już nie przyspieszy'}.` : 'Nie ma tu maszyny, więc linia stoi. Dokup ją w środku.'}</small>
         ${pick}${cost && set ? `<small>Zmiana kosztuje ${zl(cost)}${farm ? ` i ${SOW_DAYS} dni czekania na plony` : ''}.</small>` : ''}</div>`;
     }).join('');
-    return `<h3>${farm ? 'Pola i uprawy' : 'Linie produkcyjne'}</h3><div class="units">${cards}</div>${type === 'carplant' ? '<button class="second" data-do="tab" data-a="cars">Projektuj nowe modele</button>' : ''}`;
+    return `<h3>${barn ? 'Stada krów' : farm ? 'Pola i uprawy' : 'Linie produkcyjne'}</h3><div class="units">${cards}</div>${type === 'carplant' ? '<button class="second" data-do="tab" data-a="cars">Projektuj nowe modele</button>' : ''}`;
   }
 
   /** Jakie auta stoją w fabryce albo w salonie. */
