@@ -1,9 +1,9 @@
 // Generator świata: morze, rzeka, jeziora, miasta z funkcjami, zakłady, drogi, kolej, pola i lasy.
-import { CITIES, FOOT, NAMES, type CityKind, type SiteType } from './catalog';
+import { CITIES, CITY_ORDER, FOOT, KIOSKS, NAMES, RETAILERS, type CityKind, type SiteType } from './catalog';
 import { fbm, hash, Rng } from './rng';
 import { DIRS, findPath, type Cell } from './route';
 
-export const N = 150; // bok mapy w polach
+export const N = 240; // bok mapy w polach
 
 export interface Lot {
   x: number;
@@ -13,7 +13,7 @@ export interface Lot {
   turn: 0 | 1;
   /** Odległość od centrum 0..1 z odrobiną losu: im mniejsza, tym wcześniej i wyżej się zabudowuje. */
   rank: number;
-  use: 'mix' | 'works' | 'park' | 'church' | 'town_hall' | 'school' | 'hospital' | 'stadium' | 'gas_station' | 'supermarket';
+  use: 'mix' | 'works' | 'park' | 'church' | 'town_hall' | 'school' | 'hospital' | 'stadium' | 'gas_station';
 }
 export interface City {
   id: number;
@@ -34,6 +34,7 @@ export interface Place {
   d: number;
   turn: 0 | 1;
   gate: Cell; // pole drogi przed bramą
+  sprite: string; // nazwa obrazka bez obrotu
 }
 export interface Deco {
   sprite: string;
@@ -96,7 +97,7 @@ function attempt(id: number, seed: number): MapData | null {
   const fromAB = (a: number, b: number): Cell => (seaSide ? [b, a] : [a, b]);
   const base = n - rng.range(21, 25);
   const coast = (a: number) => base + (fbm(seed + 5, a * 0.045, 3.3) - 0.5) * 16 + (fbm(seed + 6, a * 0.2, 7.1, 2) - 0.5) * 3;
-  const lakes = Array.from({ length: rng.int(4, 7) }, () => ({ x: rng.range(14, n - 14), y: rng.range(14, n - 14), r: rng.range(3.5, 7.5), s: rng.range(0.6, 1.5) }));
+  const lakes = Array.from({ length: rng.int(9, 14) }, () => ({ x: rng.range(14, n - 14), y: rng.range(14, n - 14), r: rng.range(3.5, 8.5), s: rng.range(0.6, 1.5) }));
   const river: Cell[] = [];
   {
     let a = rng.range(n * 0.25, n * 0.75);
@@ -140,14 +141,13 @@ function attempt(id: number, seed: number): MapData | null {
   };
 
   // --- położenie miast ----------------------------------------------------------------
-  const order: CityKind[] = ['port', 'capital', 'industry', 'mining', 'farming', 'forest'];
   const spots: { kind: CityKind; x: number; y: number }[] = [];
   let quay = { x: 0, y: 0 };
-  for (const kind of order) {
+  for (const kind of CITY_ORDER) {
     const r = CITIES[kind].radius;
     let best: Cell | null = null;
     let score = -Infinity;
-    for (let t = 0; t < 260; t++) {
+    for (let t = 0; t < 320; t++) {
       let x: number;
       let y: number;
       if (kind === 'port') {
@@ -201,7 +201,7 @@ function attempt(id: number, seed: number): MapData | null {
     // brama od strony lądu
     const [gx, gy] = fromAB(a0 + 2, b0 - 1);
     if (!dry(gx, gy)) return null;
-    places.push({ id: 'port', type: 'port', city: 0, x: px, y: py, w, d, turn: turnOf, gate: [gx, gy] });
+    places.push({ id: 'port', type: 'port', city: 0, x: px, y: py, w, d, turn: turnOf, gate: [gx, gy], sprite: 'port' });
     const [qx, qy] = fromAB(a0 + 2.5, b0 + 4);
     quay = { x: qx, y: qy };
   }
@@ -213,6 +213,11 @@ function attempt(id: number, seed: number): MapData | null {
     mask[at(...b)]! |= 1 << opp(d);
   };
   const cities: City[] = [];
+  const count: Record<string, number> = {};
+  const addPlace = (type: SiteType, city: number, x: number, y: number, w: number, d: number, at0: { turn: 0 | 1; gate: Cell }) => {
+    const k = (count[type] = (count[type] ?? 0) + 1);
+    places.push({ id: `${type}${k}`, type, city, x, y, w, d, ...at0, sprite: type === 'kiosk' ? `kiosk${1 + (k % KIOSKS)}` : type });
+  };
   for (const [id, s] of spots.entries()) {
     const prof = CITIES[s.kind];
     const R = prof.radius;
@@ -253,7 +258,7 @@ function attempt(id: number, seed: number): MapData | null {
       street[q] = 0;
       road[o]! &= ~(1 << opp(d));
     }
-    const city: City = { id, kind: s.kind, name: rng.pick(NAMES[s.kind]), x: s.x, y: s.y, radius: R, lots: [] };
+    const city: City = { id, kind: s.kind, name: rng.pick(NAMES[s.kind].filter((q) => !cities.some((c) => c.name === q))), x: s.x, y: s.y, radius: R, lots: [] };
     cities.push(city);
     // przedłużenia ulic zostają wolne, żeby drogi miały którędy wyjechać z miasta
     for (let y = s.y - R - 6; y <= s.y + R + 6; y++) for (let x = s.x - R - 6; x <= s.x + R + 6; x++) {
@@ -267,14 +272,25 @@ function attempt(id: number, seed: number): MapData | null {
       for (let j = 0; j < d; j++) if (isRoad(x - 1, y + j)) return { turn: 1, gate: [x - 1, y + j] };
       return null;
     };
-    // dom handlowy gracza jak najbliżej rynku
+    // punkty handlowe i działka pod siedzibę firmy: od rynku po obrzeża
     const cells: Cell[] = [];
     for (let y = s.y - R - 4; y <= s.y + R + 4; y++) for (let x = s.x - R - 4; x <= s.x + R + 4; x++) if (inside(x, y) && shape(x, y) < 1.12) cells.push([x, y]);
     cells.sort((a, b) => shape(...a) - shape(...b));
-    const store = cells.find(([x, y]) => freeRect(x, y, 2, 2) && front(x, y, 2, 2));
-    if (!store) return null;
-    mark(...store, 2, 2, PLACE);
-    places.push({ id: `store${id}`, type: 'store', city: id, x: store[0], y: store[1], w: 2, d: 2, ...front(...store, 2, 2)! });
+    const trade: [SiteType, number][] = [['hq', 0.16]];
+    const reach: Partial<Record<SiteType, number>> = { store: 0.02, supermarket: 0.3, carshop: 0.62, kiosk: 0.12 };
+    for (const type of RETAILERS) {
+      const many = prof.shops[type] ?? 0;
+      if (type !== 'mall') for (let k = 0; k < many; k++) trade.push([type, reach[type]! + (k / many) * (0.85 - reach[type]!)]);
+    }
+    trade.sort((a, b) => FOOT[b[0]][0] - FOOT[a[0]][0]);
+    for (const [type, r0] of trade) {
+      const [w, d] = FOOT[type];
+      const from = Math.max(0, cells.findIndex(([x, y]) => shape(x, y) > r0));
+      const spot = [...cells.slice(from), ...cells.slice(0, from).reverse()].find(([x, y]) => freeRect(x, y, w, d) && front(x, y, w, d));
+      if (!spot) return null;
+      mark(...spot, w, d, PLACE);
+      addPlace(type, id, ...spot, w, d, front(...spot, w, d)!);
+    }
 
     const put = (x: number, y: number, w: number, d: number, use: Lot['use']) => {
       const f = front(x, y, w, d);
@@ -284,9 +300,9 @@ function attempt(id: number, seed: number): MapData | null {
       city.lots.push({ x, y, w, d, turn: f.turn, rank: Math.max(0, rank), use });
       return true;
     };
-    const special: [Lot['use'], number, number, number][] = [['town_hall', 2, 2, 0.15], ['church', 2, 2, 0.35], ['school', 2, 2, 0.55], ['gas_station', 2, 1, 0.8], ['supermarket', 2, 2, 0.6]];
+    const special: [Lot['use'], number, number, number][] = [['town_hall', 2, 2, 0.15], ['church', 2, 2, 0.35], ['school', 2, 2, 0.55], ['gas_station', 2, 1, 0.8]];
     if (prof.full > 40_000) special.push(['hospital', 3, 2, 0.6], ['stadium', 3, 3, 0.7]);
-    if (s.kind === 'capital') special.push(['school', 2, 2, 0.8], ['church', 2, 2, 0.75], ['supermarket', 2, 2, 0.85]);
+    if (s.kind === 'capital') special.push(['school', 2, 2, 0.8], ['church', 2, 2, 0.75], ['gas_station', 2, 1, 0.6]);
     for (const [use, w, d, r0] of special) {
       const from = cells.findIndex(([x, y]) => shape(x, y) > r0);
       for (const [x, y] of cells.slice(Math.max(0, from))) {
@@ -341,7 +357,7 @@ function attempt(id: number, seed: number): MapData | null {
         track.forEach((q) => (used[at(...q)] = BLOCK));
         seeRail.push({ cells: track, city: c.id });
         stops.push(track[5]!);
-        stations.push({ id: `station${c.id}`, type: 'station', city: c.id, x: cx, y: cy, w, d, turn, gate: turn ? [cx + w, cy + 2] : [cx + 2, cy + d] });
+        stations.push({ id: `station${c.id}`, type: 'station', city: c.id, x: cx, y: cy, w, d, turn, gate: turn ? [cx + w, cy + 2] : [cx + 2, cy + d], sprite: 'station' });
         used[at(...stations[stations.length - 1]!.gate)] = BLOCK;
         done = true;
       }
@@ -350,15 +366,10 @@ function attempt(id: number, seed: number): MapData | null {
   }
 
   // --- zakłady wokół miast --------------------------------------------------------------------
-  const wanted: [SiteType, CityKind][] = [
-    ['coal', 'mining'], ['iron', 'mining'], ['steel', 'industry'], ['tools', 'industry'], ['farm', 'farming'], ['farm', 'farming'], ['mill', 'farming'],
-    ['sawmill', 'forest'], ['sawmill', 'forest'], ['furniture', 'port'], ['mill', 'capital'], ['farm', 'capital'], ['furniture', 'forest'], ['coal', 'industry'], ['tools', 'capital'],
-  ];
-  const count: Record<string, number> = {};
-  for (const [type, kind] of wanted) {
-    const c = cities.find((q) => q.kind === kind)!;
+  const wanted = cities.flatMap((c) => [...Array<SiteType>(CITIES[c.kind].shops.mall ?? 0).fill('mall'), ...CITIES[c.kind].sites].map((type) => [type, c] as const));
+  for (const [type, c] of wanted) {
     let done = false;
-    for (let r = c.radius + 1; r < c.radius + 17 && !done; r += 0.5) {
+    for (let r = c.radius + (type === 'mall' ? -1 : 1); r < c.radius + 19 && !done; r += 0.5) {
       const start = rng.range(0, 6.28);
       for (let k = 0; k < 30 && !done; k++) {
         const ang = start + (k / 30) * Math.PI * 2;
@@ -371,8 +382,7 @@ function attempt(id: number, seed: number): MapData | null {
         const gate: Cell = turn ? [x + w, y + (d >> 1)] : [x + (w >> 1), y + d];
         mark(x, y, w, d, PLACE);
         used[at(...gate)] = BLOCK;
-        count[type] = (count[type] ?? 0) + 1;
-        places.push({ id: `${type}${count[type]}`, type, city: c.id, x, y, w, d, turn, gate });
+        addPlace(type, c.id, x, y, w, d, { turn, gate });
         done = true;
       }
     }
@@ -492,7 +502,7 @@ function attempt(id: number, seed: number): MapData | null {
       fields.push({ sprite: `${crop}_${turn}`, x, y });
     }
   };
-  for (const p of places.filter((q) => q.type === 'farm')) for (let k = 0; k < 26; k++) patch(p.x + rng.int(-10, 9), p.y + rng.int(-10, 9));
+  for (const p of places.filter((q) => q.type === 'farm' || q.type === 'dairy')) for (let k = 0; k < 26; k++) patch(p.x + rng.int(-10, 9), p.y + rng.int(-10, 9));
   for (const c of cities) for (let k = 0; k < (c.kind === 'farming' ? 60 : 22); k++) {
     const a = rng.range(0, 6.28);
     const r = c.radius + rng.range(3, 17);

@@ -1,4 +1,6 @@
 // Atlas obrazków z Blendera (blender/sprites/pack.py).
+import { FOOT, KIOSKS } from '../world/catalog';
+
 export const ASSETS = `${import.meta.env.BASE_URL}assets/`;
 
 export type Box = [layer: number, u: number, v: number, w: number, h: number];
@@ -52,27 +54,63 @@ export async function loadAssets(progress: (part: number) => void): Promise<{ at
   return { atlas, images: { atlas: a, shadow, ground } };
 }
 
-/** Miniatury do paneli, wycięte z atlasu: zakłady, stacja, pojazdy i widok miast. */
-export function makeThumbs(atlas: Atlas, images: Images): Record<string, string> {
-  const out: Record<string, string> = {};
-  const q = images.atlas[0]!.width / atlas.size;
-  const draw = (name: string, w: number, h: number, box: readonly number[], fill: number, bg: string | null) => {
+/** Purpura z Blendera względem najjaśniejszej składowej. */
+const KEY = [0.95, 0.476, 1];
+
+/** Miniatury do paneli, wycięte z atlasu: zakłady, sklepy i pojazdy, w kolorze wybranej firmy. */
+export class Thumbs {
+  private readonly raw = new Map<string, HTMLCanvasElement>();
+  private readonly done = new Map<string, string>();
+
+  constructor(atlas: Atlas, images: Images) {
+    const q = images.atlas[0]!.width / atlas.size;
+    const cut = (name: string, w: number, h: number, box: readonly number[], fill: number) => {
+      const c = document.createElement('canvas');
+      c.width = w;
+      c.height = h;
+      const g = c.getContext('2d', { willReadFrequently: true })!;
+      const [layer, u, v, bw, bh] = box as [number, number, number, number, number];
+      const k = Math.min((w * fill) / bw, (h * fill) / bh);
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(images.atlas[layer]!, u * q, v * q, bw * q, bh * q, (w - bw * k) / 2, (h - bh * k) / 2, bw * k, bh * k);
+      this.raw.set(name, c);
+    };
+    for (const s of [...Object.keys(FOOT).filter((t) => t !== 'kiosk'), ...Array.from({ length: KIOSKS }, (_, i) => `kiosk${i + 1}`)]) {
+      const sp = atlas.sprites[`${s}_0`];
+      if (sp) cut(s, 480, 240, sp.box, 0.94);
+    }
+    for (const [name, s] of Object.entries(atlas.sheets)) if (/^(truck|loco)/.test(name)) cut(name, 180, 90, s.frames[0]!, 0.94);
+  }
+
+  get(name: string, color = '#8b9298'): string {
+    const key = name + color;
+    const had = this.done.get(key);
+    if (had !== undefined) return had;
+    const src = this.raw.get(name);
+    if (!src) return '';
+    const { width: w, height: h } = src;
+    const img = src.getContext('2d')!.getImageData(0, 0, w, h);
+    const d = img.data;
+    const t = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255);
+    // to samo przemalowanie co w shaderze (gl.ts)
+    for (let i = 0; i < d.length; i += 4) {
+      const top = Math.max(d[i]!, d[i + 2]!);
+      const k = Math.min(1, Math.max(0, (Math.min(d[i]!, d[i + 2]!) - d[i + 1]!) / Math.max(top, 3) / 0.476));
+      if (k > 0) for (let j = 0; j < 3; j++) d[i + j] = d[i + j]! + k * top * (t[j]! * 1.15 - KEY[j]!);
+    }
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;
     const g = c.getContext('2d')!;
-    if (bg) {
-      g.fillStyle = bg;
+    g.putImageData(img, 0, 0);
+    const site = w > 200;
+    if (site) {
+      g.globalCompositeOperation = 'destination-over';
+      g.fillStyle = '#7d9159';
       g.fillRect(0, 0, w, h);
     }
-    const [layer, u, v, bw, bh] = box as [number, number, number, number, number];
-    const k = Math.min((w * fill) / bw, (h * fill) / bh);
-    g.imageSmoothingQuality = 'high';
-    g.drawImage(images.atlas[layer]!, u * q, v * q, bw * q, bh * q, (w - bw * k) / 2, (h - bh * k) / 2, bw * k, bh * k);
-    out[name] = c.toDataURL(bg ? 'image/jpeg' : 'image/png', 0.88);
-  };
-  const sites = ['farm', 'mill', 'sawmill', 'furniture', 'coal', 'iron', 'steel', 'tools', 'store', 'port', 'station'];
-  for (const s of sites) if (atlas.sprites[`${s}_0`]) draw(s, 640, 320, atlas.sprites[`${s}_0`]!.box, 0.96, '#7d9159');
-  for (const [name, s] of Object.entries(atlas.sheets)) if (/^(truck|loco)/.test(name)) draw(name, 180, 90, s.frames[0]!, 0.94, null);
-  return out;
+    const url = c.toDataURL(site ? 'image/jpeg' : 'image/png', 0.88);
+    this.done.set(key, url);
+    return url;
+  }
 }

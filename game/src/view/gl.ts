@@ -5,8 +5,12 @@ import type { Atlas, Images } from './assets';
 /** Rozmiar pola na ekranie przy skali 1. */
 export const HW = 96;
 export const HH = 48;
-/** Liczb na jeden obrazek: x, y, szer., wys., u, v, szer. i wys. w atlasie, warstwa, krycie, jasność. */
-export const STRIDE = 11;
+/**
+ * Liczb na jeden obrazek: x, y, szer., wys., u, v, szer. i wys. w atlasie, warstwa, krycie, jasność, kolor firmy (r, g, b) i tryb.
+ * Tryb 0: zwykły obrazek, 1: elementy firmowe przemalowane na kolor firmy, 2: obrys w tym kolorze
+ * (wtedy zamiast krycia i jasności: przesunięcie paska w obrazku i pełna szerokość obrazka).
+ */
+export const STRIDE = 15;
 
 const COMMON = `#version 300 es
 precision highp float;
@@ -19,22 +23,63 @@ layout(location=0) in vec2 aPos;
 layout(location=1) in vec4 aDst;
 layout(location=2) in vec4 aSrc;
 layout(location=3) in vec3 aMisc;
+layout(location=4) in vec4 aTint;
 uniform float uSize;
+uniform float uLine;  // grubość obrysu w pikselach świata
 out vec3 vUv;
 out vec2 vMisc;
+flat out vec4 vTint;
+flat out vec4 vBox;
 void main() {
-  vec2 p = (aDst.xy + aPos * aDst.zw - uCam.xy) * uCam.z / uView * 2.0;
-  vUv = vec3((aSrc.xy + aPos * aSrc.zw) / uSize, aMisc.x);
+  vec2 q = aPos * aDst.zw;
+  vec2 t = aPos * aSrc.zw;
+  if (aTint.a > 1.5) {
+    // obrys wystaje poza obrazek, ale nie na styku dwóch pasków tego samego budynku
+    vec2 grow = (aPos * 2.0 - 1.0) * uLine;
+    if (aPos.x < 0.5 ? aMisc.y > 0.5 : aMisc.y + aSrc.z < aMisc.z - 0.5) grow.x = 0.0;
+    q += grow;
+    t += grow;
+    vBox = vec4(aSrc.x - aMisc.y, aSrc.y, aSrc.x - aMisc.y + aMisc.z, aSrc.y + aSrc.w);
+  } else vBox = vec4(0.0);
+  vec2 p = (aDst.xy + q - uCam.xy) * uCam.z / uView * 2.0;
+  vUv = vec3((aSrc.xy + t) / uSize, aMisc.x);
   vMisc = aMisc.yz;
+  vTint = aTint;
   gl_Position = vec4(p.x, -p.y, 0.0, 1.0);
 }`;
 const SPRITE_FS = `${COMMON}
 uniform sampler2DArray uTex;
+uniform float uSize;
+uniform float uLine;
+uniform float uLod;
 in vec3 vUv;
 in vec2 vMisc;
+flat in vec4 vTint;
+flat in vec4 vBox;
 out vec4 o;
+float solid(vec2 at) {
+  if (at.x < vBox.x || at.y < vBox.y || at.x > vBox.z || at.y > vBox.w) return 0.0;
+  return textureLod(uTex, vec3(at / uSize, vUv.z), uLod).a;
+}
 void main() {
+  if (vTint.a > 1.5) {
+    vec2 at = vUv.xy * uSize;
+    float a = 0.0;
+    for (int i = 0; i < 12; i++) {
+      float w = float(i) * 0.5236;
+      a = max(a, solid(at + vec2(cos(w), sin(w)) * uLine * 0.92));
+    }
+    o = vec4(vTint.rgb, 1.0) * smoothstep(0.3, 0.7, a) * (1.0 - solid(at));
+    return;
+  }
   vec4 c = texture(uTex, vUv, -0.4);
+  if (vTint.a > 0.5 && c.a > 0.01) {
+    // purpura z Blendera oznacza kolor firmy; zostaje jej światło i cień
+    vec3 p = c.rgb / c.a;
+    float top = max(p.r, p.b);
+    float key = clamp((min(p.r, p.b) - p.g) / max(top, 0.01) / 0.476, 0.0, 1.0);
+    c.rgb = clamp(p + key * top * (vTint.rgb * 1.15 - vec3(0.95, 0.476, 1.0)), 0.0, 1.0) * c.a;
+  }
   o = vec4(c.rgb * vMisc.y, c.a) * vMisc.x;
 }`;
 const SHADOW_FS = `${COMMON}
@@ -128,7 +173,7 @@ class Batch {
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
-    for (const [loc, size, off] of [[1, 4, 0], [2, 4, 4], [3, 3, 8]] as const) {
+    for (const [loc, size, off] of [[1, 4, 0], [2, 4, 4], [3, 3, 8], [4, 4, 11]] as const) {
       gl.enableVertexAttribArray(loc);
       gl.vertexAttribPointer(loc, size, gl.FLOAT, false, STRIDE * 4, off * 4);
       gl.vertexAttribDivisor(loc, 1);
@@ -161,11 +206,14 @@ export class Renderer {
   private readonly fbo: WebGLFramebuffer;
   private mask = [0, 0];
   private n = 1;
+  /** Rozmiar atlasu na karcie względem oryginału: 1 albo 0,5 na telefonach. */
+  private readonly detail: number;
 
   constructor(readonly canvas: HTMLCanvasElement, private readonly atlas: Atlas, images: Images) {
     const gl = canvas.getContext('webgl2', { alpha: false, antialias: false, powerPreference: 'high-performance' });
     if (!gl) throw new Error('Brak WebGL 2');
     this.gl = gl;
+    this.detail = images.atlas[0]!.width / atlas.size;
     const compile = (vs: string, fs: string) => {
       const p = gl.createProgram()!;
       for (const [type, src] of [[gl.VERTEX_SHADER, vs], [gl.FRAGMENT_SHADER, fs]] as const) {
@@ -322,6 +370,9 @@ export class Renderer {
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
     u = this.use('sprite', cam, w, h);
     gl.uniform1f(u('uSize'), this.atlas.size);
+    const line = Math.min(16, Math.max(2.5, (3 * (globalThis.devicePixelRatio || 1)) / cam.zoom));
+    gl.uniform1f(u('uLine'), line);
+    gl.uniform1f(u('uLod'), Math.max(0, Math.log2((this.detail / cam.zoom))));
     this.bind(0, A, this.tex.atlas);
     this.objects.draw();
     // 6. cienie chmur

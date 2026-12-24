@@ -21,9 +21,10 @@ ap.add_argument("--force", action="store_true")
 args = ap.parse_args()
 
 import city  # noqa: E402
+import firms  # noqa: E402
 import works  # noqa: E402
 
-ITEMS = {**city.ITEMS, **works.ITEMS}
+ITEMS = {**city.ITEMS, **works.ITEMS, **firms.ITEMS}
 
 os.makedirs(args.out, exist_ok=True)
 sc = studio.reset()

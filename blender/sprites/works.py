@@ -405,11 +405,11 @@ def tools(g, k):
 
 @item("site", 2, 2)
 def store(g, k):
-    """Dom handlowy gracza."""
+    """Dom handlowy; markizy, szyldy i flagi w kolorze KEY z firms.py."""
     lot(g, 2, 2, "pave")
     b = (1.4, 2.6, 22.6, 22)
     wall, gold = mat("stone", "#ddd0b6"), mat("flat", "#a07c3a", 0.35, 0.6)
-    walls(g, b, 0, lambda W: W.shop(0, 5.4, ["#8e1f2c"], bay=4.4, awning=1, wall=wall))
+    walls(g, b, 0, lambda W: W.shop(0, 5.4, ["#e000e0"], bay=4.4, awning=1, wall=wall))
     gl = mat("glass", "#35505f", 2)
 
     def side(W):
@@ -418,7 +418,7 @@ def store(g, k):
         for i in range(n + 1):
             u = i * (W.w - 0.7) / n
             W.slab(u, 5.4, u + 0.7, 18, 0.35, wall)
-        W.slab(W.w * 0.22, 15.6, W.w * 0.78, 17.3, 0.5, mat("flat", "#8e1f2c", 0.5))
+        W.slab(W.w * 0.22, 15.6, W.w * 0.78, 17.3, 0.5, mat("flat", "#e000e0", 0.5))
         W.slab(W.w * 0.27, 16.0, W.w * 0.73, 16.9, 0.56, mat("flat", "#f6eedd", 0.4))
     walls(g, b, 5.4, side)
     cornice(g, b, 17.8, wall, 0.6, 0.9)
@@ -428,7 +428,7 @@ def store(g, k):
     rooftop(g, (1.4, 16, 22.6, 22), 18, 1.5)
     for x in (3, 21):
         g.beam((x, 3.2, 18.8), (x, 3.2, 24), 0.12, gold)
-        g.quad([(x, 3.2, 22.4), (x + 2, 3.2, 22.4), (x + 2, 3.2, 23.8), (x, 3.2, 23.8)], mat("flat", "#8e1f2c", 0.7))
+        g.quad([(x, 3.2, 22.4), (x + 2, 3.2, 22.4), (x + 2, 3.2, 23.8), (x, 3.2, 23.8)], mat("flat", "#e000e0", 0.7))
     for x in (2, 9, 15, 22):
         tree(g, x, 1.1, 4.6, "linden")
 

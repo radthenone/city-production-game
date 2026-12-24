@@ -10,6 +10,17 @@ import { HH, HW, STRIDE, type Camera } from './gl';
 export const px = (x: number, y: number) => (x - y) * HW;
 export const py = (x: number, y: number) => (x + y) * HH;
 
+/** Kolor firmy jako trzy liczby 0..1. */
+export type Tint = readonly [number, number, number];
+const tints = new Map<string, Tint>();
+export function tint(hex: string): Tint {
+  let t = tints.get(hex);
+  if (!t) tints.set(hex, (t = [1, 3, 5].map((i) => parseInt(hex.slice(i, i + 2), 16) / 255) as unknown as Tint));
+  return t;
+}
+/** Szyldy i markizy budynków, które nie należą do żadnej firmy. */
+const NOBODY = tint('#8b9298');
+
 /** Rosnąca lista obrazków z kluczem głębokości. */
 export class List {
   data: Float32Array;
@@ -21,7 +32,7 @@ export class List {
     this.keys = new Float32Array(cap);
   }
 
-  add(key: number, x: number, y: number, w: number, h: number, u: number, v: number, uw: number, vh: number, layer: number, alpha = 1, light = 1): void {
+  add(key: number, x: number, y: number, w: number, h: number, u: number, v: number, uw: number, vh: number, layer: number, alpha = 1, light = 1, color: Tint | null = null, mode = 1): void {
     if (this.n === this.keys.length) {
       const d = new Float32Array(this.data.length * 2);
       d.set(this.data);
@@ -36,6 +47,9 @@ export class List {
     D[o] = x; D[o + 1] = y; D[o + 2] = w; D[o + 3] = h;
     D[o + 4] = u; D[o + 5] = v; D[o + 6] = uw; D[o + 7] = vh;
     D[o + 8] = layer; D[o + 9] = alpha; D[o + 10] = light;
+    if (color) {
+      D[o + 11] = color[0]; D[o + 12] = color[1]; D[o + 13] = color[2]; D[o + 14] = mode;
+    } else D[o + 14] = 0;
   }
 
   sort(): void {
@@ -90,7 +104,7 @@ export function buildingsOn(city: City, lot: Lot, population: number, seed: numb
 
 /** Miejsca, z których leci dym: metry na działce i wysokość. */
 const STACKS: Record<string, [number, number, number][]> = {
-  steel: [[8, 46.4, 34], [16, 46.4, 34], [24, 46.4, 34], [48, 34, 30]],
+  chem: [[40, 27, 26]], electro: [], steel: [[8, 46.4, 34], [16, 46.4, 34], [24, 46.4, 34], [48, 34, 30]],
   coal: [[42, 42, 28]], iron: [[42, 42, 28]], mill: [[9.8, 10.4, 15]], tools: [[21, 11, 26]],
 };
 const HEIGHT = 9.798; // pikseli na metr w górę
@@ -139,13 +153,14 @@ export class Scene {
   }
 
   /** Budynek tniemy na pionowe paski szerokości pół pola, a każdy dostaje głębokość swojej przedniej krawędzi. */
-  private block(name: string, x: number, y: number, light = 1): void {
+  private block(name: string, x: number, y: number, light = 1, color: Tint | null = null, outline = false): void {
     const s = this.atlas.sprites[name];
     if (!s) return;
     this.shadow(name, x, y);
     const [layer, u, v, w, h] = s.box;
     if (s.w + s.d === 2) {
-      this.fixed.add(x + y + 1.49, px(x, y) + s.x, py(x, y) + s.y, w, h, u, v, w, h, layer, 1, light);
+      if (outline) this.fixed.add(x + y + 1.49, px(x, y) + s.x, py(x, y) + s.y, w, h, u, v, w, h, layer, 0, w, color, 2);
+      this.fixed.add(x + y + 1.49, px(x, y) + s.x, py(x, y) + s.y, w, h, u, v, w, h, layer, 1, light, color);
       return;
     }
     const X = px(x, y);
@@ -156,7 +171,9 @@ export class Scene {
       if (b <= a) continue;
       const c = k + 0.5;
       const front = s.d + c <= s.w ? s.d + c + s.d : s.w + s.w - c;
-      this.fixed.add(x + y + front - 0.01, X + a, Y, b - a, h, u + a - s.x, v, b - a, h, layer, 1, light);
+      const key = x + y + front - 0.01;
+      if (outline) this.fixed.add(key, X + a, Y, b - a, h, u + a - s.x, v, b - a, h, layer, a - s.x, w, color, 2);
+      this.fixed.add(key, X + a, Y, b - a, h, u + a - s.x, v, b - a, h, layer, 1, light, color);
     }
   }
 
@@ -179,10 +196,10 @@ export class Scene {
     g.sort();
   }
 
-  /** Buduje od nowa listę nieruchomych obiektów; tylko gdy miasto urosło albo gracz coś kupił. */
-  refresh(populations: number[], owned: (id: string) => boolean): boolean {
-    const mark = `${this.map.places.filter((p) => owned(p.id)).map((p) => p.id).join()}|${this.glow}`;
-    const grew = populations.some((p, i) => !this.pops[i] || Math.abs(p / this.pops[i]! - 1) > 0.012);
+  /** Buduje od nowa listę nieruchomych obiektów; tylko gdy miasto urosło albo punkt zmienił właściciela. */
+  refresh(populations: number[], mark: string, owner: (id: string) => string | null): boolean {
+    mark += `|${this.glow}`;
+    const grew = populations.some((p, i) => !this.pops[i] || Math.abs(p / this.pops[i]! - 1) > 0.02);
     if (!grew && mark === this.owned) return false;
     this.owned = mark;
     this.pops = [...populations];
@@ -193,10 +210,11 @@ export class Scene {
     for (const f of map.fields) if (f.sprite.startsWith('orchard')) this.block(f.sprite, f.x, f.y);
     for (const p of [...map.places, ...map.stations] as Place[]) {
       const light = this.glow === p.id ? 1.28 : 1;
-      if (p.type === 'store' && !owned(p.id)) {
-        // wolna parcela pod dom handlowy
+      const color = p.type === 'station' ? null : owner(p.id);
+      if (p.type === 'hq' && !color) {
+        // plac, na którym żadna firma nie ma siedziby
         for (let j = 0; j < 2; j++) for (let i = 0; i < 2; i++) this.block((i + j) % 2 ? 'park1_0' : 'plaza_0', p.x + i, p.y + j, light);
-      } else this.block(`${p.type}_${p.turn}`, p.x, p.y, light);
+      } else this.block(`${p.sprite}_${p.turn}`, p.x, p.y, light, color ? tint(color) : NOBODY, !!color);
     }
     for (const c of map.cities) for (const l of c.lots) for (const b of buildingsOn(c, l, populations[c.id]!, map.seed)) this.block(b.sprite, b.x, b.y);
     // latarnie i drzewa przy ulicach
@@ -224,13 +242,13 @@ export class Scene {
     return true;
   }
 
-  frame(sheet: Sheet, list: List, x: number, y: number, heading: number, light = 1, index?: number, lift = 0): void {
+  frame(sheet: Sheet, list: List, x: number, y: number, heading: number, light = 1, index?: number, lift = 0, color: Tint | null = null): void {
     const n = sheet.dirs;
     const d = ((Math.round((heading / (2 * Math.PI)) * n) % n) + n) % n;
     const f = sheet.frames[index ?? d]!;
     const tx = x / TILE;
     const ty = y / TILE;
-    list.add(tx + ty + lift, px(tx, ty) + f[5], py(tx, ty) + f[6], f[3], f[4], f[1], f[2], f[3], f[4], f[0], 1, light);
+    list.add(tx + ty + lift, px(tx, ty) + f[5], py(tx, ty) + f[6], f[3], f[4], f[1], f[2], f[3], f[4], f[0], 1, light, color);
   }
 
   /** Składa widoczne obiekty nieruchome i ruchome w jedną listę od najdalszych do najbliższych. */

@@ -5,10 +5,10 @@ import type { MapData } from '../world/gen';
 import { TILE } from '../world/route';
 import type { Atlas } from './assets';
 import { HH, HW } from './gl';
-import { List, px, py, type Scene } from './scene';
+import { List, px, py, tint, type Scene } from './scene';
 
 const WAGON: Record<Product, string> = {
-  grain: 'wagon_hopper', coal: 'wagon_hopper', ore: 'wagon_hopper', wood: 'wagon_open', steel: 'wagon_open', bread: 'wagon_van', furniture: 'wagon_van', tools: 'wagon_van',
+  milk: 'wagon_van', oil: 'wagon_tank', plastic: 'wagon_van', tv: 'wagon_van', car: 'wagon_open', grain: 'wagon_hopper', coal: 'wagon_hopper', ore: 'wagon_hopper', wood: 'wagon_open', steel: 'wagon_open', bread: 'wagon_van', furniture: 'wagon_van', tools: 'wagon_van',
 };
 
 /** Dopisuje pojazdy do listy obrazków i zwraca miejsca, z których leci para parowozów. */
@@ -20,7 +20,7 @@ export function drawVehicles(sim: Sim, atlas: Atlas, scene: Scene, list: List): 
     if (!loco) continue;
     const path = sim.path(v);
     const p = path.at(v.s);
-    scene.frame(loco, list, p.x, p.y, p.heading);
+    scene.frame(loco, list, p.x, p.y, p.heading, 1, undefined, 0, def.rail ? null : tint(sim.company(v.owner).color)); // pociągi są ogólnokrajowe
     if (v.kind === 'loco_steam' && v.moving) steam.push({ x: p.x + Math.cos(p.heading) * 4, y: p.y + Math.sin(p.heading) * 4 });
     const wagon = atlas.sheets[WAGON[v.product]];
     if (!def.wagons || !wagon) continue;
@@ -54,7 +54,7 @@ export function pickPlace(map: MapData, atlas: Atlas, p: { x: number; y: number 
   let best: string | null = null;
   let front = -1;
   for (const s of map.places) {
-    const sprite = atlas.sprites[`${s.type}_${s.turn}`] ?? atlas.sprites[`${s.type}_0`];
+    const sprite = atlas.sprites[`${s.sprite}_${s.turn}`];
     const rise = sprite ? Math.max(0, -sprite.y) * 0.75 : 80;
     for (let z = 0; z <= rise; z += 12) {
       const a = p.x / HW;

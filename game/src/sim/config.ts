@@ -1,23 +1,28 @@
-// Liczby gry w jednym miejscu: towary, zakłady, pojazdy, funkcje miast.
+// Liczby gry w jednym miejscu: towary, zakłady, sklepy, pojazdy, funkcje miast, konkurenci.
 import type { CityKind, SiteType } from '../world/catalog';
 
-export type Product = 'grain' | 'wood' | 'coal' | 'ore' | 'steel' | 'bread' | 'furniture' | 'tools';
-export type Retail = 'bread' | 'furniture' | 'tools';
+export type Product = 'grain' | 'milk' | 'wood' | 'coal' | 'ore' | 'oil' | 'steel' | 'plastic' | 'bread' | 'furniture' | 'tools' | 'tv' | 'car';
+export type Retail = 'bread' | 'milk' | 'furniture' | 'tools' | 'tv' | 'car';
 export type VehicleKind = 'truck_small' | 'truck_big' | 'loco_steam' | 'loco_diesel';
 
 export const PRODUCTS: Record<Product, { name: string; export: number; color: string }> = {
   grain: { name: 'Zboże', export: 210, color: '#d9a93a' },
+  milk: { name: 'Mleko', export: 520, color: '#8fb4cc' },
   bread: { name: 'Pieczywo', export: 760, color: '#c4803d' },
   wood: { name: 'Drewno', export: 230, color: '#8a6238' },
   furniture: { name: 'Meble', export: 1150, color: '#a5533c' },
   coal: { name: 'Węgiel', export: 180, color: '#3b3f47' },
   ore: { name: 'Ruda', export: 200, color: '#a8583a' },
-  steel: { name: 'Stal', export: 1500, color: '#7f93a6' },
+  steel: { name: 'Blacha i stal', export: 1500, color: '#7f93a6' },
   tools: { name: 'Narzędzia', export: 2700, color: '#3f7f8c' },
+  oil: { name: 'Ropa', export: 260, color: '#4a3b52' },
+  plastic: { name: 'Plastik', export: 820, color: '#c95d8c' },
+  tv: { name: 'Telewizory', export: 3300, color: '#4c5fb0' },
+  car: { name: 'Samochody', export: 5400, color: '#b3282d' },
 };
 export const PRODUCT_IDS = Object.keys(PRODUCTS) as Product[];
 /** Surowce, które można sprowadzić statkiem, i narzut na cenę eksportową. */
-export const IMPORTS: Product[] = ['grain', 'wood', 'coal', 'ore', 'steel'];
+export const IMPORTS: Product[] = ['grain', 'wood', 'coal', 'ore', 'oil', 'steel', 'plastic'];
 export const IMPORT_MARKUP = 1.6;
 
 export interface SiteDef {
@@ -26,29 +31,45 @@ export interface SiteDef {
   upkeep: number; // zł na dzień
   recipe?: { in: Partial<Record<Product, number>>; out: Product; rate: number }; // rate = t na dzień
   accepts: Product[];
+  /** Tylko handel: siła przyciągania klientów i pojemność magazynu na towar. */
+  pull?: number;
+  store?: number;
   text: string;
 }
 export const SITES: Record<SiteType, SiteDef> = {
   farm: { name: 'Farma', price: 70_000, upkeep: 60, recipe: { in: {}, out: 'grain', rate: 1.8 }, accepts: [], text: 'Uprawia zboże na okolicznych polach.' },
+  dairy: { name: 'Farma mleczna', price: 95_000, upkeep: 100, recipe: { in: {}, out: 'milk', rate: 1.6 }, accepts: [], text: 'Mleko prosto od krów, gotowe do sprzedaży w sklepie.' },
   mill: { name: 'Młyn i piekarnia', price: 85_000, upkeep: 90, recipe: { in: { grain: 1 }, out: 'bread', rate: 1.8 }, accepts: ['grain'], text: 'Miele zboże i wypieka pieczywo.' },
   sawmill: { name: 'Tartak', price: 75_000, upkeep: 70, recipe: { in: {}, out: 'wood', rate: 1.8 }, accepts: [], text: 'Wycina las i tnie drewno na deski.' },
   furniture: { name: 'Fabryka mebli', price: 120_000, upkeep: 130, recipe: { in: { wood: 1 }, out: 'furniture', rate: 1.6 }, accepts: ['wood'], text: 'Z drewna robi meble, najchętniej kupowane w stolicy.' },
   coal: { name: 'Kopalnia węgla', price: 110_000, upkeep: 110, recipe: { in: {}, out: 'coal', rate: 2.2 }, accepts: [], text: 'Wydobywa węgiel dla hut.' },
   iron: { name: 'Kopalnia rudy', price: 115_000, upkeep: 110, recipe: { in: {}, out: 'ore', rate: 2.2 }, accepts: [], text: 'Wydobywa rudę żelaza dla hut.' },
-  steel: { name: 'Huta stali', price: 210_000, upkeep: 240, recipe: { in: { coal: 1, ore: 1 }, out: 'steel', rate: 2 }, accepts: ['coal', 'ore'], text: 'Z tony węgla i tony rudy wytapia tonę stali.' },
-  tools: { name: 'Fabryka narzędzi', price: 180_000, upkeep: 190, recipe: { in: { steel: 1 }, out: 'tools', rate: 1.7 }, accepts: ['steel'], text: 'Przerabia stal na narzędzia, najdroższy towar w grze.' },
-  store: { name: 'Dom handlowy', price: 60_000, upkeep: 90, accepts: ['bread', 'furniture', 'tools'], text: 'Twój sklep. Ustalasz ceny i walczysz z konkurencją o klientów tego miasta.' },
-  port: { name: 'Port', price: 0, upkeep: 0, accepts: ['grain', 'bread', 'wood', 'furniture', 'coal', 'ore', 'steel', 'tools'], text: 'Skupuje każdy towar na eksport po cenie hurtowej. Możesz też sprowadzić stąd surowce.' },
+  steel: { name: 'Huta stali', price: 210_000, upkeep: 240, recipe: { in: { coal: 1, ore: 1 }, out: 'steel', rate: 2 }, accepts: ['coal', 'ore'], text: 'Z węgla i rudy wytapia stal i walcuje blachę.' },
+  tools: { name: 'Fabryka narzędzi', price: 180_000, upkeep: 190, recipe: { in: { steel: 1 }, out: 'tools', rate: 1.7 }, accepts: ['steel'], text: 'Przerabia stal na narzędzia.' },
+  oil: { name: 'Szyb naftowy', price: 130_000, upkeep: 120, recipe: { in: {}, out: 'oil', rate: 2.2 }, accepts: [], text: 'Pompuje ropę dla zakładów tworzyw.' },
+  chem: { name: 'Zakład tworzyw', price: 160_000, upkeep: 170, recipe: { in: { oil: 1 }, out: 'plastic', rate: 2 }, accepts: ['oil'], text: 'Z ropy robi plastik do telewizorów i samochodów.' },
+  electro: { name: 'Fabryka telewizorów', price: 240_000, upkeep: 260, recipe: { in: { plastic: 1, steel: 0.4 }, out: 'tv', rate: 1.4 }, accepts: ['plastic', 'steel'], text: 'Składa telewizory z plastiku i blachy.' },
+  carplant: { name: 'Fabryka samochodów', price: 420_000, upkeep: 420, recipe: { in: { steel: 1, plastic: 0.4 }, out: 'car', rate: 1.8 }, accepts: ['steel', 'plastic'], text: 'Tłoczy blachę i składa auta. Sprzedają je tylko salony.' },
+  kiosk: { name: 'Mały sklep', price: 38_000, upkeep: 40, accepts: ['bread', 'milk'], pull: 0.7, store: 30, text: 'Osiedlowy sklepik z pieczywem i mlekiem.' },
+  supermarket: { name: 'Supermarket', price: 95_000, upkeep: 110, accepts: ['bread', 'milk', 'tools'], pull: 1.7, store: 70, text: 'Duży sklep spożywczy z działem narzędzi.' },
+  store: { name: 'Dom handlowy', price: 110_000, upkeep: 130, accepts: ['bread', 'milk', 'furniture', 'tools', 'tv'], pull: 1.4, store: 70, text: 'W samym centrum miasta. Sprzedaje wszystko oprócz samochodów.' },
+  mall: { name: 'Centrum handlowe', price: 290_000, upkeep: 320, accepts: ['bread', 'milk', 'furniture', 'tools', 'tv'], pull: 3.2, store: 160, text: 'Największy ruch w mieście i ogromny magazyn.' },
+  carshop: { name: 'Salon samochodowy', price: 150_000, upkeep: 150, accepts: ['car'], pull: 1.5, store: 60, text: 'Jedyne miejsce, w którym sprzedasz samochody.' },
+  hq: { name: 'Siedziba firmy', price: 0, upkeep: 0, accepts: [], text: 'Punkty firmy w mieście siedziby mają o 15% niższe koszty.' },
+  port: { name: 'Port', price: 0, upkeep: 0, accepts: PRODUCT_IDS, text: 'Wspólny dla wszystkich firm. Skupuje towary na eksport i sprowadza surowce.' },
 };
+export const HQ_SAVING = 0.85;
 
 /** Funkcja miasta: co się w nim lepiej udaje i na co jest większy popyt. */
 export const CITY_ROLE: Record<CityKind, { bonus: Partial<Record<SiteType, number>>; demand: Record<Retail, number>; text: string }> = {
-  capital: { bonus: {}, demand: { bread: 1.1, furniture: 1.5, tools: 1 }, text: 'Najwięcej klientów w kraju. Najlepiej schodzą tu meble.' },
-  port: { bonus: { furniture: 1.25 }, demand: { bread: 1.1, furniture: 1, tools: 1 }, text: 'Eksport i import morzem. Fabryka mebli pracuje tu o 25% szybciej.' },
-  industry: { bonus: { steel: 1.3, tools: 1.3 }, demand: { bread: 1.2, furniture: 0.8, tools: 1.5 }, text: 'Huty i fabryki narzędzi pracują tu o 30% szybciej.' },
-  mining: { bonus: { coal: 1.3, iron: 1.3 }, demand: { bread: 1.4, furniture: 0.7, tools: 1.3 }, text: 'Kopalnie wydobywają o 30% więcej. Górnicy kupują dużo pieczywa.' },
-  farming: { bonus: { farm: 1.3, mill: 1.3 }, demand: { bread: 0.7, furniture: 0.8, tools: 1.5 }, text: 'Farmy i młyny dają o 30% więcej. Rolnicy szukają narzędzi.' },
-  forest: { bonus: { sawmill: 1.3, furniture: 1.15 }, demand: { bread: 1.2, furniture: 0.6, tools: 1.1 }, text: 'Tartaki tną o 30% więcej drewna.' },
+  capital: { bonus: {}, demand: { bread: 1.1, milk: 1.1, furniture: 1.5, tools: 1, tv: 1.3, car: 1.4 }, text: 'Najwięcej klientów w kraju. Najlepiej schodzą tu meble i samochody.' },
+  port: { bonus: { furniture: 1.25, chem: 1.2 }, demand: { bread: 1.1, milk: 1, furniture: 1, tools: 1, tv: 1, car: 1 }, text: 'Eksport i import morzem. Fabryka mebli i zakład tworzyw pracują tu szybciej.' },
+  industry: { bonus: { steel: 1.3, tools: 1.3, carplant: 1.3 }, demand: { bread: 1.2, milk: 0.9, furniture: 0.8, tools: 1.5, tv: 1, car: 0.9 }, text: 'Huty, fabryki narzędzi i samochodów pracują tu o 30% szybciej.' },
+  mining: { bonus: { coal: 1.3, iron: 1.3 }, demand: { bread: 1.4, milk: 1.1, furniture: 0.7, tools: 1.3, tv: 0.9, car: 0.7 }, text: 'Kopalnie wydobywają o 30% więcej. Górnicy kupują dużo pieczywa.' },
+  farming: { bonus: { farm: 1.3, mill: 1.3, dairy: 1.3 }, demand: { bread: 0.7, milk: 0.5, furniture: 0.8, tools: 1.5, tv: 1, car: 0.8 }, text: 'Farmy i młyny dają o 30% więcej. Rolnicy szukają narzędzi.' },
+  forest: { bonus: { sawmill: 1.3, furniture: 1.15 }, demand: { bread: 1.2, milk: 1.2, furniture: 0.6, tools: 1.1, tv: 0.9, car: 0.8 }, text: 'Tartaki tną o 30% więcej drewna.' },
+  tech: { bonus: { electro: 1.3, chem: 1.15 }, demand: { bread: 1, milk: 1.2, furniture: 1, tools: 0.8, tv: 1.6, car: 1.1 }, text: 'Fabryki telewizorów pracują tu o 30% szybciej, a studenci chętnie je kupują.' },
+  resort: { bonus: { dairy: 1.2 }, demand: { bread: 1.3, milk: 1.4, furniture: 1.1, tools: 0.6, tv: 1.2, car: 1.3 }, text: 'Kuracjusze wydają dużo na jedzenie i samochody.' },
 };
 
 export const LEVELS = [
@@ -56,7 +77,7 @@ export const LEVELS = [
   { rate: 1.7, upkeep: 1.4 },
   { rate: 2.6, upkeep: 1.9 },
 ];
-export const STORE_PER_LEVEL = 80;
+export const WORKS_STORE = 80; // magazyn zakładu na poziom
 
 export interface VehicleDef {
   name: string;
@@ -77,11 +98,16 @@ export const VEHICLE_KINDS = Object.keys(VEHICLES) as VehicleKind[];
 
 /** perHead: tony dziennie na mieszkańca w całym mieście, razem z konkurencją. */
 export const RETAIL: Record<Retail, { ref: number; perHead: number; weight: number }> = {
-  bread: { ref: 1400, perHead: 0.00016, weight: 0.5 },
-  furniture: { ref: 2100, perHead: 0.00008, weight: 0.25 },
-  tools: { ref: 4000, perHead: 0.00006, weight: 0.25 },
+  bread: { ref: 1400, perHead: 0.00016, weight: 0.25 },
+  milk: { ref: 1000, perHead: 0.00016, weight: 0.2 },
+  furniture: { ref: 2100, perHead: 0.00008, weight: 0.15 },
+  tools: { ref: 4000, perHead: 0.00006, weight: 0.15 },
+  tv: { ref: 5200, perHead: 0.00005, weight: 0.13 },
+  car: { ref: 8600, perHead: 0.000045, weight: 0.12 },
 };
 export const RETAIL_IDS = Object.keys(RETAIL) as Retail[];
+/** Siła drobnych sklepów, które nie należą do żadnej firmy. */
+export const LOCAL_PULL = 1.1;
 
 export const DAY_SECONDS = 3; // tyle trwa dzień gry przy prędkości x1
 export const DAYS_PER_MONTH = 30;
@@ -90,4 +116,45 @@ export const LOAN_STEP = 50_000;
 export const LOAN_MAX = 500_000;
 export const LOAN_RATE = 0.01; // miesięcznie
 export const LOAD_SPEED = 8; // t na sekundę
-export const RIVALS = ['Ludwik i S-ka', 'Delikatesy Krokus', 'Bazar u Heleny', 'Spółdzielnia Zgoda', 'Dom Towarowy Orzeł', 'Handel Braci Wilk'];
+export const SELL_BACK = 0.6; // tyle ceny wraca przy sprzedaży
+
+// --- firmy ---------------------------------------------------------------------------
+/** Pierwsze kolory są tak dobrane, żeby odróżniały je także osoby z daltonizmem. */
+export const COLORS = ['#c8322b', '#1f6fd1', '#e08a00', '#1b8f5a', '#8a3fc0', '#0e9aa7', '#d6438a', '#6b4a35', '#b59a00', '#2b2f36'];
+/** Znaki firmowe: ścieżki SVG w polu 24 x 24. */
+export const LOGOS: Record<string, string> = {
+  gwiazda: 'M12 2.2l2.9 6.3 6.9.8-5.1 4.7 1.4 6.8L12 17.4l-6.1 3.4 1.4-6.8L2.2 9.3l6.9-.8z',
+  korona: 'M2.5 7l5 4L12 4l4.5 7 5-4-2 11h-15zM4.6 19.6h14.8V21H4.6z',
+  kolo: 'M12 2.5a9.5 9.5 0 100 19 9.5 9.5 0 000-19zm0 4a5.5 5.5 0 110 11 5.5 5.5 0 010-11zm0 3.4a2.1 2.1 0 100 4.2 2.1 2.1 0 000-4.2z',
+  gora: 'M1.5 20L9 6.5l4 6.6 2.4-3.6L22.5 20z',
+  lisc: 'M20.8 3.2C9 3.2 3.4 8.6 3.4 14.8c0 1.6.4 3 1.1 4.1L2.8 21l1.5 1.1 1.8-2.2c1 .6 2.2.9 3.6.9 6.6 0 11.1-6.2 11.1-17.600zM7.700 17.800c2.300-4 5.300-7 9-9.100-3 3-5.400 6.200-7.200 9.800z',
+  piorun: 'M13.800 1.800L4.200 13.800h6.200L8.600 22.200l11.200-13h-6.700z',
+  dom: 'M12 2.800L1.800 12h3v9h5.400v-6h3.600v6h5.400v-9h3z',
+  tarcza: 'M12 2l8.500 3v6.500c0 5.200-3.600 8.900-8.500 10.500-4.900-1.600-8.500-5.300-8.500-10.500V5z',
+};
+export const LOGO_IDS = Object.keys(LOGOS);
+
+/** Podpowiedzi nazwy dla nowej firmy. */
+export const DEFAULT_NAMES = ['Moja Firma', 'Polski Handel', 'Nowa Era', 'Trzy Mosty', 'Złoty Kłos', 'Wschód i Spółka'];
+
+export interface RivalDef {
+  name: string;
+  logo: string;
+  /** Towary, od których firma zaczyna, w kolejności chęci. */
+  focus: Retail[];
+  text: string;
+}
+export const RIVALS: RivalDef[] = [
+  { name: 'Orzeł Holding', logo: 'korona', focus: ['bread', 'tools', 'car'], text: 'Stara firma rodzinna. Zaczyna od chleba, marzy o samochodach.' },
+  { name: 'Mlekowit', logo: 'kolo', focus: ['milk', 'bread', 'furniture'], text: 'Chce mieć sklep spożywczy na każdej ulicy.' },
+  { name: 'Drewex', logo: 'gora', focus: ['furniture', 'milk', 'tools'], text: 'Meble dla całego kraju, najlepiej prosto z własnego lasu.' },
+  { name: 'Wolt i Syn', logo: 'piorun', focus: ['tv', 'milk', 'tools'], text: 'Elektronika przede wszystkim, nawet na kredyt.' },
+  { name: 'Metalpol', logo: 'tarcza', focus: ['tools', 'car', 'bread'], text: 'Przemysł ciężki: kopalnie, huty i fabryki.' },
+];
+/** Trudność: gotówka na start i co ile dni konkurenci podejmują decyzje. */
+export const LEVELS_AI = {
+  easy: { name: 'Spokojna', money: 0.8, pace: 14 },
+  normal: { name: 'Zwykła', money: 1.15, pace: 8 },
+  hard: { name: 'Ostra', money: 1.8, pace: 5 },
+} as const;
+export type Difficulty = keyof typeof LEVELS_AI;

@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <title>Miasto i Fracht</title>
-<meta name="claude:search" content="Gra ekonomiczno-transportowa w przeglądarce. Gracz kupuje farmy, kopalnie, fabryki i sklepy, wysyła ciężarówki i pociągi z towarem i ustala ceny w sześciu miastach. Izometryczna mapa w stylu TheoTown, za każdym razem inna, w duchu Transport Tycoon i Capitalism 2.">
+<meta name="claude:search" content="Gra ekonomiczno-transportowa w przeglądarce. Gracz zakłada firmę, kupuje farmy, kopalnie, fabryki, sklepy i centra handlowe, wysyła ciężarówki i pociągi z towarem i konkuruje z innymi firmami w dziesięciu miastach. Izometryczna mapa w stylu TheoTown, za każdym razem inna, w duchu Transport Tycoon i Capitalism 2.">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 </head>
 <body>
@@ -12,8 +12,10 @@
 <div id="marks"></div>
 <header id="top"></header>
 <section id="goals" aria-label="Cele"></section>
-<div id="dock"><canvas id="minimap" width="440" height="220" aria-label="Mała mapa"></canvas><div id="zoom"></div><section id="fleet" aria-label="Pojazdy"></section></div>
+<div id="dock"><canvas id="minimap" width="440" height="220" aria-label="Mała mapa"></canvas><div id="zoom"></div><nav id="menu" aria-label="Menu firmy"></nav></div>
 <aside id="panel" aria-label="Szczegóły" hidden></aside>
+<section id="window" role="dialog" aria-label="Okno firmy" hidden></section>
+<form id="found" hidden></form>
 <div id="toasts" role="status"></div>
 <div id="cover"><div><h1>Miasto i Fracht</h1><p id="coverText">Wczytuję mapę</p><div class="bar"><i id="coverBar"></i></div></div></div>
 <script type="module" src="./src/main.ts"></script>
