@@ -1,5 +1,5 @@
 // Decyzje firm konkurencyjnych. Grają według tych samych zasad co gracz: kupują, wożą i sprzedają za własne pieniądze.
-import { IMPORTS, LOAN_MAX, RETAIL, RETAIL_IDS, SITES, VEHICLES, type Product, type Retail, type VehicleKind } from './config';
+import { AD_DAYS, HQ, IMPORTS, LOAN_MAX, RETAIL, RETAIL_IDS, SITES, VEHICLES, type Product, type Retail, type VehicleKind } from './config';
 import type { Works } from '../world/catalog';
 import { total, type Company, type Route, type Sim, type Vehicle } from './sim';
 
@@ -26,8 +26,39 @@ export function think(sim: Sim, c: Company): void {
   finances(sim, c);
   deliveries(sim, c);
   supply(sim, c);
+  office(sim, c);
+  adverts(sim, c);
+  if (!sim.hasRoom(c.id)) return;
   if (c.money > 60_000 && expand(sim, c)) return;
   chain(sim, c);
+}
+
+/** Większa centrala, gdy brakuje miejsca na kolejne punkty; bogata firma stawia wieżowiec. */
+function office(sim: Sim, c: Company): void {
+  const left = sim.siteLimit(c.id) - sim.sitesOf(c.id).length;
+  if (left > 3 || !c.hq || sim.site(c.hq).build) return;
+  const cost = sim.hqUpgradePrice(c.id);
+  if (cost !== null) {
+    if (c.money > cost + RESERVE * 2) sim.upgradeHq(c.id);
+    return;
+  }
+  if (c.money < HQ[3]!.price * 1.4) return;
+  const spot = sim.map.places.filter((p) => p.type === 'hqbig' && sim.site(p.id).owner < 0).sort((a, b) => sim.far(c.hq!, a.id) - sim.far(c.hq!, b.id))[0];
+  if (spot && c.money > sim.hqPrice(spot.id) + RESERVE * 2) sim.buyHq(spot.id, c.id);
+}
+
+/** Reklama tam, gdzie sklepy firmy mają dość duży obrót, żeby się zwróciła. */
+function adverts(sim: Sim, c: Company): void {
+  if (c.money < 120_000) return;
+  for (const { id: city } of sim.map.cities) {
+    const income = sim.retailIn(city).reduce((a, id) => a + (sim.site(id).owner === c.id ? RETAIL_IDS.reduce((q, p) => q + (sim.site(id).sales[p] ?? 0) * sim.priceOf(id, p), 0) : 0), 0);
+    if (!income) continue;
+    // najwyżej co szóste miejsce w mieście, żeby zostało coś dla gracza i innych firm
+    const all = sim.spotsIn(city);
+    if (all.filter((q) => sim.ad(q.id)?.owner === c.id).length >= Math.max(1, all.length / 6)) continue;
+    const spot = all.find((q) => !sim.ad(q.id) && sim.adPower(q.id) * income * AD_DAYS > sim.adPrice(q.id) * 1.6);
+    if (spot && sim.adPrice(spot.id) < c.money * 0.1) return void sim.buyAd(spot.id, c.id);
+  }
 }
 
 /** Pełny magazyn: taniej. Pusta półka i dobra sprzedaż: drożej. */
@@ -132,7 +163,7 @@ function expand(sim: Sim, c: Company): boolean {
 
 function bestShop(sim: Sim, c: Company, p: Retail, from: string): string | undefined {
   return sim.map.places
-    .filter((q) => sim.site(q.id).owner < 0 && sim.def(q.id).pull && sim.def(q.id).accepts.includes(p) && sim.def(q.id).price < c.money)
+    .filter((q) => sim.site(q.id).owner < 0 && sim.isOpen(q.id) && sim.def(q.id).pull && sim.def(q.id).accepts.includes(p) && sim.def(q.id).price < c.money)
     .map((q) => {
       const rivals = sim.retailIn(q.city).reduce((a, id) => a + (sim.site(id).owner >= 0 && sim.def(id).accepts.includes(p) ? sim.pull(id) : 0), 0);
       const pull = sim.def(q.id).pull!;
@@ -153,9 +184,10 @@ function chain(sim: Sim, c: Company): void {
   const wish = [...c.ai!.focus, ...RETAIL_IDS.filter((p) => !c.ai!.focus.includes(p))].filter((p) => !have.has(p));
   // bogata firma stawia drugą fabrykę tego, co jej najlepiej idzie
   if (!wish.length && c.money > 900_000) wish.push(...c.ai!.focus);
+  const room = sim.siteLimit(c.id) - mine.length;
   for (const p of wish.slice(0, 3)) {
     const plan = design(sim, c, p);
-    if (!plan || plan.cost > budget) continue;
+    if (!plan || plan.cost > budget || plan.buy.length > room) continue;
     while (c.money < plan.cost + RESERVE && c.loan < LOAN_MAX * 0.6) sim.borrow(1, c.id);
     for (const id of plan.buy) if (!sim.buySite(id, c.id)) return;
     for (const leg of plan.legs) sim.buyVehicle('truck_small', leg, c.id);
@@ -165,10 +197,10 @@ function chain(sim: Sim, c: Company): void {
 
 function design(sim: Sim, c: Company, product: Retail): Plan | null {
   const plan: Plan = { buy: [], legs: [], cost: 0 };
-  const home = `hq${c.home + 1}`;
+  const home = c.hq!;
   const free = (type: Works, near: string) =>
     sim.map.places
-      .filter((q) => q.type === type && !plan.buy.includes(q.id) && sim.site(q.id).owner < 0)
+      .filter((q) => q.type === type && !plan.buy.includes(q.id) && sim.isOpen(q.id) && sim.site(q.id).owner < 0)
       .sort((a, b) => sim.far(near, a.id) - sim.far(near, b.id))[0]?.id;
   const add = (id: string) => {
     if (sim.site(id).owner === c.id || plan.buy.includes(id)) return;

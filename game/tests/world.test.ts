@@ -37,6 +37,8 @@ describe('generator świata', () => {
       expect(m.places.length).toBeGreaterThan(110);
       expect(m.places.filter((p) => p.type === 'port')).toHaveLength(1);
       for (const c of m.cities) expect(c.lots.length).toBeGreaterThan(20);
+      expect(m.places.filter((p) => p.type === 'hqbig').length).toBeGreaterThanOrEqual(10);
+      expect(m.cities.filter((c) => c.tram.length > 12).length).toBeGreaterThanOrEqual(4);
     }
   });
 
@@ -46,6 +48,22 @@ describe('generator świata', () => {
       const roads = reach(m, m.road, first[1] * m.n + first[0]);
       for (const p of [...m.places, ...m.stations]) expect(roads.has(p.gate[1] * m.n + p.gate[0]), `${m.seed} ${p.id}`).toBe(true);
       for (const a of m.stops) for (const b of m.stops) if (a !== b) expect(follow(m.rail, m.n, a, b), `tor ${m.seed}`).not.toBeNull();
+    }
+  });
+
+  it('główne ulice istnieją od początku, a boczne nie powstają w oderwaniu od reszty', () => {
+    for (const m of maps) {
+      const at = (level: number) => {
+        const mask = m.road.map((v, q) => (m.paved[q]! <= level ? v : 0));
+        for (let q = 0; q < m.n * m.n; q++) DIRS.forEach(([dx, dy], d) => mask[q]! & (1 << d) && !mask[q + dx + dy * m.n] && (mask[q]! &= ~(1 << d)));
+        return mask;
+      };
+      for (const level of [0, 0.7, 1.4]) {
+        const mask = at(level);
+        const seen = reach(m, mask, m.places[0]!.gate[1] * m.n + m.places[0]!.gate[0]);
+        for (const p of [...m.places, ...m.stations]) if (p.grow <= level) expect(seen.has(p.gate[1] * m.n + p.gate[0]), `${m.seed} ${p.id}`).toBe(true);
+        for (let q = 0; q < m.n * m.n; q++) if (m.road[q] && m.paved[q]! <= level) expect(seen.has(q)).toBe(true);
+      }
     }
   });
 
@@ -60,7 +78,7 @@ describe('generator świata', () => {
   it('nic nie stoi na drodze, w wodzie ani na innym budynku', () => {
     for (const m of maps) {
       const taken = new Set<number>();
-      const boxes = [...m.places, ...m.stations, ...m.cities.flatMap((c) => c.lots)];
+      const boxes = [...m.places, ...m.stations, ...m.cities.flatMap((c) => c.lots), ...m.spots.filter((q) => q.kind === 'billboard' || q.kind === 'metro').map((q) => ({ ...q, w: 1, d: 1 }))];
       for (const b of boxes) for (let j = b.y; j < b.y + b.d; j++) for (let i = b.x; i < b.x + b.w; i++) {
         const q = j * m.n + i;
         expect(taken.has(q)).toBe(false);
@@ -79,8 +97,8 @@ describe('zabudowa miasta', () => {
 
   it('gęstnieje razem z liczbą mieszkańców', () => {
     const sky = (list: string[]) => list.filter((s) => KINDS.sky.some((k) => s.startsWith(k))).length;
-    expect(sky(at(90_000))).toBeGreaterThan(sky(at(42_000)));
-    expect(at(90_000).filter((s) => s.startsWith('house')).length).toBeLessThan(at(20_000).filter((s) => s.startsWith('house')).length + 1);
+    expect(sky(at(200_000))).toBeGreaterThan(sky(at(42_000)));
+    expect(at(200_000).filter((s) => s.startsWith('house')).length).toBeLessThan(at(20_000).filter((s) => s.startsWith('house')).length + 1);
   });
 
   it('budynek zawsze mieści się na działce', () => {
@@ -93,7 +111,7 @@ describe('zabudowa miasta', () => {
       if (name === 'stadium') return [3, 3];
       return /^(apartments|tower|office\d|skyscraper|deco|plant|big_park|church|town_hall|school)/.test(name!) ? [2, 2] : [1, 1];
     };
-    for (const l of c.lots) for (const b of buildingsOn(c, l, 70_000, m.seed)) {
+    for (const l of c.lots) for (const b of buildingsOn(c, l, 170_000, m.seed)) {
       if (!b.sprite) continue;
       const [w, d] = size(b.sprite);
       expect(b.x + w <= l.x + l.w && b.y + d <= l.y + l.d, `${b.sprite} ${l.w}x${l.d}`).toBe(true);

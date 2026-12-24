@@ -1,5 +1,5 @@
 // Liczby gry w jednym miejscu: towary, zakłady, sklepy, pojazdy, funkcje miast, konkurenci.
-import type { CityKind, SiteType } from '../world/catalog';
+import type { AdKind, CityKind, SiteType } from '../world/catalog';
 
 export type Product = 'grain' | 'milk' | 'wood' | 'coal' | 'ore' | 'oil' | 'steel' | 'plastic' | 'bread' | 'furniture' | 'tools' | 'tv' | 'car';
 export type Retail = 'bread' | 'milk' | 'furniture' | 'tools' | 'tv' | 'car';
@@ -55,10 +55,45 @@ export const SITES: Record<SiteType, SiteDef> = {
   store: { name: 'Dom handlowy', price: 110_000, upkeep: 130, accepts: ['bread', 'milk', 'furniture', 'tools', 'tv'], pull: 1.4, store: 70, text: 'W samym centrum miasta. Sprzedaje wszystko oprócz samochodów.' },
   mall: { name: 'Centrum handlowe', price: 290_000, upkeep: 320, accepts: ['bread', 'milk', 'furniture', 'tools', 'tv'], pull: 3.2, store: 160, text: 'Największy ruch w mieście i ogromny magazyn.' },
   carshop: { name: 'Salon samochodowy', price: 150_000, upkeep: 150, accepts: ['car'], pull: 1.5, store: 60, text: 'Jedyne miejsce, w którym sprzedasz samochody.' },
-  hq: { name: 'Siedziba firmy', price: 0, upkeep: 0, accepts: [], text: 'Punkty firmy w mieście siedziby mają o 15% niższe koszty.' },
+  hq: { name: 'Biuro na centralę', price: 0, upkeep: 0, accepts: [], text: 'Małe biuro, które rozbudujesz do wieży. Centrala może stać tylko w jednym miejscu.' },
+  hqbig: { name: 'Teren pod centrum firmy', price: 0, upkeep: 0, accepts: [], text: 'Duża działka w śródmieściu. Stanie na niej centrum firmy, a potem wieżowiec.' },
   port: { name: 'Port', price: 0, upkeep: 0, accepts: PRODUCT_IDS, text: 'Wspólny dla wszystkich firm. Skupuje towary na eksport i sprowadza surowce.' },
 };
-export const HQ_SAVING = 0.85;
+
+export interface HqDef {
+  name: string;
+  sprite: string;
+  /** Ile punktów firma może mieć naraz. */
+  sites: number;
+  /** O ile taniej utrzymuje się punkty w mieście centrali. */
+  saving: number;
+  price: number;
+  upkeep: number; // zł na dzień
+  days: number; // budowa
+  /** Tylu nowych mieszkańców ściągają miejsca pracy. */
+  people: number;
+}
+/** Poziomy centrali. Biuro (`hq`) rośnie do trzeciego, duży teren (`hqbig`) zaczyna od czwartego. */
+export const HQ: HqDef[] = [
+  { name: 'Małe biuro', sprite: 'hq1', sites: 6, saving: 0.1, price: 45_000, upkeep: 50, days: 0, people: 400 },
+  { name: 'Biurowiec', sprite: 'hq2', sites: 12, saving: 0.14, price: 120_000, upkeep: 130, days: 40, people: 1800 },
+  { name: 'Wieża firmowa', sprite: 'hq', sites: 20, saving: 0.18, price: 320_000, upkeep: 300, days: 55, people: 4500 },
+  { name: 'Centrum firmy', sprite: 'hq4', sites: 32, saving: 0.22, price: 850_000, upkeep: 650, days: 70, people: 9000 },
+  { name: 'Wieżowiec firmy', sprite: 'hq5', sites: 999, saving: 0.26, price: 1_900_000, upkeep: 1200, days: 90, people: 16_000 },
+];
+export const HQ_TOP = { hq: 3, hqbig: 5 } as const;
+export const UPGRADE_DAYS = 20;
+
+/** Reklama w mieście: umowa na pół roku, każda podnosi przychód sklepów firmy w tym mieście. */
+export const AD_DAYS = 180;
+export const ADS: Record<AdKind, { name: string; many: string; pull: number; text: string }> = {
+  bus: { name: 'Linia autobusowa', many: 'Autobusy', pull: 0.85, text: 'Tablice na bokach i dachach autobusów jednej linii.' },
+  tram: { name: 'Linia tramwajowa', many: 'Tramwaje', pull: 1, text: 'Tablice na wszystkich wagonach jednej linii.' },
+  stop: { name: 'Przystanek', many: 'Przystanki', pull: 0.65, text: 'Podświetlany plakat i wiata w barwach firmy.' },
+  metro: { name: 'Wejście do metra', many: 'Wejścia do metra', pull: 1.05, text: 'Słup reklamowy przy wejściu do metra.' },
+  billboard: { name: 'Billboard', many: 'Billboardy', pull: 0.8, text: 'Wielka tablica przy ulicy.' },
+};
+export const AD_KINDS = Object.keys(ADS) as AdKind[];
 
 /** Funkcja miasta: co się w nim lepiej udaje i na co jest większy popyt. */
 export const CITY_ROLE: Record<CityKind, { bonus: Partial<Record<SiteType, number>>; demand: Record<Retail, number>; text: string }> = {
@@ -111,7 +146,7 @@ export const LOCAL_PULL = 1.1;
 
 export const DAY_SECONDS = 3; // tyle trwa dzień gry przy prędkości x1
 export const DAYS_PER_MONTH = 30;
-export const START_MONEY = 300_000;
+export const START_MONEY = 350_000;
 export const LOAN_STEP = 50_000;
 export const LOAN_MAX = 500_000;
 export const LOAN_RATE = 0.01; // miesięcznie
@@ -153,8 +188,8 @@ export const RIVALS: RivalDef[] = [
 ];
 /** Trudność: gotówka na start i co ile dni konkurenci podejmują decyzje. */
 export const LEVELS_AI = {
-  easy: { name: 'Spokojna', money: 0.8, pace: 14 },
-  normal: { name: 'Zwykła', money: 1.15, pace: 8 },
-  hard: { name: 'Ostra', money: 1.8, pace: 5 },
+  easy: { name: 'Spokojna', money: 0.7, pace: 14 },
+  normal: { name: 'Zwykła', money: 1, pace: 8 },
+  hard: { name: 'Ostra', money: 1.6, pace: 5 },
 } as const;
 export type Difficulty = keyof typeof LEVELS_AI;

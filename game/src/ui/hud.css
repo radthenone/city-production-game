@@ -233,6 +233,8 @@ fieldset :focus-visible + span { outline: 3px solid var(--gold); outline-offset:
 .pair { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; }
 
 #toasts { position: fixed; top: 72px; left: 50%; transform: translateX(-50%); z-index: 6; display: grid; gap: 6px; width: min(420px, calc(100vw - 28px)); pointer-events: none; }
+body.windowed #toasts { top: 9px; }
+body.windowed .toast:not(:last-child) { display: none; }
 .toast { padding: 10px 14px; border-radius: 6px; background: var(--ink); color: #fff; }
 .toast.good { background: var(--teal-deep); }
 .toast.bad { background: var(--bad); }
@@ -244,7 +246,13 @@ fieldset :focus-visible + span { outline: 3px solid var(--gold); outline-offset:
 #cover .bar i { width: 0; background: var(--gold); }
 #cover.off { opacity: 0; pointer-events: none; }
 
-.windowed #goals { display: none; }
+.cities button { grid-template-columns: 1fr auto; padding: 8px 6px; border-bottom: 1px solid var(--line); border-radius: 0; }
+.cities b { font-size: 16px; }
+.cities .end { display: grid; justify-items: end; align-content: start; gap: 4px; white-space: nowrap; }
+.badge.town { background: var(--ink); }
+.ads td:nth-child(1) { width: 26%; }
+.ads td:nth-child(2), .ads td:nth-child(3) { width: 14%; }
+.choosing #goals, .choosing #menu, .windowed #goals { display: none; }
 @media (max-width: 1160px) {
   .fact.date { display: none; }
   #dock { max-width: calc(100vw - 28px); }
@@ -288,6 +296,20 @@ fieldset :focus-visible + span { outline: 3px solid var(--gold); outline-offset:
   #found .foot { padding: 2px 16px 12px; }
   #found h1 { font-size: 30px; }
   #toasts { top: 104px; }
+  body.windowed #toasts { top: auto; bottom: 14px; }
+  .grid.ads { display: block; min-width: 0; }
+  .ads tbody { display: block; }
+  .ads tr:first-child { display: none; }
+  .grid.ads .me { background: #f3f7f7; }
+  .grid.ads .me td { background: none; }
+  .ads tr { display: grid; grid-template-columns: auto 1fr auto; gap: 2px 12px; align-items: center; padding: 8px 6px; border-bottom: 1px solid var(--line); }
+  .grid.ads td { border: 0; padding: 0; text-align: left; white-space: normal; width: auto; }
+  .grid.ads td:nth-child(1) { width: auto; grid-area: 1 / 1 / 2 / 3; }
+  .grid.ads td:nth-child(2) { width: auto; grid-area: 2 / 1; font-weight: 600; }
+  .grid.ads td:nth-child(3) { width: auto; grid-area: 2 / 2; }
+  .ads td:nth-child(3)::after { content: ' za 6 miesięcy'; color: var(--soft); }
+  .grid.ads td:nth-child(4) { width: auto; grid-area: 3 / 1 / 4 / 4; font-size: 14px; }
+  .grid.ads td:nth-child(5) { width: auto; grid-area: 1 / 3 / 3 / 4; }
   .mark:not(.town):not([data-state=idle]) small { display: none; }
   .mark b { font-size: 14px; }
 }

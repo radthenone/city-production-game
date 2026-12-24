@@ -17,7 +17,8 @@ Testy: `npm test`. Wersja do wgrania na serwer: `npm run build` (katalog `game/d
 ## Co jest w tej wersji
 
 - Każda nowa gra to inny świat: morze, rzeka, jeziora, lasy, pola i dziesięć miast połączonych drogami i koleją. Ten sam numer świata daje zawsze tę samą mapę.
-- Formularz założenia firmy: nazwa, kolor, znak, miasto siedziby, liczba i siła konkurentów.
+- Formularz założenia firmy: nazwa, kolor, znak, liczba i siła konkurentów. Potem wybór miejsca na mapie i zakup pierwszej, małej centrali.
+- Centrala ma pięć poziomów, od małego biura po wieżowiec na większym terenie. Od poziomu zależy, ile punktów firma może prowadzić, a w mieście z centralą punkty kosztują mniej.
 - Do pięciu firm konkurencyjnych. Kupują zakłady i sklepy za własne pieniądze, wożą towar swoimi pojazdami, zmieniają ceny, a czasem bankrutują. Ich punkty można odkupić.
 - Budynki każdej firmy mają obrys, szyldy i ciężarówki w jej kolorze oraz etykietę z nazwą działalności.
 - Menu firmy: punkty, finanse, ranking konkurencji, udziały w rynku, towary, transport i cele.
@@ -25,7 +26,9 @@ Testy: `npm test`. Wersja do wgrania na serwer: `npm run build` (katalog `game/d
 - Trzynaście towarów, między innymi mleko, pieczywo, meble, narzędzia, telewizory z plastiku i blachy oraz samochody, które sprzedają tylko salony.
 - Port skupuje towary na eksport i sprowadza surowce. Pociągi kursują między stacjami miast.
 - Małe sklepy, supermarkety, domy handlowe, centra handlowe i salony samochodowe. Klienci wybierają według ceny i wielkości sklepu.
-- Miasta gęstnieją od domków po wieżowce, gdy są dobrze zaopatrzone. Po ulicach jeżdżą auta i chodzą ludzie.
+- Miasta rosną razem z centralami i zaopatrzeniem, aż do największej powierzchni: widać wykopy i rusztowania, przybywa ulic, domów, wieżowców, sklepów i centrów handlowych.
+- Po ulicach jeżdżą auta, autobusy i tramwaje, chodzą ludzie, a w większych miastach są wejścia do metra.
+- Reklama na autobusach, tramwajach, przystankach, wejściach do metra i billboardach. Każde miejsce podnosi przychód sklepów w mieście o 1 do 5%, zależnie od liczby mieszkańców, a umowa trwa 6 miesięcy.
 - Kredyt, miesięczny bilans, cele i automatyczny zapis w przeglądarce.
 
 ## Skąd się biorą obrazki
@@ -46,6 +49,8 @@ Pojedynczy budynek: `render_all.py build/obrazki --only tenement1 --force`, a po
 | --- | --- |
 | `blender/sprites/city.py`, `works.py`, `nature.py` | projekty budynków, zakładów, pól, lasów, dróg i torów |
 | `blender/sprites/firms.py` | sklepy, siedziba i nowe fabryki; purpura oznacza miejsca malowane w grze na kolor firmy |
+| `blender/sprites/town.py` | centrale, place budowy, billboardy, przystanki, metro i tory tramwajowe |
+| `blender/sprites/inside.py` | meble, maszyny, ściany, podłogi i ludzie do wnętrz (jeszcze nieużywane w grze) |
 | `blender/sprites/studio.py` | światło, kamera i skala wspólne dla wszystkich obrazków |
 | `game/src/world/` | generator świata |
 | `game/src/sim/` | ekonomia i transport, bez grafiki; liczby gry są w `config.ts`, decyzje konkurentów w `rivals.ts` |

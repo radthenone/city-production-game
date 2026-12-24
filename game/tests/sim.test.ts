@@ -1,26 +1,40 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { DAY_SECONDS, IMPORT_MARKUP, START_MONEY, VEHICLES } from '../src/sim/config';
+import { ADS, AD_DAYS, DAY_SECONDS, HQ, IMPORT_MARKUP, UPGRADE_DAYS, VEHICLES } from '../src/sim/config';
 import { DEFAULT_FOUNDING, ME, newState, Sim, total, type State } from '../src/sim/sim';
+import { CITIES, isHq } from '../src/world/catalog';
 import { generate } from '../src/world/gen';
 
 const map = generate(12);
 /** Świat bez konkurentów: sprawdzamy same zasady. */
 const alone = () => newState(map, { ...DEFAULT_FOUNDING, rivals: 0 });
+const office = (s: Sim, city = 1) => s.map.places.find((p) => p.type === 'hq' && p.city === city && s.site(p.id).owner < 0)!.id;
+/** Firma z kupioną centralą w stolicy i pełną kasą startową. */
+const begin = (state = alone()) => {
+  const s = new Sim(map, state);
+  const { money } = s.me;
+  s.me.money = 1e6;
+  s.buyHq(office(s));
+  s.me.money = money;
+  return s;
+};
+/** Wieżowiec bez limitu punktów. */
+const huge = () => (sim.site(sim.me.hq!).level = 5);
 let sim: Sim;
 const month = 30 * DAY_SECONDS;
 const send = (kind: keyof typeof VEHICLES, from: string, to: string) => sim.buyVehicle(kind, sim.routes(kind, from).find((r) => r.to === to)!);
 const nearest = (type: string, to: string) =>
-  map.places.filter((p) => p.type === type).sort((a, b) => sim.distance('truck_small', a.id, to) - sim.distance('truck_small', b.id, to))[0]!.id;
+  map.places.filter((p) => p.type === type && !p.grow).sort((a, b) => sim.distance('truck_small', a.id, to) - sim.distance('truck_small', b.id, to))[0]!.id;
 const inCity = (type: string, city: number) => map.places.find((p) => p.type === type && p.city === city)!.id;
 
 beforeEach(() => {
-  sim = new Sim(map, alone());
+  sim = begin();
 });
 
 describe('gospodarka', () => {
   it('kupuje zakład tylko za posiadane pieniądze', () => {
+    const { money } = sim.me;
     expect(sim.buySite('farm1')).toBe(true);
-    expect(sim.me.money).toBe(START_MONEY - 70_000);
+    expect(sim.me.money).toBe(money - 70_000);
     expect(sim.buySite('farm1')).toBe(false);
     sim.me.money = 10;
     expect(sim.buySite('steel1')).toBe(false);
@@ -51,6 +65,7 @@ describe('gospodarka', () => {
 
   it('samochody przyjmują tylko salony i port', () => {
     sim.me.money = 1e9;
+    huge();
     for (const p of map.places) sim.buySite(p.id);
     expect(new Set(sim.routes('truck_small', 'carplant1').map((r) => sim.type(r.to)))).toEqual(new Set(['carshop', 'port']));
   });
@@ -63,7 +78,7 @@ describe('gospodarka', () => {
 
   it('wyższa cena zmniejsza udział w rynku, a większy sklep go zwiększa', () => {
     const run = (type: string, price: number) => {
-      sim = new Sim(map, alone());
+      sim = begin();
       const id = inCity(type, 1);
       sim.buySite(id);
       sim.setPrice(id, 'bread', price);
@@ -78,7 +93,7 @@ describe('gospodarka', () => {
   it('zaopatrzone miasto rośnie szybciej', () => {
     const id = inCity('store', 1);
     const run = (stock: number) => {
-      sim = new Sim(map, alone());
+      sim = begin();
       sim.buySite(id);
       Object.assign(sim.site(id).stock, { bread: stock, milk: stock, tv: stock });
       sim.step(month);
@@ -94,26 +109,142 @@ describe('gospodarka', () => {
   });
 });
 
+describe('centrala', () => {
+  const days = (n: number) => sim.step(n * DAY_SECONDS);
+
+  it('czas rusza dopiero po kupieniu centrali, a miejsce w wielkim mieście kosztuje więcej', () => {
+    sim = new Sim(map, alone());
+    sim.step(100);
+    expect(sim.state.day).toBe(0);
+    expect(sim.buySite('farm1')).toBe(false);
+    const cheap = office(sim, map.cities.find((c) => c.kind === 'forest')!.id);
+    expect(sim.hqPrice(cheap)).toBeLessThan(sim.hqPrice(office(sim)));
+    expect(sim.buyHq(cheap)).toBe(true);
+    days(2);
+    expect(sim.state.day).toBeGreaterThan(1);
+  });
+
+  it('wielkość centrali ogranicza liczbę punktów, a rozbudowa ją podnosi i przyciąga ludzi', () => {
+    sim.me.money = 1e8;
+    const list = map.places.filter((p) => p.type === 'kiosk' && !p.grow);
+    for (const p of list.slice(0, HQ[0]!.sites)) expect(sim.buySite(p.id)).toBe(true);
+    const next = list[HQ[0]!.sites]!.id;
+    expect(sim.buySite(next)).toBe(false);
+    expect(sim.upgradeHq()).toBe(true);
+    expect(sim.upgradeHq()).toBe(false);
+    expect(sim.buySite(next)).toBe(false);
+    days(HQ[1]!.days + 1);
+    expect(sim.hqLevel(ME)).toBe(2);
+    expect(sim.buySite(next)).toBe(true);
+    expect(sim.state.cities[1]!.coming).toBeGreaterThan(1000);
+  });
+
+  it('większy teren zastępuje starą centralę', () => {
+    sim.me.money = 1e7;
+    const old = sim.me.hq!;
+    const big = map.places.find((p) => p.type === 'hqbig' && p.city === 0)!.id;
+    expect(sim.buyHq(big)).toBe(true);
+    expect(sim.site(old).owner).toBe(-1);
+    expect(sim.me.home).toBe(0);
+    days(HQ[3]!.days + 1);
+    expect(sim.hqLevel(ME)).toBe(4);
+    sim.upgradeHq();
+    days(HQ[4]!.days + 1);
+    expect(sim.hqLevel(ME)).toBe(5);
+    expect(sim.hqUpgradePrice(ME)).toBeNull();
+  });
+
+  it('rozbudowa zakładu trwa', () => {
+    sim.me.money = 1e7;
+    sim.buySite('farm1');
+    const rate = sim.rate('farm1');
+    expect(sim.upgrade('farm1')).toBe(true);
+    expect(sim.rate('farm1')).toBe(rate);
+    days(UPGRADE_DAYS + 1);
+    expect(sim.rate('farm1')).toBeGreaterThan(rate);
+  });
+});
+
+describe('rosnące miasto', () => {
+  it('buduje nowe punkty, gdy zabudowa do nich dojdzie, i nie przekracza największej wielkości', () => {
+    const p = map.places.find((q) => q.type === 'mall' && q.grow > 0 && q.city === 1)!;
+    sim.me.money = 1e8;
+    sim.step(DAY_SECONDS * 2);
+    expect(sim.stage(p.id)).toBe(0);
+    expect(sim.buySite(p.id)).toBe(false);
+    sim.state.cities[1]!.population = CITIES.capital.full * 0.99;
+    sim.step(DAY_SECONDS * 2);
+    expect(sim.stage(p.id)).toBe(1);
+    sim.step(DAY_SECONDS * 46);
+    expect(sim.buySite(p.id)).toBe(true);
+    sim.state.cities[1]!.coming = 1e6;
+    sim.step(6 * month);
+    expect(sim.state.cities[1]!.population).toBeLessThan(CITIES.capital.full * 1.02);
+  });
+});
+
+describe('reklama', () => {
+  it('daje od 1 do 5% zależnie od wielkości miasta', () => {
+    for (const q of map.spots) {
+      const pop = sim.state.cities[q.city]!;
+      const power = (n: number) => ((pop.population = n), sim.adPower(q.id));
+      const [a, b] = [power(5_000), power(230_000)];
+      expect(a).toBeGreaterThanOrEqual(0.01);
+      expect(b).toBeLessThanOrEqual(0.05);
+      expect(b).toBeGreaterThan(a);
+    }
+    expect(new Set(map.spots.map((q) => q.kind)).size).toBe(Object.keys(ADS).length);
+  });
+
+  it('podnosi przychód sklepów w mieście przez pół roku i jest na wyłączność', () => {
+    const shop = inCity('store', 1);
+    const spot = sim.spotsIn(1).find((q) => q.kind === 'metro')!.id;
+    const run = (ad: boolean) => {
+      sim = begin();
+      sim.me.money = 1e6;
+      sim.buySite(shop);
+      sim.site(shop).stock.tv = 60;
+      if (ad) expect(sim.buyAd(spot)).toBe(true);
+      sim.step(5 * DAY_SECONDS);
+      return sim.me.month.shop;
+    };
+    const plain = run(false);
+    expect(run(true) / plain).toBeCloseTo(1 + sim.adPower(spot), 2);
+    sim.state.companies.push({ ...sim.me, id: 1, money: 1e6 });
+    expect(sim.buyAd(spot, 1)).toBe(false);
+    expect(sim.buyAd(spot)).toBe(true); // przedłużenie
+    expect(sim.ad(spot)!.until).toBeCloseTo(2 * AD_DAYS, 0);
+    sim.state.companies.pop();
+    sim.me.money = 1e6;
+    sim.step(13 * month);
+    expect(sim.ad(spot)).toBeUndefined();
+    expect(sim.adBoost(1, ME)).toBe(0);
+  });
+});
+
 describe('konkurencja', () => {
   it('firmy zaczynają w różnych miastach i różnych kolorach', () => {
-    const { companies } = newState(map, { ...DEFAULT_FOUNDING, rivals: 5 });
+    const s = begin(newState(map, { ...DEFAULT_FOUNDING, rivals: 5 }));
+    s.buyHq(office(s, 9));
+    const { companies } = s.state;
     expect(companies).toHaveLength(6);
-    expect(new Set(companies.map((c) => c.home)).size).toBe(6);
+    expect(new Set(companies.slice(1).map((c) => c.home)).size).toBe(5);
+    expect(new Set(companies.map((c) => c.hq)).size).toBe(6);
     expect(new Set(companies.map((c) => c.color)).size).toBe(6);
   });
 
   it('kupują punkty i zarabiają według tych samych zasad', () => {
-    sim = new Sim(map, newState(map));
+    sim = begin(newState(map));
     sim.step(12 * month);
     const rivals = sim.state.companies.slice(1);
     expect(rivals.filter((c) => !c.bankrupt && sim.sitesOf(c.id).length >= 3).length).toBeGreaterThanOrEqual(2);
     expect(Math.max(...rivals.map((c) => total(c.lastMonth)))).toBeGreaterThan(20_000);
     for (const v of sim.state.vehicles) expect(sim.usable(v.from, v.owner) && sim.usable(v.to, v.owner)).toBe(true);
-    for (const p of map.places) if (p.type !== 'hq') expect(sim.site(p.id).owner).not.toBe(ME);
+    for (const p of map.places) if (!isHq(p.type)) expect(sim.site(p.id).owner).not.toBe(ME);
   });
 
   it('punkt konkurenta można odkupić drożej, a jego pojazdy z tej trasy znikają', () => {
-    sim = new Sim(map, newState(map));
+    sim = begin(newState(map));
     const shop = nearest('kiosk', 'dairy1');
     for (const id of ['dairy1', shop]) sim.buySite(id, 1);
     sim.buyVehicle('truck_small', { from: 'dairy1', to: shop, product: 'milk' }, 1);
@@ -124,11 +255,11 @@ describe('konkurencja', () => {
     expect(sim.me.money).toBe(0);
     expect(sim.site(shop).owner).toBe(ME);
     expect(sim.state.vehicles).toHaveLength(0);
-    expect(sim.takeOver('hq1')).toBe(false);
+    expect(sim.takeOver(sim.company(1).hq!)).toBe(false);
   });
 
   it('po upadłości punkty firmy znów są do kupienia', () => {
-    sim = new Sim(map, newState(map));
+    sim = begin(newState(map));
     sim.buySite('dairy1', 1);
     sim.company(1).ai = null;
     sim.company(1).money = -5_000_000;
@@ -155,6 +286,7 @@ describe('transport', () => {
 
   it('pociąg jeździ tylko między miastami i dowozi ładunek', () => {
     sim.me.money = 1e9;
+    huge();
     for (const p of map.places) sim.buySite(p.id);
     for (const r of sim.routes('loco_steam')) expect(sim.place(r.from).city).not.toBe(sim.place(r.to).city);
     const coal = map.places.find((p) => p.type === 'coal' && map.cities[p.city]!.kind === 'mining')!.id;
@@ -164,7 +296,7 @@ describe('transport', () => {
   });
 
   it('zapis i odczyt daje ten sam dalszy przebieg, także decyzji konkurentów', () => {
-    sim = new Sim(map, newState(map));
+    sim = begin(newState(map));
     sim.step(2 * month);
     const copy = new Sim(generate(sim.state.world), JSON.parse(JSON.stringify(sim.state)) as State);
     sim.step(2 * month);

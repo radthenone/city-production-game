@@ -18,62 +18,77 @@ export const KINDS = {
 export const RETAILERS = ['kiosk', 'supermarket', 'store', 'mall', 'carshop'] as const;
 export type Retailer = (typeof RETAILERS)[number];
 export type Works = 'farm' | 'dairy' | 'mill' | 'sawmill' | 'furniture' | 'coal' | 'iron' | 'steel' | 'tools' | 'oil' | 'chem' | 'electro' | 'carplant';
-export type SiteType = Works | Retailer | 'hq' | 'port';
+/** `hq` to działka pod biuro albo biurowiec, `hqbig` teren pod duże centrum firmy. */
+export type SiteType = Works | Retailer | 'hq' | 'hqbig' | 'port';
+export const isHq = (t: string): boolean => t === 'hq' || t === 'hqbig';
 /** Obrys zakładu w polach przy ustawieniu frontem na +y; po obrocie boki się zamieniają. */
 export const FOOT: Record<SiteType | 'station', [number, number]> = {
   farm: [3, 3], dairy: [3, 3], mill: [2, 2], sawmill: [3, 3], furniture: [3, 3], coal: [4, 4], iron: [4, 4], steel: [5, 4], tools: [3, 3],
   oil: [3, 3], chem: [4, 3], electro: [3, 3], carplant: [5, 4],
-  kiosk: [1, 1], supermarket: [2, 2], store: [2, 2], mall: [4, 3], carshop: [2, 2], hq: [2, 2], port: [5, 4], station: [4, 2],
+  kiosk: [1, 1], supermarket: [2, 2], store: [2, 2], mall: [4, 3], carshop: [2, 2], hq: [2, 2], hqbig: [3, 3], port: [5, 4], station: [4, 2],
 };
 export const KIOSKS = 3; // tyle jest wyglądów małego sklepu
 
 export type CityKind = 'capital' | 'port' | 'mining' | 'industry' | 'farming' | 'forest' | 'tech' | 'resort';
 export interface CityProfile {
   title: string;
-  /** Promień zabudowy w polach. */
+  /** Największy promień zabudowy w polach. */
   radius: number;
   population: number;
-  /** Ludność, przy której miasto wypełnia cały promień. */
+  /** Największa ludność; cały promień zapełnia się trochę wcześniej. */
   full: number;
   /** Ile przemysłu na obrzeżach (0..1) i jak wysoko rośnie centrum (0..1). */
   works: number;
   rise: number;
   /** Punkty handlowe w mieście i zakłady dookoła niego. */
   shops: Partial<Record<Retailer, number>>;
+  /** Punkty, które miasto zbuduje dopiero, gdy urośnie. */
+  later: Partial<Record<Retailer, number>>;
   sites: Works[];
+  /** Miejsca na reklamę: linie autobusów i tramwajów, przystanki, wejścia do metra, billboardy. */
+  ads: Partial<Record<AdKind, number>>;
 }
+export type AdKind = 'bus' | 'tram' | 'stop' | 'metro' | 'billboard';
 export const CITIES: Record<CityKind, CityProfile> = {
   capital: {
-    title: 'stolica', radius: 15, population: 42_000, full: 90_000, works: 0.06, rise: 1,
-    shops: { kiosk: 7, supermarket: 3, store: 2, mall: 2, carshop: 2 }, sites: ['mill', 'dairy', 'farm', 'tools', 'electro'],
+    title: 'stolica', radius: 19, population: 42_000, full: 230_000, works: 0.06, rise: 1,
+    shops: { kiosk: 7, supermarket: 3, store: 2, mall: 1, carshop: 2 }, later: { kiosk: 3, supermarket: 1, mall: 2 },
+    sites: ['mill', 'dairy', 'farm', 'tools', 'electro'], ads: { bus: 4, tram: 2, stop: 6, metro: 5, billboard: 8 },
   },
   port: {
-    title: 'miasto portowe', radius: 12, population: 21_000, full: 50_000, works: 0.3, rise: 0.82,
-    shops: { kiosk: 4, supermarket: 2, store: 1, mall: 1, carshop: 1 }, sites: ['furniture', 'oil', 'chem', 'mill'],
+    title: 'miasto portowe', radius: 15, population: 21_000, full: 120_000, works: 0.3, rise: 0.82,
+    shops: { kiosk: 4, supermarket: 2, store: 1, mall: 1, carshop: 1 }, later: { kiosk: 2, supermarket: 1, mall: 1 },
+    sites: ['furniture', 'oil', 'chem', 'mill'], ads: { bus: 3, tram: 1, stop: 4, metro: 2, billboard: 5 },
   },
   industry: {
-    title: 'miasto przemysłowe', radius: 11, population: 18_000, full: 42_000, works: 0.45, rise: 0.7,
-    shops: { kiosk: 4, supermarket: 1, store: 1, mall: 1, carshop: 1 }, sites: ['steel', 'tools', 'coal', 'carplant'],
+    title: 'miasto przemysłowe', radius: 14, population: 18_000, full: 100_000, works: 0.45, rise: 0.7,
+    shops: { kiosk: 4, supermarket: 1, store: 1, carshop: 1 }, later: { kiosk: 2, supermarket: 1, mall: 1 },
+    sites: ['steel', 'tools', 'coal', 'carplant'], ads: { bus: 2, tram: 1, stop: 3, metro: 1, billboard: 4 },
   },
   tech: {
-    title: 'miasto uniwersyteckie', radius: 11, population: 19_000, full: 45_000, works: 0.14, rise: 0.8,
-    shops: { kiosk: 4, supermarket: 1, store: 1, mall: 1, carshop: 1 }, sites: ['electro', 'chem', 'oil', 'dairy'],
+    title: 'miasto uniwersyteckie', radius: 14, population: 19_000, full: 110_000, works: 0.14, rise: 0.8,
+    shops: { kiosk: 4, supermarket: 1, store: 1, carshop: 1 }, later: { kiosk: 2, supermarket: 1, mall: 1 },
+    sites: ['electro', 'chem', 'oil', 'dairy'], ads: { bus: 2, tram: 1, stop: 4, metro: 2, billboard: 4 },
   },
   mining: {
-    title: 'miasto górnicze', radius: 9, population: 10_000, full: 26_000, works: 0.22, rise: 0.55,
-    shops: { kiosk: 3, supermarket: 1, store: 1 }, sites: ['coal', 'iron', 'coal', 'iron'],
+    title: 'miasto górnicze', radius: 11, population: 10_000, full: 55_000, works: 0.22, rise: 0.55,
+    shops: { kiosk: 3, supermarket: 1, store: 1 }, later: { kiosk: 1, carshop: 1, mall: 1 },
+    sites: ['coal', 'iron', 'coal', 'iron'], ads: { bus: 1, stop: 2, billboard: 3 },
   },
   farming: {
-    title: 'miasto rolnicze', radius: 8, population: 7_000, full: 20_000, works: 0.05, rise: 0.42,
-    shops: { kiosk: 3, supermarket: 1, store: 1 }, sites: ['farm', 'mill', 'dairy', 'farm'],
+    title: 'miasto rolnicze', radius: 10, population: 7_000, full: 42_000, works: 0.05, rise: 0.42,
+    shops: { kiosk: 3, supermarket: 1, store: 1 }, later: { kiosk: 1, carshop: 1 },
+    sites: ['farm', 'mill', 'dairy', 'farm'], ads: { bus: 1, stop: 2, billboard: 2 },
   },
   forest: {
-    title: 'miasto leśne', radius: 8, population: 6_000, full: 18_000, works: 0.1, rise: 0.42,
-    shops: { kiosk: 3, supermarket: 1, store: 1 }, sites: ['sawmill', 'furniture', 'sawmill', 'farm'],
+    title: 'miasto leśne', radius: 10, population: 6_000, full: 38_000, works: 0.1, rise: 0.42,
+    shops: { kiosk: 3, supermarket: 1, store: 1 }, later: { kiosk: 1, carshop: 1 },
+    sites: ['sawmill', 'furniture', 'sawmill', 'farm'], ads: { bus: 1, stop: 2, billboard: 2 },
   },
   resort: {
-    title: 'uzdrowisko', radius: 9, population: 11_000, full: 27_000, works: 0, rise: 0.6,
-    shops: { kiosk: 4, supermarket: 1, store: 1, mall: 1, carshop: 1 }, sites: ['dairy', 'farm', 'mill', 'sawmill'],
+    title: 'uzdrowisko', radius: 12, population: 11_000, full: 60_000, works: 0, rise: 0.6,
+    shops: { kiosk: 4, supermarket: 1, store: 1, carshop: 1 }, later: { kiosk: 1, supermarket: 1, mall: 1 },
+    sites: ['dairy', 'farm', 'mill', 'sawmill'], ads: { bus: 1, stop: 3, billboard: 3 },
   },
 };
 /** Miasta w kolejności stawiania na mapie. */
@@ -89,3 +104,6 @@ export const NAMES: Record<CityKind, string[]> = {
   tech: ['Akademin', 'Nowy Lublin', 'Rektorów', 'Kopernikowo', 'Żaków', 'Mędrzec'],
   resort: ['Zdroje', 'Kryniczno', 'Jeziorany', 'Cieplin', 'Letnisko', 'Słoneczna'],
 };
+
+/** Jak daleko od rynku sięga zabudowa, w ułamku największego promienia miasta; ponad 1 miasto już tylko rośnie w górę. */
+export const spread = (kind: CityKind, population: number): number => Math.sqrt(population / CITIES[kind].full) * 1.32;

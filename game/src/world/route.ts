@@ -175,11 +175,12 @@ export function findPath(o: Search, from: Cell, goal: (x: number, y: number, dir
 }
 
 /** Najkrótsza droga po gotowej sieci (maski połączeń pól). */
-export function follow(mask: Uint8Array, n: number, from: Cell, to: Cell, blockedTurn?: (x: number, y: number) => boolean): Cell[] | null {
+export function follow(mask: Uint8Array, n: number, from: Cell, to: Cell, blockedTurn?: (x: number, y: number) => boolean, paved?: Float32Array): Cell[] | null {
   return findPath(
     {
       n,
-      cost: (x, y, d) => (mask[y * n + x]! & (1 << (d ^ 2)) ? 1 : Infinity),
+      // ulice, które dopiero powstaną, tylko wtedy, gdy nie ma innego dojazdu
+      cost: (x, y, d) => (mask[y * n + x]! & (1 << (d ^ 2)) ? 1 + (paved && paved[y * n + x]! > 0 ? 30 + paved[y * n + x]! * 30 : 0) : Infinity),
       straight: (x, y) => blockedTurn?.(x, y) ?? false,
       turn: 0.3,
     },

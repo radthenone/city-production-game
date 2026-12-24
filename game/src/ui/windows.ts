@@ -1,11 +1,11 @@
 // Duże okna menu firmy: przegląd punktów, finanse, konkurencja, rynek, towary, transport, cele i pomoc.
-import { CITY_ROLE, DAYS_PER_MONTH, IMPORTS, LOAN_MAX, LOAN_STEP, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SITES, VEHICLES, type Product, type Retail } from '../sim/config';
+import { ADS, AD_DAYS, AD_KINDS, HQ, CITY_ROLE, DAYS_PER_MONTH, IMPORTS, LOAN_MAX, LOAN_STEP, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SITES, VEHICLES, type Product, type Retail } from '../sim/config';
 import { MAKER } from '../sim/rivals';
 import { GOALS, ME, total, type Company, type Ledger, type Sim } from '../sim/sim';
-import { CITIES, type SiteType } from '../world/catalog';
+import { CITIES, isHq, type SiteType } from '../world/catalog';
 import { badge, bar, cap, esc, firm, ICONS, int, live, many, pct, short, signed, swatch, tons, zl } from './parts';
 
-export type Tab = 'firm' | 'money' | 'rivals' | 'market' | 'goods' | 'transport' | 'goals' | 'help';
+export type Tab = 'firm' | 'money' | 'rivals' | 'market' | 'goods' | 'transport' | 'ads' | 'goals' | 'help';
 export const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'firm', name: 'Firma', icon: ICONS.firm },
   { id: 'money', name: 'Finanse', icon: ICONS.money },
@@ -13,6 +13,7 @@ export const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'market', name: 'Rynek', icon: ICONS.market },
   { id: 'goods', name: 'Towary', icon: ICONS.goods },
   { id: 'transport', name: 'Transport', icon: ICONS.truck },
+  { id: 'ads', name: 'Reklama', icon: ICONS.ads },
   { id: 'goals', name: 'Cele', icon: ICONS.goal },
   { id: 'help', name: 'Pomoc', icon: ICONS.help },
 ];
@@ -27,10 +28,11 @@ export interface Names {
   site: (id: string) => string;
   status: (v: Sim['state']['vehicles'][number]) => string;
   why: (id: string) => string;
+  spot: (id: string) => string;
 }
 
 const LEDGER: Record<keyof Ledger, string> = {
-  shop: 'Sprzedaż w sklepach', export: 'Eksport', import: 'Import', upkeep: 'Utrzymanie punktów', vehicles: 'Utrzymanie pojazdów', interest: 'Odsetki', invest: 'Inwestycje',
+  shop: 'Sprzedaż w sklepach', export: 'Eksport', import: 'Import', upkeep: 'Utrzymanie punktów i centrali', ads: 'Reklama', vehicles: 'Utrzymanie pojazdów', interest: 'Odsetki', invest: 'Inwestycje',
 };
 const go = (id: string, text: string) => `<button class="cell" data-do="site" data-a="${id}">${text}</button>`;
 const alive = (sim: Sim) => sim.state.companies.filter((c) => !c.bankrupt);
@@ -47,6 +49,7 @@ export function windowOf(sim: Sim, c: Choice, n: Names): { key: string; html: ()
     case 'market': return { key: `${c.city}|${sim.changes}|${Math.floor(s.day / 5)}`, html: () => marketWindow(sim, c.city) };
     case 'goods': return { key: String(sim.changes), html: () => goodsWindow(sim) };
     case 'transport': return { key: own, html: () => transportWindow(sim, n) };
+    case 'ads': return { key: `${c.city}|${sim.changes}|${Math.floor(s.day / 10)}|${Math.floor(sim.me.money / 5000)}`, html: () => adsWindow(sim, Math.max(0, c.city), n) };
     case 'goals': return { key: s.goals.join(), html: () => goalsWindow(sim) };
     default: return { key: String(c.asking), html: () => helpWindow(sim, c.asking) };
   }
@@ -57,9 +60,9 @@ function firmWindow(sim: Sim, n: Names): string {
   const sites = sim.sitesOf(ME);
   const cars = sim.state.vehicles.filter((v) => v.owner === ME).length;
   const tile = (label: string, v: string) => `<div><b>${v}</b><small>${label}</small></div>`;
-  return `<div class="who">${badge(me)}<div><h2>${esc(me.name)}</h2><p>Siedziba: ${sim.map.cities[me.home]!.name}. Punkty w tym mieście mają o 15% niższe koszty.</p></div></div>
+  return `<div class="who">${badge(me)}<div><h2>${esc(me.name)}</h2><p>${HQ[sim.hqLevel(ME) - 1]!.name} w mieście ${sim.map.cities[me.home]!.name}. Punkty w tym mieście mają o ${pct(HQ[sim.hqLevel(ME) - 1]!.saving)} niższe koszty.</p><button class="link" data-do="site" data-a="${me.hq}">Centrala i jej rozbudowa</button></div></div>
     <div class="tiles">${tile('wartość firmy', live(() => short(sim.worth())))}${tile('gotówka', live(() => short(me.money)))}${tile('zysk w zeszłym miesiącu', live(() => short(total(me.lastMonth))))}${tile('miejsce w kraju', live(() => `${place(sim, ME)} z ${alive(sim).length}`))}</div>
-    <h3>${many(sites.length, 'punkt', 'punkty', 'punktów')} i ${many(cars, 'pojazd', 'pojazdy', 'pojazdów')}</h3>
+    <h3>${many(sites.length, 'punkt', 'punkty', 'punktów')} z ${sim.siteLimit(ME) > 900 ? 'dowolnej liczby' : sim.siteLimit(ME)} i ${many(cars, 'pojazd', 'pojazdy', 'pojazdów')}</h3>
     ${sites.length ? `<div class="wide"><table class="grid"><tr><th>Punkt</th><th>Praca</th><th>Ten miesiąc</th><th>Poprzedni</th><th class="t">Stan</th></tr>${sites.map((p) => {
       const st = sim.site(p.id);
       return `<tr><td>${go(p.id, n.site(p.id))}</td><td>${live(() => pct(st.running))}</td><td>${live(() => signed(st.month))}</td><td>${live(() => signed(st.last))}</td><td class="t">${live(() => (st.running < 0.9 ? cap(n.why(p.id)) : 'Pełna moc'))}</td></tr>`;
@@ -108,15 +111,15 @@ function lines(list: Company[]): string {
 function rivalsWindow(sim: Sim): string {
   const list = ranking(sim);
   return `<h2>Konkurencja</h2>
-    <div class="wide"><table class="grid"><tr><th></th><th class="t">Firma</th><th>Wartość</th><th>Zysk w zeszłym miesiącu</th><th>Punkty</th><th>Pojazdy</th><th class="t">Siedziba</th></tr>${list.map((c, i) => `<tr class="${c.id === ME ? 'me' : ''}"><td>${c.bankrupt ? '' : i + 1}</td>
-      <td class="t"><button class="cell" data-do="company" data-a="${c.id}">${firm(c)}</button></td>${c.bankrupt ? '<td colspan="5" class="t">zbankrutowała</td>' : `<td>${live(() => short(sim.worth(c.id)))}</td><td>${live(() => short(total(c.lastMonth)))}</td><td>${sim.sitesOf(c.id).length}</td><td>${live(() => sim.state.vehicles.filter((v) => v.owner === c.id).length)}</td><td class="t">${sim.map.cities[c.home]!.name}</td>`}</tr>`).join('')}</table></div>
+    <div class="wide"><table class="grid"><tr><th></th><th class="t">Firma</th><th>Wartość</th><th>Zysk w zeszłym miesiącu</th><th>Punkty</th><th>Pojazdy</th><th class="t">Centrala</th></tr>${list.map((c, i) => `<tr class="${c.id === ME ? 'me' : ''}"><td>${c.bankrupt ? '' : i + 1}</td>
+      <td class="t"><button class="cell" data-do="company" data-a="${c.id}">${firm(c)}</button></td>${c.bankrupt ? '<td colspan="5" class="t">zbankrutowała</td>' : `<td>${live(() => short(sim.worth(c.id)))}</td><td>${live(() => short(total(c.lastMonth)))}</td><td>${sim.sitesOf(c.id).length}</td><td>${live(() => sim.state.vehicles.filter((v) => v.owner === c.id).length)}</td><td class="t">${sim.map.cities[c.home]?.name ?? ''}</td>`}</tr>`).join('')}</table></div>
     <div class="cols"><div><h3>Wartość firm</h3>${lines(sim.state.companies.filter((c) => !c.bankrupt))}</div>
     <div><h3>Wiadomości z rynku</h3>${news(sim, () => true)}</div></div>`;
 }
 
 const news = (sim: Sim, pick: (company: number) => boolean) => {
   const list = sim.state.news.filter((q) => pick(q.company)).slice(-9).reverse();
-  return list.length ? `<ul class="news">${list.map((q) => `<li>${badge(sim.company(q.company))}<span><b>${esc(sim.company(q.company).name)}</b> ${q.text}<small>${ago(sim.state.day - q.day)}</small></span></li>`).join('')}</ul>` : '<p class="hint">Na razie cisza.</p>';
+  return list.length ? `<ul class="news">${list.map((q) => `<li>${q.company < 0 ? `<span class="badge town">${ICONS.firm}</span>` : badge(sim.company(q.company))}<span>${q.company < 0 ? '' : `<b>${esc(sim.company(q.company).name)}</b> `}${q.text}<small>${ago(sim.state.day - q.day)}</small></span></li>`).join('')}</ul>` : '<p class="hint">Na razie cisza.</p>';
 };
 const ago = (days: number) => (days < 1.5 ? 'dzisiaj' : `${Math.round(days)} dni temu`);
 
@@ -124,7 +127,7 @@ function companyWindow(sim: Sim, c: Company, n: Names): string {
   const about = RIVALS.find((r) => r.name === c.name)?.text ?? '';
   const sites = sim.sitesOf(c.id).sort((a, b) => sim.askingPrice(a.id) - sim.askingPrice(b.id));
   return `<button class="link" data-do="company" data-a="-1">Wróć do rankingu</button>
-    <div class="who">${badge(c)}<div><h2>${esc(c.name)}</h2><p>${c.id === ME ? 'To Twoja firma.' : about} Siedziba: ${sim.map.cities[c.home]!.name}.</p></div></div>
+    <div class="who">${badge(c)}<div><h2>${esc(c.name)}</h2><p>${c.id === ME ? 'To Twoja firma.' : about} ${c.hq ? `${HQ[sim.hqLevel(c.id) - 1]!.name} w mieście ${sim.map.cities[c.home]!.name}.` : ''}</p></div></div>
     <div class="tiles"><div><b>${live(() => short(sim.worth(c.id)))}</b><small>wartość firmy</small></div><div><b>${live(() => short(total(c.lastMonth)))}</b><small>zysk w zeszłym miesiącu</small></div><div><b>${sites.length}</b><small>punkty</small></div></div>
     <div class="cols"><div><h3>Punkty</h3>${sites.length ? `<table class="grid"><tr><th>Punkt</th><th>${c.id === ME ? 'Wartość' : 'Odda za'}</th><th></th></tr>${sites.map((p) => {
       const price = c.id === ME ? sim.value(p.id) : sim.askingPrice(p.id);
@@ -160,7 +163,7 @@ function marketWindow(sim: Sim, city: number): string {
 function goodsWindow(sim: Sim): string {
   const made = (p: Product) => sim.map.places.reduce((a, q) => a + (q.type === MAKER[p] && sim.site(q.id).owner >= 0 ? sim.rate(q.id) * sim.site(q.id).running : 0), 0) * DAYS_PER_MONTH;
   const need = (p: Product) => (p in RETAIL ? sim.map.cities.reduce((a, c) => a + sim.demand(c.id, p as Retail), 0) * DAYS_PER_MONTH : null);
-  const where = (p: Product) => (Object.keys(SITES) as SiteType[]).filter((t) => t !== 'port' && SITES[t].accepts.includes(p)).map((t) => SITES[t].name.toLowerCase()).join(', ');
+  const where = (p: Product) => (Object.keys(SITES) as SiteType[]).filter((t) => t !== 'port' && !isHq(t) && SITES[t].accepts.includes(p)).map((t) => SITES[t].name.toLowerCase()).join(', ');
   return `<h2>Towary</h2><p>Kto co robi, z czego i gdzie to sprzedać. Ceny są za tonę.</p>
     <div class="wide"><table class="grid goods"><tr><th>Towar</th><th class="t">Powstaje w</th><th class="t">Z czego</th><th class="t">Kto przyjmie</th><th>Skup w porcie</th><th>Import</th><th>Zwykła cena w sklepie</th><th>Firmy robią miesięcznie</th><th>Klienci chcą miesięcznie</th></tr>${PRODUCT_IDS.map((p) => {
       const parts = Object.entries(SITES[MAKER[p]].recipe!.in) as [Product, number][];
@@ -175,6 +178,36 @@ function transportWindow(sim: Sim, n: Names): string {
     : '<p>Nie masz jeszcze pojazdów. Kupisz je w panelu zakładu, który ma coś wysyłać, albo w porcie, gdy chcesz sprowadzić surowiec.</p>'}`;
 }
 
+/** Miejsca na reklamę w jednym mieście: co daje, ile kosztuje i kto je ma. */
+function adsWindow(sim: Sim, city: number, n: Names): string {
+  const c = sim.map.cities[city]!;
+  const list = sim.spotsIn(city);
+  const shops = sim.retailIn(city).filter((id) => sim.site(id).owner === ME).length;
+  const income = () => sim.retailIn(city).reduce((a, id) => a + (sim.site(id).owner === ME ? RETAIL_IDS.reduce((q, p) => q + (sim.site(id).sales[p] ?? 0) * sim.priceOf(id, p), 0) : 0), 0) * DAYS_PER_MONTH;
+  const mine = sim.state.ads.filter((a) => a.owner === ME);
+  const row = (id: string) => {
+    const a = sim.ad(id);
+    const price = sim.adPrice(id);
+    const own = a?.owner === ME;
+    const can = sim.me.money >= price && (!a || (own && a.until - sim.state.day <= AD_DAYS));
+    return `<tr class="${own ? 'me' : ''}"><td><button class="cell" data-do="ad" data-a="${id}">${n.spot(id)}</button></td><td>+${(sim.adPower(id) * 100).toFixed(1).replace('.', ',')}%</td><td>${zl(price)}</td><td class="t">${a ? `${firm(sim.company(a.owner))} ${live(() => left(a.until - sim.state.day))}` : 'wolne'}</td><td>${a && !own ? '' : `<button class="small" data-do="buyAd" data-a="${id}" ${can ? '' : 'disabled'}>${own ? 'Przedłuż' : 'Wykup'}</button>`}</td></tr>`;
+  };
+  return `<h2>Reklama</h2><p>Każde wykupione miejsce podnosi przychód Twoich sklepów w tym mieście, w miasteczku o 1%, w wielkim mieście nawet o 5%. Umowa trwa 6 miesięcy.</p>
+    <label class="row">Miasto <select data-market>${sim.map.cities.map((q) => {
+      const k = mine.filter((a) => sim.spot(a.spot).city === q.id).length;
+      return `<option value="${q.id}" ${q.id === city ? 'selected' : ''}>${q.name}, ${CITIES[q.kind].title}${k ? `, Twoje reklamy: ${k}` : ''}</option>`;
+    }).join('')}</select></label>
+    <div class="tiles"><div><b>+${pct1(sim.adBoost(city, ME))}</b><small>Twój przychód z reklam</small></div><div><b>${live(() => short(income() * sim.adBoost(city, ME)))}</b><small>tyle dają miesięcznie</small></div><div><b>${int(sim.state.cities[city]!.population)}</b><small>mieszkańców</small></div></div>
+    ${shops ? '' : `<p class="hint">W mieście ${c.name} nie masz jeszcze sklepu, więc reklama na razie nic tu nie da.</p>`}
+    ${AD_KINDS.map((k) => {
+      const some = list.filter((q) => q.kind === k);
+      return some.length ? `<h3>${ADS[k].many}</h3><p class="hint">${ADS[k].text}</p><div class="wide"><table class="grid ads"><tr><th>Miejsce</th><th>Przychód</th><th>Cena za 6 miesięcy</th><th class="t">Kto się reklamuje</th><th></th></tr>${some.map((q) => row(q.id)).join('')}</table></div>` : '';
+    }).join('')}
+    <p class="hint">Gdy miasto urośnie, dojdą nowe linie, przystanki i tablice.</p>`;
+}
+export const pct1 = (v: number) => `${(v * 100).toFixed(1).replace('.', ',')}%`;
+export const left = (days: number) => (days < 30 ? `jeszcze ${many(Math.max(1, Math.ceil(days)), 'dzień', 'dni', 'dni')}` : `jeszcze ${many(Math.round(days / 30), 'miesiąc', 'miesiące', 'miesięcy')}`);
+
 function goalsWindow(sim: Sim): string {
   const { goals } = sim.state;
   return `<h2>Cele</h2><p>Za osiągnięcie celu firma dostaje nagrodę.</p><ul class="goals">${GOALS.map((g) => `<li class="${goals.includes(g.id) ? 'done' : ''}"><span>${g.text}</span><small>${goals.includes(g.id) ? 'osiągnięty' : g.reward ? `nagroda ${zl(g.reward)}` : ''}</small></li>`).join('')}</ul>`;
@@ -185,6 +218,8 @@ function helpWindow(sim: Sim, asking: boolean): string {
     <p>Kupuj zakłady i sklepy, woź między nimi towar i zarabiaj na sprzedaży. Inne firmy robią to samo i wykupują punkty w okolicy. Budynki każdej firmy mają obrys w jej kolorze.</p>
     <h3>Na początek</h3>
     <p>Kup farmę mleczną i mały sklep albo supermarket w pobliżu. W panelu farmy kup furgon i wyślij mleko do sklepu. Potem sięgnij po pieczywo, meble, narzędzia, telewizory, a na końcu samochody.</p>
+    <h3>Centrala i miasta</h3>
+    <p>Od wielkości centrali zależy, ile punktów możesz mieć. Rozbuduj ją albo kup większy teren. Miejsca pracy w centrali i pełne półki w sklepach przyciągają mieszkańców, więc miasto się rozrasta i powstają w nim nowe punkty.</p>
     <h3>Konkurencja</h3>
     <p>Klienci wybierają sklep według ceny i wielkości. Punkt innej firmy możesz odkupić, ale zapłacisz więcej niż za wolny. Gdy firma zbankrutuje, jej punkty znów są do kupienia.</p>
     <h3>Port i kolej</h3>

@@ -1,7 +1,6 @@
 // Pojazdy gracza na mapie i trafianie kliknięciem w pojazd albo zakład.
 import { VEHICLES, type Product } from '../sim/config';
 import type { Sim } from '../sim/sim';
-import type { MapData } from '../world/gen';
 import { TILE } from '../world/route';
 import type { Atlas } from './assets';
 import { HH, HW } from './gl';
@@ -49,12 +48,12 @@ export function pickVehicle(sim: Sim, p: { x: number; y: number }, zoom: number)
   return best;
 }
 
-/** Zakład pod kursorem: także kliknięty w ścianę albo dach, nie tylko w grunt. */
-export function pickPlace(map: MapData, atlas: Atlas, p: { x: number; y: number }): string | null {
+/** Punkt pod kursorem: także kliknięty w ścianę albo dach, nie tylko w grunt. */
+export function pickPlace(places: Iterable<{ id: string; x: number; y: number; w: number; d: number; sprite: string }>, atlas: Atlas, p: { x: number; y: number }): string | null {
   let best: string | null = null;
   let front = -1;
-  for (const s of map.places) {
-    const sprite = atlas.sprites[`${s.sprite}_${s.turn}`];
+  for (const s of places) {
+    const sprite = atlas.sprites[s.sprite];
     const rise = sprite ? Math.max(0, -sprite.y) * 0.75 : 80;
     for (let z = 0; z <= rise; z += 12) {
       const a = p.x / HW;
