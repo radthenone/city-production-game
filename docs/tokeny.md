@@ -14,7 +14,7 @@ Wątek budowy gry od 9:40 do 18:55 UTC, Opus 5.6, według cennika API:
 
 Skąd bierze się nowa treść, na próbce 50 minut (18:51 do 19:42, około 0,9 mln tokenów; podział to szacunek z regresji):
 
-- około 60% to wyniki poleceń, prawie wyłącznie wypisany kod;
+- około 60% to wyniki narzędzi, w większości wypisany kod (reszta to powiadomienia o PR-ach i listy plików);
 - około 18% to kod i skrypty pisane przez agenta;
 - około 7% to obrazki, po mniej więcej 1500 tokenów każdy;
 - reszta to głównie myślenie.
