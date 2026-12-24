@@ -359,8 +359,8 @@ async function start(): Promise<void> {
   hud.refresh(true);
   cover.classList.add('off');
   const loop = (now: number) => {
+    requestAnimationFrame(loop); // najpierw, żeby błąd w jednej klatce nie zatrzymał gry na dobre
     tick(now);
-    requestAnimationFrame(loop);
   };
   if (location.hash !== '#test') requestAnimationFrame(loop);
   if (import.meta.env.DEV || location.hash === '#test') {

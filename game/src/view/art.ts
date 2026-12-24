@@ -20,6 +20,15 @@ const SIZE = 2048;
 
 export const groupsOf = (t: SiteType, shop: boolean): Group[] => (t === 'farm' ? ['hall', 'farm'] : t === 'carshop' ? ['hall', 'shop', 'cars'] : shop ? ['hall', 'shop'] : ['hall', 'works', ...(t === 'dairy' || t === 'sawmill' ? (['farm'] as const) : [])]);
 /** Niektóre przedmioty wyglądają inaczej w innym lokalu: w salonie zamiast kasy stoi biurko doradcy. */
+/**
+ * Kawałek ściany. Nie każdy styl ma każdy rodzaj (rury są tylko na cegle i blasze, witryny tylko na jasnych ścianach),
+ * więc brakujący zastępuje zwykła ściana albo okno.
+ */
+export const wallArt = (sprites: Record<string, Box>, style: string, side: 0 | 1, kind: string): Box => {
+  const own = (k: string) => sprites[`wall_${style}_${side}_${k}`];
+  return (own(kind) ?? own(kind === 'pipes' ? 'plain' : 'window'))!;
+};
+
 export const skin = (kind: ItemKind, t: SiteType): string => (kind === 'checkout' && t === 'carshop' ? 'desk' : kind === 'car' ? 'car_sedan' : kind);
 
 export class InsideArt {
