@@ -335,6 +335,7 @@ body:is(.windowed, .indoors) .toast:not(:last-child) { display: none; }
   #roomZoom { left: 8px; top: 8px; }
   #roomZoom button:not(:last-child) { display: none; }
   #roomTools { position: fixed; bottom: 0; width: 100%; padding: 12px 14px 16px; border-radius: 12px 12px 0 0; z-index: 2; }
+  #inside:has(#roomTools:not([hidden])) #roomPanel .scroll { padding-bottom: 150px; }
   #roomTools .go, #roomTools .second { padding: 6px 8px; font-size: 14px; }
   .item img { height: 74px; }
   #window { left: 0; right: 0; top: 96px; bottom: 61px; width: auto; max-height: none; height: auto; transform: none; border-radius: 0; box-shadow: none; }
