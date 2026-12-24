@@ -1,0 +1,20 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<title>Miasto i Fracht</title>
+<meta name="claude:search" content="Gra ekonomiczno-transportowa w przeglądarce. Gracz kupuje farmę, kopalnie, hutę i sklep, wysyła ciężarówki i pociągi z towarem i ustala ceny w mieście. Trójwymiarowa mapa low-poly z miastem, rzeką i pętlą kolejową, w duchu Transport Tycoon i Capitalism 2.">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+</head>
+<body>
+<canvas id="view" aria-label="Mapa gry"></canvas>
+<div id="marks"></div>
+<header id="top"></header>
+<section id="goals" aria-label="Cele"></section>
+<section id="fleet" aria-label="Pojazdy"></section>
+<aside id="panel" aria-label="Szczegóły" hidden></aside>
+<div id="toasts" role="status"></div>
+<div id="cover"><div><h1>Miasto i Fracht</h1><p id="coverText">Wczytuję mapę</p><div class="bar"><i id="coverBar"></i></div></div></div>
+<script type="module" src="./src/main.ts"></script>
+</body>
+</html>

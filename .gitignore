@@ -1,0 +1,7 @@
+node_modules/
+dist/
+dist-link/
+build/
+__pycache__/
+*.blend1
+.venv/
