@@ -4,6 +4,8 @@ Gra ekonomiczno-transportowa w duchu Capitalism 2 i Transport Tycoon, z widokiem
 
 ![Mapa gry](docs/mapa.webp)
 
+![Wnętrze centrum handlowego](docs/wnetrze.webp)
+
 ## Uruchomienie gry
 
 ```bash
@@ -29,6 +31,7 @@ Testy: `npm test`. Wersja do wgrania na serwer: `npm run build` (katalog `game/d
 - Miasta rosną razem z centralami i zaopatrzeniem, aż do największej powierzchni: widać wykopy i rusztowania, przybywa ulic, domów, wieżowców, sklepów i centrów handlowych.
 - Po ulicach jeżdżą auta, autobusy i tramwaje, chodzą ludzie, a w większych miastach są wejścia do metra.
 - Reklama na autobusach, tramwajach, przystankach, wejściach do metra i billboardach. Każde miejsce podnosi przychód sklepów w mieście o 1 do 5%, zależnie od liczby mieszkańców, a umowa trwa 6 miesięcy.
+- Do każdego własnego punktu można wejść: widać klientów i załogę przy pracy. W trybie budowy stawia się regały, maszyny i ozdoby, zmienia podłogi i ściany, a osobno ustala liczbę pracowników i pensje. Od tego zależą zapasy, liczba klientów i wydajność.
 - Kredyt, miesięczny bilans, cele i automatyczny zapis w przeglądarce.
 
 ## Skąd się biorą obrazki
@@ -43,6 +46,13 @@ python3.13 -m venv .venv && .venv/bin/pip install -r blender/requirements.txt
 .venv/bin/python blender/sprites/pack.py build/obrazki game/public/assets   # atlasy dla gry
 ```
 
+Wnętrza powstają osobno i gra pobiera je dopiero po wejściu do budynku:
+
+```bash
+.venv/bin/python blender/sprites/inside.py build/wnetrza --samples 40
+.venv/bin/python blender/sprites/pack_inside.py build/wnetrza game/public/assets
+```
+
 Pojedynczy budynek: `render_all.py build/obrazki --only tenement1 --force`, a potem `pack.py`.
 
 | Miejsce | Co robi |
@@ -50,10 +60,10 @@ Pojedynczy budynek: `render_all.py build/obrazki --only tenement1 --force`, a po
 | `blender/sprites/city.py`, `works.py`, `nature.py` | projekty budynków, zakładów, pól, lasów, dróg i torów |
 | `blender/sprites/firms.py` | sklepy, siedziba i nowe fabryki; purpura oznacza miejsca malowane w grze na kolor firmy |
 | `blender/sprites/town.py` | centrale, place budowy, billboardy, przystanki, metro i tory tramwajowe |
-| `blender/sprites/inside.py` | meble, maszyny, ściany, podłogi i ludzie do wnętrz (jeszcze nieużywane w grze) |
+| `blender/sprites/inside.py` | meble, maszyny, ściany, podłogi i ludzie do wnętrz |
 | `blender/sprites/studio.py` | światło, kamera i skala wspólne dla wszystkich obrazków |
 | `game/src/world/` | generator świata |
-| `game/src/sim/` | ekonomia i transport, bez grafiki; liczby gry są w `config.ts`, decyzje konkurentów w `rivals.ts` |
+| `game/src/sim/` | ekonomia i transport, bez grafiki; liczby gry są w `config.ts`, decyzje konkurentów w `rivals.ts`, wyposażenie wnętrz w `room.ts` |
 | `game/src/view/` | rysowanie mapy (WebGL 2), ruch uliczny, przechodnie, statki |
 | `game/src/ui/` | interfejs |
 

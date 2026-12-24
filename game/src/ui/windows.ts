@@ -32,7 +32,7 @@ export interface Names {
 }
 
 const LEDGER: Record<keyof Ledger, string> = {
-  shop: 'Sprzedaż w sklepach', export: 'Eksport', import: 'Import', upkeep: 'Utrzymanie punktów i centrali', ads: 'Reklama', vehicles: 'Utrzymanie pojazdów', interest: 'Odsetki', invest: 'Inwestycje',
+  shop: 'Sprzedaż w sklepach', export: 'Eksport', import: 'Import', upkeep: 'Utrzymanie punktów i centrali', wages: 'Pensje', ads: 'Reklama', vehicles: 'Utrzymanie pojazdów', interest: 'Odsetki', invest: 'Inwestycje',
 };
 const go = (id: string, text: string) => `<button class="cell" data-do="site" data-a="${id}">${text}</button>`;
 const alive = (sim: Sim) => sim.state.companies.filter((c) => !c.bankrupt);
@@ -220,16 +220,18 @@ function helpWindow(sim: Sim, asking: boolean): string {
     <p>Kup farmę mleczną i mały sklep albo supermarket w pobliżu. W panelu farmy kup furgon i wyślij mleko do sklepu. Potem sięgnij po pieczywo, meble, narzędzia, telewizory, a na końcu samochody.</p>
     <h3>Centrala i miasta</h3>
     <p>Od wielkości centrali zależy, ile punktów możesz mieć. Rozbuduj ją albo kup większy teren. Miejsca pracy w centrali i pełne półki w sklepach przyciągają mieszkańców, więc miasto się rozrasta i powstają w nim nowe punkty.</p>
+    <h3>Wnętrza</h3>
+    <p>W panelu swojego punktu wybierz „Wejdź do środka”. Dostawisz tam regały, maszyny i ozdoby, zatrudnisz ludzi i ustalisz pensje. Półka musi mieć wolne dojście od wejścia, a kasjer miejsce za ladą.</p>
     <h3>Konkurencja</h3>
     <p>Klienci wybierają sklep według ceny i wielkości. Punkt innej firmy możesz odkupić, ale zapłacisz więcej niż za wolny. Gdy firma zbankrutuje, jej punkty znów są do kupienia.</p>
     <h3>Port i kolej</h3>
     <p>Są wspólne dla wszystkich. Port skupuje każdy towar i sprowadza surowce z zagranicy.</p></div><div>
     <h3 class="first">Sterowanie</h3>
-    <dl><dt>Przesuwanie</dt><dd>przeciąganie, WSAD lub strzałki</dd><dt>Przybliżanie</dt><dd>kółko myszy, dwa palce, + i -</dd><dt>Skok w inne miejsce</dt><dd>mała mapa</dd><dt>Pauza</dt><dd>spacja</dd><dt>Tempo</dt><dd>1, 2, 3</dd></dl>
+    <dl><dt>Przesuwanie</dt><dd>przeciąganie, WSAD lub strzałki</dd><dt>Przybliżanie</dt><dd>kółko myszy, dwa palce, + i -</dd><dt>Skok w inne miejsce</dt><dd>mała mapa</dd><dt>Pauza</dt><dd>spacja</dd><dt>Tempo</dt><dd>1, 2, 3</dd><dt>Obrót mebla</dt><dd>R</dd></dl>
     <h3>Świat nr ${sim.map.seed}</h3>
     <p class="hint">Gra zapisuje się sama w tej przeglądarce. Każdy nowy świat ma inne miasta, rzeki i lasy.</p>
     ${asking ? '<p>Obecna firma przepadnie.</p><button class="go" data-do="world">Załóż nową firmę</button>' : '<button class="second" data-do="ask">Nowa gra</button>'}
-    <p class="hint">Mieszkańców w kraju: ${int(sim.state.cities.reduce((a, c) => a + c.population, 0))}. Modele pojazdów: Polyfork, licencja CC BY 4.0.</p></div></div>`;
+    <p class="hint">Mieszkańców w kraju: ${int(sim.state.cities.reduce((a, c) => a + c.population, 0))}. Modele pojazdów, ludzi i mebli: Polyfork, licencja CC BY 4.0.</p></div></div>`;
 }
 
 /** Dymek i pionowa linia na wykresach. */

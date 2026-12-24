@@ -67,7 +67,7 @@ function prices(sim: Sim, c: Company): void {
     const r = RETAIL[g as Retail];
     if (!r || !sim.def(p.id).pull) continue;
     const id = g as Retail;
-    const fill = (sim.site(p.id).stock[g] ?? 0) / sim.capacity(p.id);
+    const fill = (sim.site(p.id).stock[g] ?? 0) / sim.capacity(p.id, g);
     const now = sim.priceOf(p.id, id);
     if (fill > 0.6) sim.setPrice(p.id, id, Math.max(r.ref * 0.78, now * 0.96));
     else if (fill < 0.1 && (sim.site(p.id).sales[id] ?? 0) > 0) sim.setPrice(p.id, id, Math.min(r.ref * 1.35, now * 1.04));
@@ -87,7 +87,7 @@ function finances(sim: Sim, c: Company): void {
 function deliveries(sim: Sim, c: Company): void {
   const mine = sim.sitesOf(c.id);
   const fleet = sim.state.vehicles.filter((v) => v.owner === c.id);
-  const fill = (id: string, p: Product) => (sim.site(id).stock[p] ?? 0) / sim.capacity(id);
+  const fill = (id: string, p: Product) => (sim.site(id).stock[p] ?? 0) / sim.capacity(id, p);
   const goal = (from: string, product: Product, busy: Vehicle[]) =>
     mine
       .filter((q) => q.id !== from && sim.def(q.id).accepts.includes(product) && fill(q.id, product) < 0.45)
@@ -145,7 +145,7 @@ function expand(sim: Sim, c: Company): boolean {
     const p = recipe.out as Retail;
     const st = sim.site(f.id);
     const shops = mine.filter((q) => sim.def(q.id).pull && sim.def(q.id).accepts.includes(p));
-    const lying = (st.stock[p] ?? 0) / sim.capacity(f.id);
+    const lying = (st.stock[p] ?? 0) / sim.capacity(f.id, p);
     const sales = shops.reduce((a, q) => a + (sim.site(q.id).sales[p] ?? 0), 0);
     if (lying > 0.4 || (st.running > 0.8 && sales < sim.rate(f.id) * 0.6)) {
       const shop = bestShop(sim, c, p, f.id);
@@ -165,10 +165,10 @@ function bestShop(sim: Sim, c: Company, p: Retail, from: string): string | undef
   return sim.map.places
     .filter((q) => sim.site(q.id).owner < 0 && sim.isOpen(q.id) && sim.def(q.id).pull && sim.def(q.id).accepts.includes(p) && sim.def(q.id).price < c.money)
     .map((q) => {
-      const rivals = sim.retailIn(q.city).reduce((a, id) => a + (sim.site(id).owner >= 0 && sim.def(id).accepts.includes(p) ? sim.pull(id) : 0), 0);
+      const rivals = sim.retailIn(q.city).reduce((a, id) => a + (sim.site(id).owner >= 0 && sim.def(id).accepts.includes(p) ? sim.pull(id, p) : 0), 0);
       const pull = sim.def(q.id).pull!;
       const sales = (sim.demand(q.city, p) * pull) / (pull + rivals + 1.1) * RETAIL[p].ref;
-      return { id: q.id, v: (Math.min(sales, 6000) - sim.def(q.id).upkeep) / (700 + sim.far(from, q.id)) / Math.sqrt(sim.def(q.id).price) };
+      return { id: q.id, v: (Math.min(sales, 6000) - sim.def(q.id).upkeep - sim.wages(q.id)) / (700 + sim.far(from, q.id)) / Math.sqrt(sim.def(q.id).price) };
     })
     .filter((q) => q.v > 0)
     .sort((a, b) => b.v - a.v)[0]?.id;

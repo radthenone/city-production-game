@@ -6,7 +6,7 @@ import '@fontsource/barlow-condensed/latin-600.css';
 import '@fontsource/barlow-condensed/latin-ext-600.css';
 import './ui/hud.css';
 import { DEFAULT_NAMES, HQ, PRODUCTS, VEHICLES } from './sim/config';
-import { DEFAULT_FOUNDING, ME, newState, Sim, type Founding, type State } from './sim/sim';
+import { DEFAULT_FOUNDING, ME, newState, Sim, upgradeSave, type Founding, type State } from './sim/sim';
 import { FoundForm } from './ui/found';
 import { Hud, type Selection } from './ui/hud';
 import { Minimap } from './ui/minimap';
@@ -29,7 +29,7 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeou
 function loadSave(): State | null {
   try {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null') as State | null;
-    return s?.version === 4 && !s.companies[ME]!.bankrupt ? s : null;
+    return s && s.version >= 4 && !s.companies[ME]!.bankrupt ? upgradeSave(s) : null;
   } catch {
     return null;
   }
@@ -290,6 +290,19 @@ async function start(): Promise<void> {
         const p = sim.pose(v);
         cam.focus(px(p.x / TILE, p.y / TILE), py(p.x / TILE, p.y / TILE));
       }
+    }
+    if (hud.inside.id) {
+      // w środku budynku mapa stoi za ekranem, więc jej nie rysujemy
+      hud.inside.draw(dt * (speed ? 1 + (speed - 1) * 0.35 : 0));
+      if ((uiClock += dt) > 0.2) {
+        uiClock = 0;
+        hud.refresh();
+      }
+      if ((saveClock += dt) > 8) {
+        saveClock = 0;
+        save();
+      }
+      return;
     }
     cam.update(dt);
     const dpr = Math.min(2, devicePixelRatio || 1);

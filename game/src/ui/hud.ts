@@ -8,6 +8,8 @@ import type { Thumbs } from '../view/assets';
 import type { MapCamera } from '../view/camera';
 import { px, py } from '../view/scene';
 import { CITIES, isHq, type SiteType } from '../world/catalog';
+import { hasRoom, WAGE } from '../sim/room';
+import { Inside } from './inside';
 import type { Place } from '../world/gen';
 import { $, badge, bar, cap, esc, firm, ICONS, int, km, live, logo, Pane, pct, short, signed, swatch, tons, zl } from './parts';
 import { left, pct1, place, ranking, TABS, watchPlots, windowOf, type Choice, type Names, type Tab } from './windows';
@@ -27,6 +29,8 @@ export class Hud {
   /** Otwarte okno menu; null = widać mapę. */
   choice: Choice | null = null;
   speed = 1;
+  /** Wnętrze punktu, do którego gracz wszedł. */
+  readonly inside = new Inside({ goods: (id) => this.goods(id), changed: () => this.refresh(true), name: (id) => this.name(id) });
   private kind: VehicleKind = 'truck_small';
   private target = ''; // tylko świadomy wybór gracza; inaczej podpowiadamy najbliższy cel
   private selling = ''; // punkt, którego sprzedaż czeka na potwierdzenie
@@ -75,6 +79,7 @@ export class Hud {
 
   /** Podpina nowy świat. */
   load(sim: Sim): void {
+    this.inside.close();
     this.sim = sim;
     this.selection = this.choice = null;
     this.panel.key = this.window.key = this.goalKey = '';
@@ -113,6 +118,7 @@ export class Hud {
   private act(what: string, a: string): void {
     const { sim } = this;
     if (what !== 'sellSite') this.selling = '';
+    if (['site', 'city', 'vehicle', 'ad', 'show'].includes(what)) this.inside.close();
     switch (what) {
       case 'speed': return this.setSpeed(Number(a));
       case 'zoom': return this.on.zoom(Number(a));
@@ -154,6 +160,7 @@ export class Hud {
         } else this.selling = a;
         break;
       }
+      case 'inside': this.choice = null; void this.inside.open(sim, a); break;
       case 'upgrade': sim.upgrade(a); break;
       case 'kind': this.kind = a as VehicleKind; this.target = ''; break;
       case 'send': {
@@ -319,7 +326,7 @@ export class Hud {
     const missing = (recipe ? (Object.keys(recipe.in) as Product[]) : accepts).filter((p) => (stock[p] ?? 0) < 0.1);
     if (!recipe && missing.length === accepts.length) return 'puste półki';
     if (missing.length) return `brakuje: ${missing.map((p) => PRODUCTS[p].name.toLowerCase()).join(', ')}`;
-    return recipe && (stock[recipe.out] ?? 0) >= this.sim.capacity(id) - 0.5 ? 'pełny magazyn' : 'rusza';
+    return recipe && (stock[recipe.out] ?? 0) >= this.sim.capacity(id, recipe.out) - 0.5 ? 'pełny magazyn' : 'rusza';
   }
 
   // --- odświeżanie --------------------------------------------------------------------------
@@ -343,6 +350,7 @@ export class Hud {
       const { key, html } = windowOf(sim, w, this.names);
       this.window.set(`${w.tab}|${w.company}|${key}`, () => `<button class="close" data-do="shut" aria-label="Zamknij">${ICONS.close}</button><div class="scroll">${html()}</div>`, force);
     }
+    if (this.inside.id) return this.inside.refresh(force);
     const sel = this.selection;
     const choosing = !sim.me.hq && !!$('found').hidden;
     document.body.classList.toggle('choosing', choosing);
@@ -480,13 +488,14 @@ export class Hud {
       if (!sim.isOpen(id)) return `${h}<p class="hint">Miasto dopiero to buduje. ${live(() => cap(left(st.open - sim.state.day)))}, potem będzie można kupić.</p></div>`;
       if (!mine) {
         const price = owner ? ask : def.price;
-        h += `<dl>${owner ? `<dt>Wartość punktu</dt><dd>${zl(sim.value(id))}</dd>` : ''}<dt>${owner ? 'Właściciel odda za' : 'Cena zakupu'}</dt><dd>${zl(price)}</dd><dt>Utrzymanie</dt><dd>${zl(def.upkeep * DAYS_PER_MONTH)} miesięcznie</dd></dl>
+        h += `<dl>${owner ? `<dt>Wartość punktu</dt><dd>${zl(sim.value(id))}</dd>` : ''}<dt>${owner ? 'Właściciel odda za' : 'Cena zakupu'}</dt><dd>${zl(price)}</dd><dt>Utrzymanie</dt><dd>${zl(def.upkeep * DAYS_PER_MONTH)} miesięcznie</dd><dt>Pensje załogi (${sim.crew(id)})</dt><dd>${zl(sim.crew(id) * WAGE)} miesięcznie</dd></dl>
           ${sim.hasRoom(ME) ? '' : `<p class="hint">Twoja centrala obsługuje najwyżej ${sim.siteLimit(ME)} punktów.</p><button class="second" data-do="site" data-a="${me.hq}">Rozbuduj centralę</button>`}
           <button class="go" data-do="${owner ? 'offer' : 'buy'}" data-a="${id}" ${afford(price) && sim.hasRoom(ME) ? '' : 'disabled'}>${afford(price) ? `${owner ? 'Odkup' : 'Kup'} za ${zl(price)}` : `Brakuje ${zl(price - me.money)}`}</button>`;
         if (owner && def.pull) h += `<h3>Ceny w tym sklepie</h3><dl>${(def.accepts as Retail[]).map((p) => `<dt>${PRODUCTS[p].name}</dt><dd>${live(() => ((st.stock[p] ?? 0) > 0.1 ? zl(sim.priceOf(id, p)) : 'brak towaru'))}</dd>`).join('')}</dl>`;
         else if (def.pull) h += this.marketTable(city.id, def.accepts as Retail[]);
         return `${h}</div>`;
       }
+      if (hasRoom(type)) h += `<button class="go" data-do="inside" data-a="${id}">Wejdź do środka</button>`;
       h += `<dl><dt>Wynik w tym miesiącu</dt><dd>${live(() => signed(st.month))}</dd><dt>W poprzednim</dt><dd>${live(() => signed(st.last))}</dd></dl>`;
       if (def.recipe) h += `<h3>Praca ${live(() => pct(st.running), 'num')}</h3>${bar(() => st.running, 'work')}<p class="hint">${live(() => (st.running < 0.9 ? cap(this.why(id)) : 'Pełna moc'))}</p>`;
       const products = [...def.accepts, ...(def.recipe ? [def.recipe.out] : [])];
@@ -495,7 +504,7 @@ export class Hud {
       if (def.recipe) h += this.dispatch(id);
       else h += this.suppliers(id);
       if (here.length) h += `<h3>Pojazdy na trasach</h3>${this.vehicleList(here)}`;
-      h += `<h3>Poziom ${st.level} z 3</h3><p class="hint">Utrzymanie ${zl(sim.upkeep(id) * DAYS_PER_MONTH)} miesięcznie.</p>`;
+      h += `<h3>Poziom ${st.level} z 3</h3><p class="hint">Utrzymanie ${zl(sim.upkeep(id) * DAYS_PER_MONTH)}, pensje ${zl(sim.wages(id) * DAYS_PER_MONTH)} miesięcznie.</p>`;
       if (st.build) h += `<h3>Rozbudowa ${live(() => pct(1 - (st.build ? st.build.until - sim.state.day : 0) / UPGRADE_DAYS), 'num')}</h3>${bar(() => 1 - (st.build ? st.build.until - sim.state.day : 0) / UPGRADE_DAYS, 'work')}`;
       else if (up !== null) h += `<button class="second" data-do="upgrade" data-a="${id}" ${afford(up) ? '' : 'disabled'}>${def.recipe ? `Rozbuduj do ${sim.rate(id, st.level + 1).toFixed(1).replace('.', ',')} t dziennie` : 'Powiększ sklep, przyjdzie więcej klientów,'} za ${zl(up)}</button>`;
       const back = zl(sim.value(id) * SELL_BACK);
@@ -504,10 +513,20 @@ export class Hud {
     }, force);
   }
 
+  /** Towar i transport punktu, pokazywane także w jego wnętrzu. */
+  private goods(id: string): string {
+    const { sim } = this;
+    const def = sim.def(id);
+    const here = sim.state.vehicles.filter((v) => v.owner === ME && (v.from === id || v.to === id));
+    const trips = here.length ? `<h3>Pojazdy na trasach</h3>${this.vehicleList(here)}` : '';
+    if (!def.recipe) return `${(def.accepts as Retail[]).map((p) => this.priceBox(id, p)).join('')}${this.suppliers(id)}${trips}`;
+    return `<h3 class="first">Magazyn</h3>${[...def.accepts, def.recipe.out].map((p) => this.stock(id, p)).join('')}${this.dispatch(id)}${trips}`;
+  }
+
   private stock(id: string, p: Product): string {
     const { sim } = this;
     const { stock } = sim.site(id);
-    return `<div class="stock"><span>${swatch(p)}${PRODUCTS[p].name}</span>${live(() => `${tons(stock[p] ?? 0)} z ${sim.capacity(id)}`, 'num')}${bar(() => (stock[p] ?? 0) / sim.capacity(id))}</div>`;
+    return `<div class="stock"><span>${swatch(p)}${PRODUCTS[p].name}</span>${live(() => `${tons(stock[p] ?? 0)} z ${sim.capacity(id, p)}`, 'num')}${bar(() => (stock[p] ?? 0) / sim.capacity(id, p))}</div>`;
   }
 
   /** Towar na półce: zapas, cena i sprzedaż. */
@@ -585,10 +604,10 @@ export class Hud {
     const { sim } = this;
     const at = (id: string) => sim.site(id).stock[v.product] ?? 0;
     if (v.phase === 'loading') {
-      if (sim.type(v.from) === 'port') return at(v.to) + v.cargo >= sim.capacity(v.to) ? 'czeka, magazyn celu pełny' : 'załadunek';
+      if (sim.type(v.from) === 'port') return at(v.to) + v.cargo >= sim.capacity(v.to, v.product) ? 'czeka, magazyn celu pełny' : 'załadunek';
       return at(v.from) < 0.1 && v.cargo < VEHICLES[v.kind].capacity ? 'czeka na towar' : 'załadunek';
     }
-    if (v.phase === 'unloading') return sim.type(v.to) !== 'port' && at(v.to) >= sim.capacity(v.to) - 0.1 ? 'czeka, magazyn pełny' : 'rozładunek';
+    if (v.phase === 'unloading') return sim.type(v.to) !== 'port' && at(v.to) >= sim.capacity(v.to, v.product) - 0.1 ? 'czeka, magazyn pełny' : 'rozładunek';
     return v.phase === 'toPickup' ? 'jedzie po towar' : 'wiezie towar';
   }
 

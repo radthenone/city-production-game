@@ -1,0 +1,313 @@
+// Wnętrza punktów: co stoi w środku i co z tego wynika dla sprzedaży i produkcji. Pole ma 1 m, tylny narożnik to (0, 0).
+import type { Retailer, SiteType, Works } from '../world/catalog';
+import type { Retail } from './config';
+
+export type Machine = 'tractor' | 'milking' | 'oven' | 'saw' | 'bench' | 'cart' | 'furnace' | 'press' | 'pump' | 'reactor' | 'line' | 'robot';
+export type Decor = 'plant' | 'poster' | 'lounge' | 'vending';
+export type ItemKind = Retail | Machine | Decor | 'checkout' | 'rack';
+export type Turn = 0 | 1 | 2 | 3;
+export interface Item {
+  kind: ItemKind;
+  x: number;
+  y: number;
+  /** Przód patrzy na: 0 = +y, 1 = +x, 2 = -y, 3 = -x. */
+  turn: Turn;
+}
+export type FloorStyle = 'tiles' | 'firm' | 'wood' | 'stone' | 'concrete';
+export type WallStyle = 'plaster' | 'firm' | 'wood' | 'brick' | 'steel';
+export interface Room {
+  w: number;
+  d: number;
+  floor: FloorStyle;
+  wall: WallStyle;
+  items: Item[];
+}
+export interface ItemDef {
+  name: string;
+  w: number; // przy ustawieniu 0
+  d: number;
+  price: number;
+  /** Ilu ludzi potrzebuje. */
+  crew: number;
+  /** O ile przyjemniej jest w środku. */
+  charm: number;
+  text: string;
+}
+
+const shelf = (name: string, w: number, d: number, price: number, text: string): ItemDef => ({ name, w, d, price, crew: 1 / 3, charm: 0, text });
+const machine = (name: string, w: number, d: number, price: number, crew: number, text: string): ItemDef => ({ name, w, d, price, crew, charm: 0, text });
+const decor = (name: string, w: number, d: number, price: number, charm: number, text: string): ItemDef => ({ name, w, d, price, crew: 0, charm, text });
+export const ITEMS: Record<ItemKind, ItemDef> = {
+  bread: shelf('Regał z pieczywem', 2, 1, 2500, 'Więcej półek z chlebem, więcej klientów po chleb.'),
+  milk: shelf('Lodówka z nabiałem', 2, 1, 4500, 'Bez lodówki nie sprzedasz mleka.'),
+  furniture: shelf('Ekspozycja mebli', 3, 2, 6000, 'Sofa i stolik, na których można usiąść.'),
+  tools: shelf('Ściana z narzędziami', 2, 1, 3500, 'Młotki, klucze i skrzynki.'),
+  tv: shelf('Regał z telewizorami', 2, 1, 5000, 'Włączone ekrany przyciągają wzrok.'),
+  car: shelf('Podest z samochodem', 5, 3, 15_000, 'Nowy model w kolorze firmy.'),
+  checkout: { name: 'Kasa', w: 2, d: 1, price: 3000, crew: 1, charm: 0, text: 'Jedna wystarcza na sześć stoisk. Kasjer stoi z tyłu, więc zostaw mu miejsce.' },
+  rack: { name: 'Regał magazynowy', w: 2, d: 1, price: 2000, crew: 0, charm: 0, text: 'Magazyn większy o 20 t na każdy towar.' },
+  tractor: machine('Ciągnik', 3, 2, 14_000, 1, 'Każdy kolejny obrabia więcej pola.'),
+  milking: machine('Stanowisko udojowe', 3, 3, 16_000, 1, 'Dwie krowy i zbiornik na mleko.'),
+  oven: machine('Piec piekarski', 3, 2, 15_000, 1, 'Piecze chleb przez cały dzień.'),
+  saw: machine('Trak', 4, 2, 13_000, 2, 'Tnie kłody na deski.'),
+  bench: machine('Stół montażowy', 2, 2, 14_000, 1, 'Stolarz składa na nim meble.'),
+  cart: machine('Wagonik z urobkiem', 3, 2, 15_000, 1, 'Wywozi urobek na powierzchnię.'),
+  furnace: machine('Piec hutniczy', 3, 3, 45_000, 2, 'Wytapia stal.'),
+  press: machine('Prasa', 2, 2, 26_000, 1, 'Tłoczy narzędzia z blachy.'),
+  pump: machine('Pompa ropy', 3, 2, 28_000, 1, 'Pompuje ropę do zbiornika.'),
+  reactor: machine('Reaktor chemiczny', 3, 2, 36_000, 2, 'Zamienia ropę w plastik.'),
+  line: machine('Taśma montażowa', 4, 2, 45_000, 2, 'Składa telewizory.'),
+  robot: machine('Robot spawalniczy', 5, 4, 90_000, 3, 'Składa karoserie.'),
+  plant: decor('Roślina', 1, 1, 300, 0.015, 'Trochę zieleni.'),
+  poster: decor('Stojak reklamowy', 1, 1, 600, 0.02, 'Promocja tygodnia.'),
+  vending: decor('Automat z napojami', 1, 1, 3000, 0.035, 'Coś zimnego dla klientów i załogi.'),
+  lounge: decor('Kącik wypoczynkowy', 2, 1, 2200, 0.045, 'Fotele, na których można odpocząć.'),
+};
+export const FLOORS: Record<FloorStyle, { name: string; price: number; charm: number }> = {
+  concrete: { name: 'Beton', price: 20, charm: 0 },
+  tiles: { name: 'Płytki', price: 60, charm: 0.01 },
+  wood: { name: 'Deski', price: 90, charm: 0.025 },
+  stone: { name: 'Kamień', price: 140, charm: 0.035 },
+  firm: { name: 'W kolorze firmy', price: 160, charm: 0.045 },
+};
+export const WALLS: Record<WallStyle, { name: string; price: number; charm: number }> = {
+  steel: { name: 'Blacha', price: 40, charm: 0 },
+  brick: { name: 'Cegła', price: 80, charm: 0.01 },
+  plaster: { name: 'Tynk', price: 90, charm: 0.01 },
+  wood: { name: 'Drewno', price: 150, charm: 0.025 },
+  firm: { name: 'W kolorze firmy', price: 190, charm: 0.045 },
+};
+export const CHARM_MAX = 0.3;
+export const RACK_STORE = 20;
+export const WAGE = 3000; // zwykła pensja miesięczna
+export const WAGE_RANGE = [2000, 5000] as const;
+
+const RETAIL_KINDS: readonly string[] = ['bread', 'milk', 'furniture', 'tools', 'tv', 'car'];
+export const isShelf = (k: ItemKind): k is Retail => RETAIL_KINDS.includes(k);
+export const isDecor = (k: ItemKind): k is Decor => ITEMS[k].charm > 0;
+
+export type Shop = Retailer;
+export const MACHINES: Record<Works, Machine> = {
+  farm: 'tractor', dairy: 'milking', mill: 'oven', sawmill: 'saw', furniture: 'bench', coal: 'cart', iron: 'cart', steel: 'furnace',
+  tools: 'press', oil: 'pump', chem: 'reactor', electro: 'line', carplant: 'robot',
+};
+
+/** Co stoi w środku od początku i co przybywa z każdą rozbudową, która poszerza salę. */
+interface Plan {
+  size: [number, number];
+  look: [FloorStyle, WallStyle];
+  items: ItemKind[];
+  more: number;
+  next: ItemKind[];
+}
+const PLANS: Record<Works | Retailer, Plan> = {
+  kiosk: { size: [7, 6], look: ['tiles', 'plaster'], items: ['bread', 'milk', 'checkout', 'plant'], more: 4, next: ['bread', 'milk'] },
+  supermarket: { size: [11, 9], look: ['tiles', 'plaster'], items: ['checkout', 'checkout', 'bread', 'bread', 'milk', 'milk', 'tools', 'tools', 'rack', 'plant', 'plant'], more: 4, next: ['bread', 'milk', 'tools', 'plant'] },
+  store: { size: [12, 10], look: ['wood', 'plaster'], items: ['checkout', 'checkout', 'bread', 'milk', 'tools', 'tv', 'furniture', 'plant', 'plant', 'poster'], more: 4, next: ['tv', 'tools', 'furniture'] },
+  mall: { size: [17, 12], look: ['stone', 'plaster'], items: ['checkout', 'checkout', 'checkout', 'bread', 'bread', 'milk', 'milk', 'tools', 'tools', 'tv', 'tv', 'furniture', 'furniture', 'plant', 'plant', 'plant', 'vending', 'poster', 'lounge'], more: 6, next: ['checkout', 'bread', 'milk', 'tools', 'tv', 'furniture', 'plant'] },
+  carshop: { size: [15, 10], look: ['stone', 'firm'], items: ['checkout', 'car', 'car', 'plant', 'plant', 'lounge', 'poster'], more: 7, next: ['car', 'plant'] },
+  farm: { size: [11, 7], look: ['concrete', 'wood'], items: ['tractor', 'tractor', 'rack'], more: 4, next: ['tractor'] },
+  dairy: { size: [11, 8], look: ['concrete', 'wood'], items: ['milking', 'milking', 'rack'], more: 4, next: ['milking'] },
+  mill: { size: [11, 7], look: ['tiles', 'brick'], items: ['oven', 'oven', 'rack', 'rack'], more: 4, next: ['oven'] },
+  sawmill: { size: [12, 7], look: ['concrete', 'wood'], items: ['saw', 'saw', 'rack'], more: 5, next: ['saw'] },
+  furniture: { size: [12, 7], look: ['wood', 'brick'], items: ['bench', 'bench', 'bench', 'rack', 'rack'], more: 4, next: ['bench', 'rack'] },
+  coal: { size: [12, 7], look: ['concrete', 'steel'], items: ['cart', 'cart', 'cart', 'rack'], more: 4, next: ['cart'] },
+  iron: { size: [12, 7], look: ['concrete', 'steel'], items: ['cart', 'cart', 'cart', 'rack'], more: 4, next: ['cart'] },
+  steel: { size: [12, 8], look: ['concrete', 'steel'], items: ['furnace', 'furnace', 'rack', 'rack'], more: 4, next: ['furnace'] },
+  tools: { size: [12, 7], look: ['concrete', 'brick'], items: ['press', 'press', 'press', 'rack', 'rack'], more: 4, next: ['press', 'rack'] },
+  oil: { size: [11, 7], look: ['concrete', 'steel'], items: ['pump', 'pump', 'rack'], more: 4, next: ['pump'] },
+  chem: { size: [12, 7], look: ['tiles', 'steel'], items: ['reactor', 'reactor', 'rack', 'rack'], more: 4, next: ['reactor'] },
+  electro: { size: [13, 7], look: ['tiles', 'plaster'], items: ['line', 'line', 'rack', 'rack'], more: 5, next: ['line'] },
+  carplant: { size: [16, 11], look: ['concrete', 'steel'], items: ['robot', 'robot', 'rack', 'rack'], more: 6, next: ['robot'] },
+};
+export const hasRoom = (t: SiteType): t is Works | Retailer => t in PLANS;
+
+export const footprint = (i: Pick<Item, 'kind' | 'turn'>): [number, number] => {
+  const { w, d } = ITEMS[i.kind];
+  return i.turn % 2 ? [d, w] : [w, d];
+};
+/** Wejście jest w lewej ścianie; tego pola i następnego nie wolno zastawić. */
+export const doorOf = (r: Pick<Room, 'd'>): [number, number] => [0, r.d - 2];
+
+const FRONT: readonly [number, number][] = [[0, 1], [1, 0], [0, -1], [-1, 0]];
+/** Pola tuż przed przodem (side 1) albo za tyłem (side -1). */
+export function edge(i: Item, side: 1 | -1): [number, number][] {
+  const [w, d] = footprint(i);
+  const [fx, fy] = FRONT[(i.turn + (side < 0 ? 2 : 0)) % 4]!;
+  if (fy) return Array.from({ length: w }, (_, k) => [i.x + k, fy > 0 ? i.y + d : i.y - 1]);
+  return Array.from({ length: d }, (_, k) => [fx > 0 ? i.x + w : i.x - 1, i.y + k]);
+}
+
+/** Zajęte pola: numer przedmiotu + 1. */
+export function occupied(r: Room, skip = -1): Uint8Array {
+  const out = new Uint8Array(r.w * r.d);
+  r.items.forEach((i, k) => {
+    if (k === skip) return;
+    const [w, d] = footprint(i);
+    for (let y = i.y; y < i.y + d; y++) for (let x = i.x; x < i.x + w; x++) out[y * r.w + x] = k + 1;
+  });
+  return out;
+}
+
+export function fits(r: Room, i: Item, skip = -1, grid = occupied(r, skip)): boolean {
+  const [w, d] = footprint(i);
+  if (i.x < 0 || i.y < 0 || i.x + w > r.w || i.y + d > r.d) return false;
+  const [dx, dy] = doorOf(r);
+  if (i.x <= dx + 1 && i.y <= dy && i.y + d > dy) return false;
+  for (let y = i.y; y < i.y + d; y++) for (let x = i.x; x < i.x + w; x++) if (grid[y * r.w + x]) return false;
+  return true;
+}
+
+/** Odległość w krokach od wejścia; 0 = nie da się dojść. */
+export function reach(r: Room, grid = occupied(r)): Uint16Array {
+  const { w, d } = r;
+  const out = new Uint16Array(w * d);
+  const [sx, sy] = doorOf(r);
+  const queue = [sy * w + sx];
+  out[queue[0]!] = 1;
+  for (const q of queue) {
+    const [x, y] = [q % w, Math.floor(q / w)];
+    for (const [ax, ay] of FRONT) {
+      const [nx, ny] = [x + ax, y + ay];
+      const n = ny * w + nx;
+      if (nx < 0 || ny < 0 || nx >= w || ny >= d || out[n] || grid[n]) continue;
+      out[n] = out[q]! + 1;
+      queue.push(n);
+    }
+  }
+  return out;
+}
+
+const open = (r: Room, seen: Uint16Array, cells: [number, number][]) => cells.some(([x, y]) => x >= 0 && y >= 0 && x < r.w && y < r.d && seen[y * r.w + x]! > 0);
+/** Czy da się podejść: do kasy z obu stron, do reszty od przodu, a ozdobom to obojętne. */
+export const usable = (r: Room, i: Item, seen: Uint16Array): boolean => isDecor(i.kind) || (open(r, seen, edge(i, 1)) && (i.kind !== 'checkout' || open(r, seen, edge(i, -1))));
+
+export interface RoomStats {
+  shelves: Partial<Record<Retail, number>>;
+  stands: number;
+  machines: number;
+  checkouts: number;
+  racks: number;
+  charm: number;
+  crew: number;
+  /** Przedmioty, do których nie da się dojść. */
+  blocked: boolean[];
+  value: number;
+}
+export function statsOf(r: Room): RoomStats {
+  const seen = reach(r);
+  const out: RoomStats = { shelves: {}, stands: 0, machines: 0, checkouts: 0, racks: 0, charm: FLOORS[r.floor].charm + WALLS[r.wall].charm, crew: 0, blocked: [], value: 0 };
+  let crew = 0;
+  for (const i of r.items) {
+    const def = ITEMS[i.kind];
+    const ok = usable(r, i, seen);
+    out.blocked.push(!ok);
+    out.value += def.price;
+    if (!ok) continue;
+    crew += def.crew;
+    out.charm += def.charm;
+    if (isShelf(i.kind)) {
+      out.shelves[i.kind] = (out.shelves[i.kind] ?? 0) + 1;
+      out.stands++;
+    } else if (i.kind === 'checkout') out.checkouts++;
+    else if (i.kind === 'rack') out.racks++;
+    else if (!isDecor(i.kind)) out.machines++;
+  }
+  out.charm = Math.min(CHARM_MAX, out.charm);
+  out.crew = Math.ceil(crew - 1e-6);
+  return out;
+}
+
+/** Miejsce na przedmiot w pustej części sali (od kolumny `from`): pod ścianą, a gdy brak, w rzędach. */
+export function findPlace(r: Room, kind: ItemKind, from = 0): Item | null {
+  const def = ITEMS[kind];
+  const grid = occupied(r);
+  const big = (def.crew >= 1 && kind !== 'checkout') || kind === 'car';
+  // kolejne takie same półki tworzą wyspy na środku sali
+  const island = isShelf(kind) && def.d === 1 && r.w > 9 && r.items.some((i) => i.kind === kind && (i.x >= from || !from));
+  const spots: Item[] = [];
+  const row = (y: number, turn: Turn, right = false) => {
+    const [w] = footprint({ kind, turn });
+    const xs = Array.from({ length: Math.max(0, r.w - w - from + 1) }, (_, k) => from + k);
+    for (const x of right ? xs.reverse() : xs) spots.push({ kind, x, y, turn });
+  };
+  const left = (y0: number) => {
+    if (from === 0) for (let y = y0; y + footprint({ kind, turn: 1 })[1] <= r.d; y++) spots.push({ kind, x: 0, y, turn: 1 });
+  };
+  if (kind === 'checkout') for (let y = r.d - 3; y > 1; y -= 3) for (let x = Math.max(2, from); x + 2 <= r.w; x += 1) spots.push({ kind, x, y, turn: 0 });
+  else if (kind === 'plant') {
+    const [r1, d1, mid] = [r.w - 1, r.d - 1, Math.floor((from + r.w) / 2)];
+    for (const [x, y] of [[r1, d1], [r1, 0], [from, 0], [mid, d1], [r1, d1 >> 1], [from + 1, d1]] as const) spots.push({ kind, x, y, turn: 0 });
+    row(d1, 0, true);
+  } else if (kind === 'poster') row(r.d - 1, 0);
+  else if (kind === 'lounge') {
+    left(2);
+    row(r.d - 1, 2, true);
+  } else if (!island) row(0, 0);
+  if (!isDecor(kind) || kind === 'vending') {
+    if (!big && !island) left(2);
+    for (let y = big ? def.d + 1 : 3; y + def.d <= r.d; y += island ? 3 : 1) {
+      if (island) for (let x = from + (from ? 0 : 3); x + def.w <= r.w - 1; x++) spots.push({ kind, x, y, turn: 0 });
+      else row(y, 0);
+    }
+    if (island) {
+      row(0, 0);
+      left(2);
+      for (let y = 3; y < r.d; y++) row(y, 0);
+    }
+  }
+  const before = reach(r, grid);
+  const was = r.items.map((i) => usable(r, i, before));
+  for (const i of spots) {
+    if (!fits(r, i, -1, grid)) continue;
+    const [w, d] = footprint(i);
+    // maszyny i kasy stoją luźno, żeby było którędy przejść
+    if ((big || kind === 'checkout') && !fitsLoose(r, i, w, d, grid)) continue;
+    const next: Room = { ...r, items: [...r.items, i] };
+    const seen = reach(next);
+    if (usable(next, i, seen) && r.items.every((q, k) => !was[k] || usable(next, q, seen))) return i;
+  }
+  return null;
+}
+function fitsLoose(r: Room, i: Item, w: number, d: number, grid: Uint8Array): boolean {
+  for (let y = i.y; y < i.y + d; y++) for (const x of [i.x - 1, i.x + w]) if (x >= 0 && x < r.w && grid[y * r.w + x]) return false;
+  return true;
+}
+
+function fill(r: Room, kinds: ItemKind[], from: number): Room {
+  for (const k of kinds) {
+    const i = findPlace(r, k, from) ?? (from ? findPlace(r, k) : null);
+    if (i) r.items.push(i);
+  }
+  return r;
+}
+/** Sala po rozbudowie: szersza, z nowym wyposażeniem w dobudowanej części. */
+export function extend(type: Works | Retailer, r: Room): Room {
+  const p = PLANS[type];
+  return fill({ ...r, w: r.w + p.more, items: r.items.map((i) => ({ ...i })) }, p.next, r.w);
+}
+
+const cache = new Map<string, Room>();
+/** Fabryczne wyposażenie punktu na danym poziomie. Tego obiektu nie wolno zmieniać. */
+export function layout(type: Works | Retailer, level: number): Room {
+  const key = `${type}${level}`;
+  let r = cache.get(key);
+  if (!r) {
+    const p = PLANS[type];
+    r = level > 1 ? extend(type, layout(type, level - 1)) : fill({ w: p.size[0], d: p.size[1], floor: p.look[0], wall: p.look[1], items: [] }, p.items, 0);
+    cache.set(key, r);
+  }
+  return r;
+}
+const standards = new Map<string, RoomStats>();
+export function standard(type: Works | Retailer, level: number): RoomStats {
+  const key = `${type}${level}`;
+  let s = standards.get(key);
+  if (!s) standards.set(key, (s = statsOf(layout(type, level))));
+  return s;
+}
+/** Co można tu postawić. */
+export function catalogue(type: Works | Retailer, accepts: readonly string[]): ItemKind[] {
+  const own: ItemKind[] = type in MACHINES ? [MACHINES[type as Works]] : [...(accepts as Retail[]), 'checkout'];
+  return [...own, 'rack', 'plant', 'poster', 'vending', 'lounge'];
+}

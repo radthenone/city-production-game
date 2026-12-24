@@ -32,6 +32,9 @@ export interface Images {
   ground: ImageBitmap;
 }
 
+/** Telefony dostają atlasy w połowie rozmiaru, żeby zmieściły się w pamięci. */
+export const small = (): boolean => matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
+
 export async function loadAssets(progress: (part: number) => void): Promise<{ atlas: Atlas; images: Images }> {
   const get = async (name: string) => {
     const r = await fetch(ASSETS + name);
@@ -41,11 +44,10 @@ export async function loadAssets(progress: (part: number) => void): Promise<{ at
   const atlas = (await (await get('atlas.json')).json()) as Atlas;
   const total = atlas.layers + atlas.shadowLayers + 1;
   let done = 0;
-  // telefony dostają atlasy w połowie rozmiaru, żeby zmieściły się w pamięci
-  const half = matchMedia('(pointer: coarse)').matches && Math.min(screen.width, screen.height) < 900;
+  const half = small();
   const image = async (name: string, premultiplyAlpha: PremultiplyAlpha) => {
-    const small = half && name.startsWith('atlas') ? { resizeWidth: atlas.size / 2, resizeHeight: atlas.size / 2, resizeQuality: 'high' as const } : {};
-    const bmp = await createImageBitmap(await (await get(name)).blob(), { premultiplyAlpha, colorSpaceConversion: 'none', ...small });
+    const size = half && name.startsWith('atlas') ? { resizeWidth: atlas.size / 2, resizeHeight: atlas.size / 2, resizeQuality: 'high' as const } : {};
+    const bmp = await createImageBitmap(await (await get(name)).blob(), { premultiplyAlpha, colorSpaceConversion: 'none', ...size });
     progress(++done / total);
     return bmp;
   };
@@ -56,6 +58,17 @@ export async function loadAssets(progress: (part: number) => void): Promise<{ at
 
 /** Purpura z Blendera względem najjaśniejszej składowej. */
 const KEY = [0.95, 0.476, 1];
+
+/** Maluje purpurę na kolor firmy: to samo co w shaderze (gl.ts), tylko na gotowych pikselach. */
+export function tint(d: Uint8ClampedArray, color: string): void {
+  const t = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255);
+  for (let i = 0; i < d.length; i += 4) {
+    if (d[i + 1]! >= d[i]! || d[i + 1]! >= d[i + 2]!) continue;
+    const top = Math.max(d[i]!, d[i + 2]!);
+    const k = Math.min(1, Math.max(0, (Math.min(d[i]!, d[i + 2]!) - d[i + 1]!) / Math.max(top, 3) / 0.476));
+    if (k > 0) for (let j = 0; j < 3; j++) d[i + j] = d[i + j]! + k * top * (t[j]! * 1.15 - KEY[j]!);
+  }
+}
 
 /** Miniatury do paneli, wycięte z atlasu: zakłady, sklepy i pojazdy, w kolorze wybranej firmy. */
 export class Thumbs {
@@ -90,14 +103,7 @@ export class Thumbs {
     if (!src) return '';
     const { width: w, height: h } = src;
     const img = src.getContext('2d')!.getImageData(0, 0, w, h);
-    const d = img.data;
-    const t = [1, 3, 5].map((i) => parseInt(color.slice(i, i + 2), 16) / 255);
-    // to samo przemalowanie co w shaderze (gl.ts)
-    for (let i = 0; i < d.length; i += 4) {
-      const top = Math.max(d[i]!, d[i + 2]!);
-      const k = Math.min(1, Math.max(0, (Math.min(d[i]!, d[i + 2]!) - d[i + 1]!) / Math.max(top, 3) / 0.476));
-      if (k > 0) for (let j = 0; j < 3; j++) d[i + j] = d[i + j]! + k * top * (t[j]! * 1.15 - KEY[j]!);
-    }
+    tint(img.data, color);
     const c = document.createElement('canvas');
     c.width = w;
     c.height = h;

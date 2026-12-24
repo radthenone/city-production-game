@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ADS, AD_DAYS, DAY_SECONDS, HQ, IMPORT_MARKUP, UPGRADE_DAYS, VEHICLES } from '../src/sim/config';
-import { DEFAULT_FOUNDING, ME, newState, Sim, total, type State } from '../src/sim/sim';
+import { ADS, AD_DAYS, DAY_SECONDS, HQ, IMPORT_MARKUP, SELL_BACK, UPGRADE_DAYS, VEHICLES } from '../src/sim/config';
+import { DEFAULT_FOUNDING, ME, newState, Sim, total, upgradeSave, type State } from '../src/sim/sim';
+import { findPlace, ITEMS } from '../src/sim/room';
 import { CITIES, isHq } from '../src/world/catalog';
 import { generate } from '../src/world/gen';
 
@@ -302,5 +303,93 @@ describe('transport', () => {
     sim.step(2 * month);
     copy.step(2 * month);
     expect(copy.state).toEqual(sim.state);
+  });
+});
+
+describe('wnętrza punktów', () => {
+  const shop = () => {
+    const id = inCity('store', 1);
+    sim.me.money = 2e6;
+    expect(sim.buySite(id)).toBe(true);
+    return id;
+  };
+
+  it('fabryczne wyposażenie i pełna załoga dają zwykłą wydajność', () => {
+    sim.me.money = 2e6;
+    const farm = nearest('farm', sim.me.hq!);
+    sim.buySite(farm);
+    expect(sim.service(farm)).toBeCloseTo(1, 1);
+    expect(sim.staff(farm)).toBe(sim.crew(farm));
+    expect(sim.capacity(farm)).toBe(80);
+  });
+
+  it('dostawiony regał powiększa zapas i przyciąga klientów, a sprzedany oddaje część ceny', () => {
+    const id = shop();
+    const [room, pull, money] = [sim.capacity(id, 'bread'), sim.pull(id, 'bread'), sim.me.money];
+    const spot = findPlace(sim.room(id), 'bread')!;
+    expect(sim.putItem(id, spot)).toBe(true);
+    expect(sim.me.money).toBe(money - ITEMS.bread.price);
+    expect(sim.capacity(id, 'bread')).toBe(room * 2);
+    expect(sim.pull(id, 'bread')).toBeGreaterThan(pull);
+    expect(sim.putItem(id, spot)).toBe(false);
+    expect(sim.dropItem(id, sim.room(id).items.length - 1)).toBe(true);
+    expect(sim.me.money).toBeCloseTo(money - ITEMS.bread.price * 0.4);
+    expect(sim.capacity(id, 'bread')).toBe(room);
+  });
+
+  it('bez kasy albo bez załogi sklep nie sprzedaje', () => {
+    const id = shop();
+    sim.site(id).stock.bread = 50;
+    sim.setStaff(id, 0);
+    sim.step(month / 4);
+    expect(sim.site(id).stock.bread).toBe(50);
+    sim.setStaff(id, null);
+    while (sim.stats(id).checkouts) sim.dropItem(id, sim.room(id).items.findIndex((i) => i.kind === 'checkout'));
+    sim.step(month / 4);
+    expect(sim.site(id).stock.bread).toBe(50);
+  });
+
+  it('wyższa pensja kosztuje więcej i poprawia obsługę', () => {
+    const id = shop();
+    const [pay, service] = [sim.wages(id), sim.service(id)];
+    sim.setWage(id, 4000);
+    expect(sim.wages(id)).toBeGreaterThan(pay);
+    expect(sim.service(id)).toBeGreaterThan(service);
+    sim.setWage(id, 2000);
+    expect(sim.service(id)).toBeLessThan(service);
+    sim.step(month / 2);
+    expect(sim.me.month.wages).toBeCloseTo(-sim.wages(id) * 15, 0);
+  });
+
+  it('sprzedaż mebli przed sprzedażą punktu się nie opłaca', () => {
+    const id = shop();
+    const back = sim.value(id) * SELL_BACK;
+    const before = sim.me.money;
+    while (sim.room(id).items.length) sim.dropItem(id, 0);
+    sim.sellSite(id);
+    expect(sim.me.money - before).toBeCloseTo(back, 0);
+  });
+
+  it('rozbudowa powiększa urządzoną salę i dosyła sprzęt', () => {
+    const id = shop();
+    sim.putItem(id, findPlace(sim.room(id), 'plant')!);
+    const { w, items } = sim.room(id);
+    sim.upgrade(id);
+    sim.step(UPGRADE_DAYS * DAY_SECONDS + 1);
+    expect(sim.room(id).w).toBeGreaterThan(w);
+    expect(sim.room(id).items.slice(0, items.length)).toEqual(items);
+    expect(sim.stats(id).blocked.some(Boolean)).toBe(false);
+  });
+
+  it('stary zapis bez wnętrz dalej działa', () => {
+    const id = shop();
+    const old = JSON.parse(JSON.stringify(sim.state));
+    old.version = 4;
+    for (const st of Object.values(old.sites) as Record<string, unknown>[]) for (const k of ['room', 'staff', 'wage']) delete st[k];
+    for (const c of old.companies) for (const l of [c.month, c.lastMonth]) delete l.wages;
+    const next = new Sim(map, upgradeSave(old as State));
+    next.step(month);
+    expect(next.me.money).not.toBeNaN();
+    expect(next.staff(id)).toBe(sim.staff(id));
   });
 });
