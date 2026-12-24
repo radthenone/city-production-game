@@ -19,7 +19,7 @@ class Rig:
         self.parts = [o for o in self.new if o.type == "MESH" and any(m.type == "ARMATURE" for m in o.modifiers)]
         self.actions = [a for a in bpy.data.actions if a not in old]
         self.act = {a.name.split(".")[0]: a for a in self.actions}
-        for t in self.rig.animation_data.nla_tracks:
+        for t in self.rig.animation_data.nla_tracks if self.rig.animation_data else ():
             t.mute = True
 
     def use(self, action, part=0.0):

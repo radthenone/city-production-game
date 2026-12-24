@@ -1,0 +1,46 @@
+# Zasady gry
+
+Wszystkie liczby są w `game/src/sim/config.ts`. Tu jest opis tego, co z nich wynika i czego nie zmieniać bez decyzji.
+
+## Czas i pieniądze
+
+- Dzień trwa 3 sekundy przy prędkości x1, miesiąc ma 30 dni. Raz w miesiącu jest bilans.
+- Punkt i wyposażenie sprzedaje się za 60% ceny. Kredyt do 500 000 zł.
+
+## Firma i centrala
+
+- Najpierw formularz firmy, potem wybór miejsca i zakup małej centrali. Centrala ma pięć poziomów; od poziomu zależy, ile punktów firma może prowadzić.
+- Miasto rośnie razem z centralami i zaopatrzeniem, aż do swojej największej powierzchni.
+
+## Punkty: poziomy, pola i linie
+
+- Każdy punkt ma trzy poziomy. Na poziomie 1 wysyła towar do jednego punktu, na 2 do dwóch, na 3 do trzech.
+- Farma ma tyle kwadratowych pól, ile wynosi poziom. Na każdym polu rośnie osobna uprawa, a zmiana uprawy kosztuje i trzeba poczekać 25 dni na plony.
+- Zakład ma tyle linii, ile wynosi poziom. Każda linia ma własne maszyny i może robić inny produkt (`LINES`). Maszyna pracuje na tej linii, na której odcinku hali stoi.
+- Farma jest urządzana na zewnątrz, a nie w hali. Pracę na polach przyspieszają ciągniki.
+
+## Towary
+
+- Zboże idzie do młyna, drewno do tartaku i mebli, ruda i węgiel do huty, ropa do zakładów chemicznych.
+- Mleko surowe, ziemniaki i warzywa trzeba najpierw zapakować w pakowalni. Dopiero zapakowane trafiają do sklepów.
+- Na półki trafia 12 towarów, w tym samochody, które sprzedają tylko salony. Sklep bez towaru ma puste półki i nie sprzedaje.
+- Samochodów jest siedem modeli do zaprojektowania. Auta sprzedane przez firmę jeżdżą po mieście w jej kolorze.
+
+## Transport
+
+- Firma ma na własność tylko samochody dostawcze, ciężarówki i ciągniki z naczepą.
+- Pociągi, statki i samoloty są ogólne i jeżdżą według rozkładu. Firma dokupuje do pociągu wagon z towarem, a na statek kontener.
+- Port i lotnisko są wspólne. Od ręki skupują towary i sprzedają surowce, a lepsze ceny dają zlecenia eksportu i importu do pięciu krajów (`trade.ts`).
+
+## Wnętrza i załoga
+
+- Wyposażenie daje pojemność półek, liczbę klientów, wydajność albo urok. Od liczby pracowników i pensji zależy wydajność.
+- Zmiana ścian i podłogi ma najpierw podgląd. Płaci się dopiero po zatwierdzeniu.
+
+## Reklama
+
+- Autobusy, tramwaje, przystanki, wejścia do metra i billboardy. Każde miejsce podnosi przychód sklepów w mieście o 1 do 5%, zależnie od ludności. Umowa trwa 6 miesięcy.
+
+## Konkurenci
+
+- Do pięciu firm. Kupują, wożą, sprzedają i bankrutują według tych samych zasad co gracz (`rivals.ts`). Ich punkty można odkupić.

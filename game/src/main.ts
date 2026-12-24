@@ -329,7 +329,7 @@ async function start(): Promise<void> {
     const trucks = sim.state.vehicles.filter((v) => v.kind !== 'wagon' && v.moving).map((v) => ({ ...sim.pose(v), speed: (VEHICLES[v.kind].speed * speed) / pace }));
     ambient.update(speed || founding || !sim.me.hq ? dt * pace : 0, view, working, steam, trucks);
     ambient.draw(moving, view, adColor);
-    farms.draw(moving, view, sim.state.day, (id) => ({ crop: sim.def(id).recipe!.out, sown: sim.site(id).sown }));
+    farms.draw(moving, view, sim.state.day, (id) => sim.def(id).recipes!.map((r, k) => ({ crop: r.out, sown: sim.site(id).sown[k]! })));
     const c = { x: cam.x, y: cam.y, zoom: cam.zoom * dpr };
     const out = scene.compose(moving, c, w, h, drawn);
     drawn = out.data;

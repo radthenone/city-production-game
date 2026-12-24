@@ -710,10 +710,10 @@ function attempt(id: number, seed: number): MapData | null {
       mark(best.x, best.y, best.w, best.d, PLOT);
       plots.push(best);
     };
-    const field: Cell[] = [[6, 5], [5, 6], [5, 5], [6, 4], [4, 6], [5, 4], [4, 5], [4, 4], [4, 3], [3, 4], [3, 3]];
     const meadow: Cell[] = [[5, 4], [4, 5], [4, 4], [4, 3], [3, 4], [3, 3]];
     for (const p of places) if (p.type === 'dairy') lay(p, 'pasture', meadow);
-    for (const pass of [0, 1]) for (const p of places) if (p.type === 'farm') lay(p, 'field', pass ? field : field.slice(0, 9));
+    // trzy kwadratowe pola na farmę: najpierw każda dostaje pierwsze, potem drugie i trzecie
+    for (let pass = 0; pass < 3; pass++) for (const p of places) if (p.type === 'farm') lay(p, 'field', [[4, 4], [3, 3]]);
     for (const f of plots) for (let j = f.y; j <= f.y + f.d; j++) for (let i = f.x; i <= f.x + f.w; i++) cleared.add(at(i, j));
     // drzewa tuż przed zakładem zasłoniłyby go
     for (const p of places) if (p.type in FOOT && !isHub(p.type) && !street[at(...p.gate)]) for (let j = p.y; j < p.y + p.d + 3; j++) for (let i = p.x; i < p.x + p.w + 3; i++) if (inside(i, j)) cleared.add(at(i, j));

@@ -1,0 +1,58 @@
+# Grafika
+
+Wszystkie budynki, pojazdy, ludzie i wnętrza to modele 3D wyrenderowane w Blenderze (Cycles, sam procesor) do obrazków w rzucie izometrycznym. Gra nie rysuje modeli 3D, tylko te obrazki, a kamera się nie obraca. Szczegóły samych wnętrz: [wnetrza.md](wnetrza.md).
+
+## Jak zrobić obrazki
+
+Wszystko powstaje ze skryptów, bez okna programu. Potrzebny jest Python 3.13:
+
+```bash
+python3.13 -m venv .venv && .venv/bin/pip install -r blender/requirements.txt
+.venv/bin/python blender/sprites/render_all.py build/obrazki        # budynki i teren, ok. 40 minut na 4 rdzeniach
+.venv/bin/python blender/sprites/actors.py build/obrazki/actors     # pojazdy, statki, ludzie
+.venv/bin/pip install pillow
+.venv/bin/python blender/sprites/pack.py build/obrazki game/public/assets   # atlasy dla gry
+```
+
+Wnętrza powstają osobno i gra pobiera je dopiero po wejściu do budynku:
+
+```bash
+.venv/bin/python blender/sprites/inside.py build/wnetrza --samples 40
+.venv/bin/python blender/sprites/pack_inside.py build/wnetrza game/public/assets
+```
+
+Duże obrazki do okien gry (zakłady, pojazdy, wyposażenie i towary) powstają z tych samych modeli z opcją `--icons`:
+
+```bash
+for skrypt in render_all actors inside; do .venv/bin/python blender/sprites/$skrypt.py build/ikony --icons --samples 40; done
+.venv/bin/python blender/sprites/pack_icons.py build/ikony game/public/assets/icons
+```
+
+Pojedynczy budynek: `render_all.py build/obrazki --only tenement1 --force`, a potem `pack.py`.
+
+## Skrypty
+
+| Miejsce | Co robi |
+| --- | --- |
+| `blender/sprites/city.py`, `works.py`, `nature.py` | projekty budynków, zakładów, pól, lasów, dróg i torów |
+| `blender/sprites/firms.py` | sklepy, siedziba i nowe fabryki; purpura oznacza miejsca malowane w grze na kolor firmy |
+| `blender/sprites/town.py` | centrale, place budowy, billboardy, przystanki, metro i tory tramwajowe |
+| `blender/sprites/inside.py` | maszyny, ściany, podłogi, farma i ludzie do wnętrz; `shop.py` to regały sklepów i salonu |
+| `blender/sprites/goods.py` | obrazki towarów do okien gry |
+| `blender/sprites/rig.py`, `harvester.py` | układanie póz ludzi i krów, czerwony kombajn |
+| `blender/sprites/studio.py` | światło, kamera i skala wspólne dla wszystkich obrazków |
+| `blender/sprites/actors.py` | pojazdy, statki, samolot, ludzie i krowy: jeden arkusz na postać, wiele kierunków |
+| `blender/sprites/pack.py`, `pack_inside.py`, `pack_icons.py` | składanie obrazków w atlasy i pliki WebP dla gry |
+
+## Umowy, na których stoi rysowanie
+
+- Pole mapy ma 12 m i na ekranie 192 na 96 px przy powiększeniu 1. Metr w górę to 9,798 px.
+- W skryptach lokalne x idzie w prawo w dół ekranu, a y w głąb działki. Budynek ma dwa ustawienia: `nazwa_0` i `nazwa_1`.
+- Purpura `#e000e0` w modelu to miejsce, które gra maluje na kolor firmy.
+- Na mapie duży budynek jest cięty na pionowe paski, żeby pojazdy chowały się za nim we właściwej kolejności (`Scene.block`).
+- Kierunek postaci i pojazdów: 0 to +x, dalej rośnie ku +y.
+- Postaci mają szkielety, a pozy układa `rig.py`.
+
+## Modele
+
+Gotowe modele pochodzą z biblioteki Polyfork (CC BY 4.0), z paczek npm `pengcut-models-1` do `pengcut-models-10`. Leżą w `assets/models/`. Każdy użyty model trzeba dopisać do `assets/CREDITS.md`, a nieużywanych nie trzymamy w repo. Proste bryły (hale, regały, suwnice) układa się ze skryptu klasą `Mesh` z `kit.py`.

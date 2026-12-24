@@ -1,0 +1,28 @@
+# Budowa kodu
+
+Vite i TypeScript bez frameworka. Mapa to własny renderer WebGL 2, wnętrza to canvas 2D, a interfejs to zwykły DOM.
+
+| Miejsce | Co robi |
+| --- | --- |
+| `game/src/main.ts` | pętla gry, wczytanie zapisu, połączenie symulacji z widokiem |
+| `game/src/world/` | generator świata, katalog budynków i miast, trasy: [swiat.md](swiat.md) |
+| `game/src/sim/config.ts` | wszystkie liczby gry |
+| `game/src/sim/sim.ts` | stan gry, produkcja, sprzedaż, pojazdy, zapis |
+| `game/src/sim/room.ts` | wyposażenie i układ wnętrz oraz co z nich wynika |
+| `game/src/sim/trains.ts`, `trade.ts`, `rivals.ts` | ogólne pociągi, handel zagraniczny, decyzje konkurentów |
+| `game/src/view/scene.ts`, `gl.ts`, `town.ts` | co i w jakiej kolejności narysować na mapie, rosnące miasta |
+| `game/src/view/ambient.ts`, `fleet.ts`, `flight.ts`, `farm.ts` | ruch uliczny, przechodnie, statki, pojazdy firm, samolot, praca na polach |
+| `game/src/view/inside.ts`, `yard.ts`, `crowd.ts`, `art.ts` | wnętrza i farma z bliska: [wnetrza.md](wnetrza.md) |
+| `game/src/ui/` | pasek, panele, okna firmy, formularz założenia, mała mapa |
+| `game/tests/` | testy zasad gry, wnętrz i generatora |
+
+## Zasady
+
+- `sim/` nie importuje nic z `view/` ani `ui/`. Widok tylko czyta stan gry. Ludzie, dźwigi i dym niczego w nim nie zmieniają.
+- To, co na mapie ma zależeć od rozkładu (statki, samolot, prace na polach), wylicza się z dnia gry, a nie z czasu animacji. Dzięki temu po wczytaniu zapisu wygląda tak samo.
+
+## Zapis
+
+- Stan jest w `localStorage` jako JSON, z polem `version`. Obecnie wersja 10.
+- Zmiana kształtu stanu: podnieś wersję i dopisz przejście ze starszych w `upgradeSave` (`sim.ts`) razem z testem.
+- W zapisie jest numer świata, a nie mapa, więc mapa musi dać się odtworzyć bez zmian.

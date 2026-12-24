@@ -169,7 +169,7 @@ function marketWindow(sim: Sim, city: number): string {
 }
 
 function goodsWindow(sim: Sim): string {
-  const made = (p: Product) => sim.map.places.reduce((a, q) => a + (sim.site(q.id).owner >= 0 && sim.def(q.id).recipe?.out === p ? sim.rate(q.id) * sim.site(q.id).running : 0), 0) * DAYS_PER_MONTH;
+  const made = (p: Product) => sim.map.places.reduce((a, q) => a + (sim.site(q.id).owner >= 0 && sim.def(q.id).makes ? sim.output(q.id, p) : 0), 0) * DAYS_PER_MONTH;
   const need = (p: Product) => (p in RETAIL ? sim.map.cities.reduce((a, c) => a + sim.demand(c.id, p as Retail), 0) * DAYS_PER_MONTH : null);
   const where = (p: Product) => (Object.keys(SITES) as SiteType[]).filter((t) => !isHub(t) && !isHq(t) && (LINES[t as Works]?.list.some((l) => p in l.recipe.in) ?? SITES[t].accepts.includes(p))).map((t) => SITES[t].name.toLowerCase()).join(', ');
   return `<h2>Towary</h2><p>Kto co robi, z czego i gdzie to sprzedać. Ceny są za tonę.</p>
@@ -200,7 +200,7 @@ function carsWindow(sim: Sim, n: Names): string {
     const age = sim.carAge(m);
     const price = sim.designPrice(m);
     const can = me.money >= price;
-    const made = plants.filter((p) => sim.site(p.id).model === m).length;
+    const made = plants.filter((p) => sim.site(p.id).models.slice(0, sim.site(p.id).level).includes(m)).length;
     const state = age === null ? '' : age < 0 ? `<p class="tag">Projekt: ${left(-age)}</p>${bar(() => 1 + (sim.carAge(m) ?? 0) / DESIGN_DAYS, 'work')}`
       : `<p class="tag">${made ? `W produkcji${made > 1 ? ` w ${made} fabrykach` : ''}` : 'Gotowy do produkcji'}</p><div class="stock"><span>Nowość</span><span class="num">${sim.fresh(m) >= 1.09 ? 'świeży' : sim.fresh(m) > 0.95 ? 'znany' : 'przestarzały'}</span>${bar(() => (sim.fresh(m) - 0.6) / 0.5)}</div>`;
     const button = age === null ? `<button class="go" data-do="design" data-a="${m}" ${can ? '' : 'disabled'}>${can ? `Zaprojektuj za ${zl(price)}` : `Brakuje ${zl(price - me.money)}`}</button>`
@@ -209,8 +209,8 @@ function carsWindow(sim: Sim, n: Names): string {
       <dl><dt>Zwykła cena za tonę</dt><dd>${zl(RETAIL.car.ref * def.value)}</dd><dt>Zużycie blachy i plastiku</dt><dd>${pct(def.material)}</dd><dt>Tempo produkcji</dt><dd>${pct(def.pace)}</dd>${me.soldCars[m] ? `<dt>Sprzedano</dt><dd>${live(() => tons(me.soldCars[m] ?? 0))}</dd>` : ''}</dl>
       <p class="hint">Najchętniej kupią: ${likes(m)}.</p>${state}${button}</li>`;
   };
-  return `<h2>Modele aut</h2><p>Projekt trwa ${DESIGN_DAYS} dni. Gotowy model wybierasz w fabryce samochodów, a sprzedaje go salon. Po roku model zaczyna się starzeć i warto go odświeżyć. Kilka modeli w jednym salonie przyciąga więcej klientów.</p>
-    ${plants.length ? `<p>Twoje fabryki: ${plants.map((p) => go(p.id, `${n.site(p.id)} (${CARS[sim.site(p.id).model].name.toLowerCase()})`)).join(' ')}</p>` : '<p class="hint">Nie masz jeszcze fabryki samochodów.</p><button class="link" data-do="show" data-a="carplant">Znajdź fabrykę na sprzedaż</button>'}
+  return `<h2>Modele aut</h2><p>Projekt trwa ${DESIGN_DAYS} dni. Gotowy model wybierasz w fabryce samochodów, na każdej linii inny, a sprzedaje go salon. Po roku model zaczyna się starzeć i warto go odświeżyć. Kilka modeli w jednym salonie przyciąga więcej klientów.</p>
+    ${plants.length ? `<p>Twoje fabryki: ${plants.map((p) => go(p.id, `${n.site(p.id)} (${[...new Set(sim.site(p.id).models.slice(0, sim.site(p.id).level))].map((m) => CARS[m].name.toLowerCase()).join(', ')})`)).join(' ')}</p>` : '<p class="hint">Nie masz jeszcze fabryki samochodów.</p><button class="link" data-do="show" data-a="carplant">Znajdź fabrykę na sprzedaż</button>'}
     <ul class="cars">${CAR_IDS.map(card).join('')}</ul>`;
 }
 

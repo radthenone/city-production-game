@@ -8,7 +8,7 @@ export const draw = (r: Room) => {
   const rows = Array.from({ length: r.d }, () => Array.from({ length: r.w }, () => '.'));
   for (const i of r.items) {
     const [w, d] = footprint(i);
-    for (let y = i.y; y < i.y + d; y++) for (let x = i.x; x < i.x + w; x++) rows[y]![x] = i.kind[i.kind === 'poster' ? 2 : 0]!;
+    for (let y = i.y; y < i.y + d; y++) for (let x = i.x; x < i.x + w; x++) rows[y]![x] = ({ poster: '!', trolleys: 'w', bikes: 'r', soap: 'h', tools: 'n', toys: 'z', spuds: 's', checkout: '$', rack: '=', plant: '*' } as Record<string, string>)[i.kind] ?? i.kind[0]!;
   }
   return rows.map((q) => q.join('')).join('\n');
 };
