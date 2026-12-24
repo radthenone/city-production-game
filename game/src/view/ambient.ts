@@ -2,9 +2,11 @@
 import type { MapData } from '../world/gen';
 import { DIRS, lanePath, Path, TILE, type Cell } from '../world/route';
 import type { Atlas } from './assets';
-import { List, px, py, type Emitter, type Scene } from './scene';
+import { List, px, py, tint, type Emitter, type Scene } from './scene';
 
 const LANE = 1.8;
+/** Furgonetki drobnych przedsiębiorców, żeby nie myliły się z firmowymi. */
+const PLAIN = tint('#d9dcdd');
 interface Car {
   sheet: string;
   x: number; // pole
@@ -277,7 +279,7 @@ export class Ambient {
     for (const c of this.cars) {
       const p = c.path.at(c.s);
       const sh = sheets[c.sheet];
-      if (sh) this.scene.frame(sh, list, c.x * TILE + p.x, c.y * TILE + p.y, p.heading);
+      if (sh) this.scene.frame(sh, list, c.x * TILE + p.x, c.y * TILE + p.y, p.heading, 1, undefined, 0, c.sheet === 'truck_small' ? PLAIN : null);
     }
     const people = sheets.people;
     if (people && view.zoom >= 0.42) for (const w of this.walkers) {

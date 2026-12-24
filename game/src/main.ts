@@ -5,12 +5,13 @@ import '@fontsource/barlow/latin-ext-600.css';
 import '@fontsource/barlow-condensed/latin-600.css';
 import '@fontsource/barlow-condensed/latin-ext-600.css';
 import './ui/hud.css';
-import { PRODUCTS, VEHICLES } from './sim/config';
-import { newState, Sim, type State } from './sim/sim';
+import { DEFAULT_NAMES, PRODUCTS, VEHICLES } from './sim/config';
+import { DEFAULT_FOUNDING, ME, newState, Sim, type Founding, type State } from './sim/sim';
+import { FoundForm } from './ui/found';
 import { Hud, type Selection } from './ui/hud';
 import { Minimap } from './ui/minimap';
 import { Ambient, type View } from './view/ambient';
-import { loadAssets, makeThumbs } from './view/assets';
+import { loadAssets, Thumbs } from './view/assets';
 import { MapCamera } from './view/camera';
 import { HH, HW, Renderer } from './view/gl';
 import { List, px, py, Scene } from './view/scene';
@@ -18,7 +19,7 @@ import { drawVehicles, pickPlace, pickVehicle } from './view/fleet';
 import { generate } from './world/gen';
 import { TILE } from './world/route';
 
-const SAVE_KEY = 'miasto-i-fracht.v2';
+const SAVE_KEY = 'miasto-i-fracht.v3';
 const $ = (id: string) => document.getElementById(id)!;
 const cover = $('cover');
 const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
@@ -26,7 +27,7 @@ const nextFrame = () => new Promise((r) => requestAnimationFrame(() => setTimeou
 function loadSave(): State | null {
   try {
     const s = JSON.parse(localStorage.getItem(SAVE_KEY) ?? 'null') as State | null;
-    return s?.version === 2 && !s.bankrupt ? s : null;
+    return s?.version === 3 && !s.companies[ME]!.bankrupt ? s : null;
   } catch {
     return null;
   }
@@ -37,7 +38,22 @@ async function start(): Promise<void> {
   const over = $('over') as HTMLCanvasElement;
   const { atlas, images } = await loadAssets((q) => ($('coverBar').style.width = `${q * 100}%`));
   const renderer = new Renderer(canvas, atlas, images);
-  const hud = new Hud(makeThumbs(atlas, images), { select: (s) => select(s), newWorld: (n) => void newWorld(n), zoom: (k) => cam.step(k) });
+  const thumbs = new Thumbs(atlas, images);
+  const hud = new Hud(thumbs, (p) => -(atlas.sprites[`${p.sprite}_${p.turn}`]?.y ?? 0) - 8, { select: (s) => select(s), found: () => found(), zoom: (k) => cam.step(k) });
+  let before: State | null = null; // gra, do której można wrócić z formularza
+  let founding = false;
+  const form = new FoundForm(thumbs, {
+    look: (f, home) => {
+      setSim(newState(sim.map, f));
+      if (home) view(f.home);
+    },
+    world: (n) => void newWorld(n ?? randomWorld()),
+    start: () => play(),
+    cancel: () => {
+      open(before!.world, before!);
+      play();
+    },
+  });
   for (const b of [...images.atlas, ...images.shadow, images.ground]) b.close();
 
   let sim!: Sim;
@@ -58,14 +74,31 @@ async function start(): Promise<void> {
     select(c ? { kind: 'city', id: c.id } : null);
   });
 
-  const owned = (id: string) => sim.state.sites[id]?.owned ?? false;
+  let series = 0;
+  const owner = (id: string) => {
+    const o = sim.site(id).owner;
+    return o < 0 ? null : sim.company(o).color;
+  };
   const rebuild = () => {
-    if (!scene.refresh(sim.state.cities.map((c) => c.population), owned)) return;
+    if (!scene.refresh(sim.state.cities.map((c) => c.population), `${series}.${sim.changes}`, owner)) return;
     renderer.shadows.set(scene.shadows.data, scene.shadows.n);
   };
+  const setSim = (state: State) => {
+    sim = new Sim(sim.map, state);
+    series++;
+    hud.load(sim);
+  };
+  const view = (city: number) => {
+    const c = sim.map.cities[city]!;
+    const hq = sim.map.places.find((p) => p.type === 'hq' && p.city === city) ?? c;
+    cam.inset = founding && innerWidth > 760 ? { x: -200, y: 0 } : { x: 0, y: 0 };
+    cam.focus(px(hq.x + 1, hq.y + 1), py(hq.x + 1, hq.y + 1), innerWidth < 760 ? 0.42 : 0.55);
+  };
+  const randomWorld = () => Math.floor(Math.random() * 999_999) + 1;
   const open = (seed: number, state?: State) => {
     const map = generate(seed);
     sim = new Sim(map, state ?? newState(map));
+    series++;
     scene = new Scene(atlas, map);
     ambient = new Ambient(map, atlas, scene);
     renderer.setMap(map);
@@ -73,19 +106,41 @@ async function start(): Promise<void> {
     rebuild();
     minimap.load(map);
     hud.load(sim);
-    const c = map.cities.find((q) => q.kind === 'capital')!;
+    const c = map.cities[sim.me.home]!;
     cam.jump(px(c.x, c.y), py(c.x, c.y) + 60, innerWidth < 760 ? 0.42 : 0.55);
   };
-  const newWorld = async (seed?: number) => {
+  /** Formularz na tle nowego świata; założenia firmy nie da się cofnąć dopiero po zatwierdzeniu. */
+  const found = (seed = randomWorld(), old?: Founding) => {
+    if (!founding) before = sim && !sim.me.bankrupt ? sim.state : null;
+    founding = true;
+    const f = old ?? { ...DEFAULT_FOUNDING, name: DEFAULT_NAMES[seed % DEFAULT_NAMES.length]! };
+    if (sim?.map.seed !== seed || sim.state === before) open(seed);
+    f.home = Math.min(f.home, sim.map.cities.length - 1);
+    setSim(newState(sim.map, f));
+    document.body.classList.add('founding');
+    form.show(sim.map, f, !!before);
+    view(f.home);
+  };
+  const newWorld = async (seed: number) => {
+    const { name, color, logo, home } = sim.me;
     $('coverText').textContent = 'Układam nowy świat';
     cover.classList.remove('off');
     await new Promise((r) => setTimeout(r, 350));
-    open(seed ?? Math.floor(Math.random() * 999_999) + 1);
-    save();
+    found(seed, { name, color, logo, home, rivals: sim.state.companies.length - 1, difficulty: sim.state.difficulty });
     await nextFrame();
     cover.classList.add('off');
   };
+  const play = () => {
+    founding = false;
+    before = null;
+    form.hide();
+    document.body.classList.remove('founding');
+    view(sim.me.home);
+    if (!hud.speed) hud.setSpeed(1);
+    save();
+  };
   const save = () => {
+    if (founding) return;
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify(sim.state));
     } catch {
@@ -112,10 +167,11 @@ async function start(): Promise<void> {
 
   const saved = loadSave();
   try {
-    open(saved?.world ?? Math.floor(Math.random() * 999_999) + 1, saved ?? undefined);
+    if (saved) open(saved.world, saved);
+    else found();
   } catch (e) {
     if (!saved) throw e;
-    open(Math.floor(Math.random() * 999_999) + 1); // zapis z innej wersji generatora
+    found(); // zapis z innej wersji generatora
   }
 
   const ctx = over.getContext('2d')!;
@@ -151,7 +207,7 @@ async function start(): Promise<void> {
     }
   };
 
-  const working = (id: string) => (owned(id) ? sim.state.sites[id]!.running : 0.4);
+  const working = (id: string) => (sim.site(id).owner >= 0 ? sim.site(id).running : 0);
   let last = performance.now();
   let uiClock = 0;
   let saveClock = 0;
@@ -160,7 +216,7 @@ async function start(): Promise<void> {
     const dt = Math.min(0.1, Math.max(0, (now - last) / 1000));
     last = now;
     time += dt;
-    const speed = sim.state.bankrupt ? 0 : hud.speed;
+    const speed = founding || sim.me.bankrupt ? 0 : hud.speed;
     sim.step(dt * speed);
     if (hud.selection?.kind === 'vehicle') {
       const { id } = hud.selection;
@@ -185,7 +241,7 @@ async function start(): Promise<void> {
     rebuild();
     moving.n = 0;
     const steam = drawVehicles(sim, atlas, scene, moving);
-    ambient.update(speed ? dt * (1 + (speed - 1) * 0.35) : 0, view, working, steam);
+    ambient.update(speed || founding ? dt * (1 + Math.max(0, speed - 1) * 0.35) : 0, view, working, steam);
     ambient.draw(moving, view);
     const c = { x: cam.x, y: cam.y, zoom: cam.zoom * dpr };
     const out = scene.compose(moving, c, w, h, drawn);
@@ -200,7 +256,10 @@ async function start(): Promise<void> {
       const tile = (q: { x: number; y: number }) => ({ x: (q.x / HW + q.y / HH) / 2, y: (q.y / HH - q.x / HW) / 2 });
       minimap.draw(
         [tile(a), tile({ x: b.x, y: a.y }), tile(b), tile({ x: a.x, y: b.y })],
-        sim.state.vehicles.map((v) => ({ ...sim.pose(v), r: VEHICLES[v.kind].rail ? 5 : 3.5, color: PRODUCTS[v.product].color })),
+        [
+          ...sim.map.places.filter((p) => sim.site(p.id).owner >= 0).map((p) => ({ x: (p.x + p.w / 2) * TILE, y: (p.y + p.d / 2) * TILE, r: sim.site(p.id).owner === ME ? 4.5 : 3, color: owner(p.id)! })),
+          ...sim.state.vehicles.filter((v) => v.owner === ME).map((v) => ({ ...sim.pose(v), r: VEHICLES[v.kind].rail ? 3 : 2, color: '#20191a' })),
+        ],
       );
     }
     if ((saveClock += dt) > 8) {
@@ -218,7 +277,7 @@ async function start(): Promise<void> {
   };
   if (location.hash !== '#test') requestAnimationFrame(loop);
   if (import.meta.env.DEV || location.hash === '#test') {
-    Object.assign(window, { game: { get sim() { return sim; }, get scene() { return scene; }, get ambient() { return ambient; }, hud, cam, select, tick, open, renderer } });
+    Object.assign(window, { game: { get sim() { return sim; }, get scene() { return scene; }, get ambient() { return ambient; }, hud, cam, select, tick, open, renderer, found, play } });
   }
 }
 

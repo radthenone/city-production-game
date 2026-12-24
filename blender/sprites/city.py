@@ -263,10 +263,11 @@ def shop(g, k):
 
 @item("shop", 2, 2)
 def supermarket(g, k):
+    """Czerwień szyldów zastępuje kolor KEY z firms.py."""
     lot(g, 2, 2, "asphalt")
     b = (1, 11.5, 23, 23)
     wall = mat("seam", "#dfe1e0", 0.8)
-    red = mat("flat", "#b3282d", 0.5)
+    red = mat("flat", "#e000e0", 0.5)
     walls(g, b, 0, lambda W: W.quad(0, 0, W.w, 6, wall))
     from kit import Wall
     W = Wall(g, b, "S")

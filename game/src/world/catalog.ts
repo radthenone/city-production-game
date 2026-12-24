@@ -15,13 +15,19 @@ export const KINDS = {
   warehouse: seq('warehouse', 2), // 2x1
 } as const;
 
-export type SiteType = 'farm' | 'mill' | 'sawmill' | 'furniture' | 'coal' | 'iron' | 'steel' | 'tools' | 'store' | 'port';
+export const RETAILERS = ['kiosk', 'supermarket', 'store', 'mall', 'carshop'] as const;
+export type Retailer = (typeof RETAILERS)[number];
+export type Works = 'farm' | 'dairy' | 'mill' | 'sawmill' | 'furniture' | 'coal' | 'iron' | 'steel' | 'tools' | 'oil' | 'chem' | 'electro' | 'carplant';
+export type SiteType = Works | Retailer | 'hq' | 'port';
 /** Obrys zakładu w polach przy ustawieniu frontem na +y; po obrocie boki się zamieniają. */
 export const FOOT: Record<SiteType | 'station', [number, number]> = {
-  farm: [3, 3], mill: [2, 2], sawmill: [3, 3], furniture: [3, 3], coal: [4, 4], iron: [4, 4], steel: [5, 4], tools: [3, 3], store: [2, 2], port: [5, 4], station: [4, 2],
+  farm: [3, 3], dairy: [3, 3], mill: [2, 2], sawmill: [3, 3], furniture: [3, 3], coal: [4, 4], iron: [4, 4], steel: [5, 4], tools: [3, 3],
+  oil: [3, 3], chem: [4, 3], electro: [3, 3], carplant: [5, 4],
+  kiosk: [1, 1], supermarket: [2, 2], store: [2, 2], mall: [4, 3], carshop: [2, 2], hq: [2, 2], port: [5, 4], station: [4, 2],
 };
+export const KIOSKS = 3; // tyle jest wyglądów małego sklepu
 
-export type CityKind = 'capital' | 'port' | 'mining' | 'industry' | 'farming' | 'forest';
+export type CityKind = 'capital' | 'port' | 'mining' | 'industry' | 'farming' | 'forest' | 'tech' | 'resort';
 export interface CityProfile {
   title: string;
   /** Promień zabudowy w polach. */
@@ -32,15 +38,46 @@ export interface CityProfile {
   /** Ile przemysłu na obrzeżach (0..1) i jak wysoko rośnie centrum (0..1). */
   works: number;
   rise: number;
+  /** Punkty handlowe w mieście i zakłady dookoła niego. */
+  shops: Partial<Record<Retailer, number>>;
+  sites: Works[];
 }
 export const CITIES: Record<CityKind, CityProfile> = {
-  capital: { title: 'stolica', radius: 15, population: 42_000, full: 90_000, works: 0.06, rise: 1 },
-  port: { title: 'miasto portowe', radius: 12, population: 21_000, full: 50_000, works: 0.3, rise: 0.82 },
-  industry: { title: 'miasto przemysłowe', radius: 11, population: 18_000, full: 42_000, works: 0.45, rise: 0.7 },
-  mining: { title: 'miasto górnicze', radius: 9, population: 10_000, full: 26_000, works: 0.22, rise: 0.55 },
-  farming: { title: 'miasto rolnicze', radius: 8, population: 7_000, full: 20_000, works: 0.05, rise: 0.42 },
-  forest: { title: 'miasto leśne', radius: 8, population: 6_000, full: 18_000, works: 0.1, rise: 0.42 },
+  capital: {
+    title: 'stolica', radius: 15, population: 42_000, full: 90_000, works: 0.06, rise: 1,
+    shops: { kiosk: 7, supermarket: 3, store: 2, mall: 2, carshop: 2 }, sites: ['mill', 'dairy', 'farm', 'tools', 'electro'],
+  },
+  port: {
+    title: 'miasto portowe', radius: 12, population: 21_000, full: 50_000, works: 0.3, rise: 0.82,
+    shops: { kiosk: 4, supermarket: 2, store: 1, mall: 1, carshop: 1 }, sites: ['furniture', 'oil', 'chem', 'mill'],
+  },
+  industry: {
+    title: 'miasto przemysłowe', radius: 11, population: 18_000, full: 42_000, works: 0.45, rise: 0.7,
+    shops: { kiosk: 4, supermarket: 1, store: 1, mall: 1, carshop: 1 }, sites: ['steel', 'tools', 'coal', 'carplant'],
+  },
+  tech: {
+    title: 'miasto uniwersyteckie', radius: 11, population: 19_000, full: 45_000, works: 0.14, rise: 0.8,
+    shops: { kiosk: 4, supermarket: 1, store: 1, mall: 1, carshop: 1 }, sites: ['electro', 'chem', 'oil', 'dairy'],
+  },
+  mining: {
+    title: 'miasto górnicze', radius: 9, population: 10_000, full: 26_000, works: 0.22, rise: 0.55,
+    shops: { kiosk: 3, supermarket: 1, store: 1 }, sites: ['coal', 'iron', 'coal', 'iron'],
+  },
+  farming: {
+    title: 'miasto rolnicze', radius: 8, population: 7_000, full: 20_000, works: 0.05, rise: 0.42,
+    shops: { kiosk: 3, supermarket: 1, store: 1 }, sites: ['farm', 'mill', 'dairy', 'farm'],
+  },
+  forest: {
+    title: 'miasto leśne', radius: 8, population: 6_000, full: 18_000, works: 0.1, rise: 0.42,
+    shops: { kiosk: 3, supermarket: 1, store: 1 }, sites: ['sawmill', 'furniture', 'sawmill', 'farm'],
+  },
+  resort: {
+    title: 'uzdrowisko', radius: 9, population: 11_000, full: 27_000, works: 0, rise: 0.6,
+    shops: { kiosk: 4, supermarket: 1, store: 1, mall: 1, carshop: 1 }, sites: ['dairy', 'farm', 'mill', 'sawmill'],
+  },
 };
+/** Miasta w kolejności stawiania na mapie. */
+export const CITY_ORDER: CityKind[] = ['port', 'capital', 'industry', 'mining', 'farming', 'forest', 'tech', 'resort', 'farming', 'industry'];
 
 export const NAMES: Record<CityKind, string[]> = {
   capital: ['Wielgorze', 'Królewiec Nowy', 'Starogród', 'Miłograd', 'Złotowice', 'Sławogród'],
@@ -49,4 +86,6 @@ export const NAMES: Record<CityKind, string[]> = {
   mining: ['Szybowice', 'Rudno', 'Węglin', 'Czarnogóra', 'Kopalnica', 'Gwarków'],
   farming: ['Zbożny', 'Kłosowo', 'Pszenica', 'Sadków', 'Miodowo', 'Żytnia'],
   forest: ['Borowina', 'Sosnowiec Dolny', 'Leśniów', 'Jodłowo', 'Dębina', 'Świerkowo'],
+  tech: ['Akademin', 'Nowy Lublin', 'Rektorów', 'Kopernikowo', 'Żaków', 'Mędrzec'],
+  resort: ['Zdroje', 'Kryniczno', 'Jeziorany', 'Cieplin', 'Letnisko', 'Słoneczna'],
 };

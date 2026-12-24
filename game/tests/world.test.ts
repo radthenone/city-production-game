@@ -26,11 +26,15 @@ describe('generator świata', () => {
     expect(maps[0]!.places).not.toEqual(maps[1]!.places);
   });
 
-  it('ma sześć miast o różnych funkcjach, każde ze stacją i miejscem na dom handlowy', () => {
+  it('ma dziesięć miast o ośmiu funkcjach, każde ze stacją, siedzibą dla firmy i sklepami', () => {
     for (const m of maps) {
-      expect(new Set(m.cities.map((c) => c.kind)).size).toBe(6);
-      expect(m.stations).toHaveLength(6);
-      expect(m.places.filter((p) => p.type === 'store')).toHaveLength(6);
+      expect(m.cities).toHaveLength(10);
+      expect(new Set(m.cities.map((c) => c.name)).size).toBe(10);
+      expect(new Set(m.cities.map((c) => c.kind)).size).toBe(8);
+      expect(m.stations).toHaveLength(10);
+      expect(new Set(m.places.filter((p) => p.type === 'hq').map((p) => p.city)).size).toBe(10);
+      expect(new Set(m.places.filter((p) => p.type === 'kiosk').map((p) => p.city)).size).toBe(10);
+      expect(m.places.length).toBeGreaterThan(110);
       expect(m.places.filter((p) => p.type === 'port')).toHaveLength(1);
       for (const c of m.cities) expect(c.lots.length).toBeGreaterThan(20);
     }
@@ -87,7 +91,7 @@ describe('zabudowa miasta', () => {
       if (/^(slab_block|gas_station|warehouse)/.test(name!)) return flip([2, 1]);
       if (name === 'hospital') return flip([3, 2]);
       if (name === 'stadium') return [3, 3];
-      return /^(apartments|tower|office\d|skyscraper|deco|plant|big_park|church|town_hall|school|supermarket)/.test(name!) ? [2, 2] : [1, 1];
+      return /^(apartments|tower|office\d|skyscraper|deco|plant|big_park|church|town_hall|school)/.test(name!) ? [2, 2] : [1, 1];
     };
     for (const l of c.lots) for (const b of buildingsOn(c, l, 70_000, m.seed)) {
       if (!b.sprite) continue;

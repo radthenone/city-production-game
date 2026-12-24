@@ -10,6 +10,7 @@ import os
 
 import bpy
 import studio
+from firms import KEY
 from kit import Mesh, lin, mat, walls
 from mathutils import Matrix
 
@@ -189,8 +190,8 @@ for i, (m, c, L) in enumerate(CARS):
 turntable("taxi", model("city-taxi"), 4.4, height=1.8)
 turntable("bus", model("city-bus"), 11, height=3.3)
 turntable("garbage", model("garbage-truck"), 8, height=3.6)
-turntable("truck_small", model("boxy-delivery-van"), 6, height=3.0)
-turntable("truck_big", model("flatbed-delivery-lorry"), 7.5, height=3.2)
+turntable("truck_small", model("boxy-delivery-van", KEY), 6, height=3.0)
+turntable("truck_big", model("flatbed-delivery-lorry", KEY), 7.5, height=3.2)
 turntable("tractor", model("compact-tractor"), 2.8, height=2.1)
 turntable("loco_steam", model("tender-steam-locomotive", z=0.08), 12, height=4.6)
 turntable("loco_diesel", model("mainline-diesel-locomotive", z=0.08), 16, height=4.6)
