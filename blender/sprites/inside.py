@@ -1,6 +1,6 @@
 """Wnętrza: wyposażenie sklepów i zakładów, ściany, podłogi i ludzie z gotowym chodem.
 
-python inside.py <katalog> [--only nazwa,nazwa] [--shard 0/2] [--samples 48] [--force]
+python inside.py <katalog> [--only początek,dokładna_nazwa=,rodzaj:] [--shard 0/2] [--samples 48] [--force]
 Pole wnętrza ma 1 m. Przód wyposażenia patrzy na -Y, czyli w grze w lewo w dół (obrót 0).
 """
 import argparse
@@ -13,6 +13,8 @@ import bpy
 import studio
 from kit import Mesh, lin, mat
 from mathutils import Matrix, Vector
+
+from shop import PLAIN, SHELVES, clear, trolley
 
 ap = argparse.ArgumentParser()
 ap.add_argument("out")
@@ -79,6 +81,13 @@ def glow(c, power=1.6):
     return m
 
 
+FILLS = {"": 1, ".half": 0.5, ".empty": 0}  # końcówka nazwy obrazka: ile towaru leży na półkach
+for _n, (_w, _d, _fn) in SHELVES.items():
+    for _k, _q in FILLS.items():
+        ITEMS[_n + _k], FRAMES[_n + _k] = (_w, _d, lambda g, fn=_fn, q=_q: fn(g, q)), 1
+for _n, (_w, _d, _fn) in PLAIN.items():
+    ITEMS[_n], FRAMES[_n] = (_w, _d, _fn), 1
+
 WHITE, DARK, STEEL = "#eceae4", "#2c3136", "#9aa3a8"
 
 
@@ -88,75 +97,6 @@ def frame(g, w, d, h, m, posts=0.05):
             g.beam((x, y, 0), (x, y, h), posts, m)
 
 
-# --- sklep ---------------------------------------------------------------------------------
-@item(2, 1)
-def bread(g):
-    """Regał z pieczywem."""
-    wood, dark = mat("wood", "#b98a56"), mat("wood", "#7c5836")
-    g.box(0.05, 0.86, 0, 1.95, 0.93, 1.95, dark)
-    for x in (0.05, 1.89):
-        g.box(x, 0.12, 0, x + 0.06, 0.9, 1.95, wood)
-    g.box(0.05, 0.1, 0, 1.95, 0.9, 0.22, wood)
-    for i, z in enumerate((0.42, 0.9, 1.38)):
-        y0 = 0.14 + i * 0.1
-        g.quad([(0.1, y0, z), (1.9, y0, z), (1.9, 0.86, z + 0.16), (0.1, 0.86, z + 0.16)], wood)
-        g.box(0.1, y0 - 0.02, z - 0.03, 1.9, y0 + 0.02, z + 0.09, dark)
-        for k in range(6):
-            for row in range(2):
-                g.model("bread-loaf", 0.27 + k * 0.29, y0 + 0.17 + row * 0.24, g.r.choice([0, 0, 90]) + g.r.uniform(-8, 8), 1.15, z + 0.06 + row * 0.07)
-    g.box(0.02, 0.1, 1.95, 1.98, 0.96, 2.18, flat(KEY))
-
-
-@item(2, 1)
-def milk(g):
-    """Lodówka z nabiałem."""
-    body, inner = flat(WHITE, 0.4), flat("#f7fbfd", 0.5)
-    g.box(0.03, 0.8, 0, 1.97, 0.97, 2.05, body)
-    for x in (0.03, 1.89):
-        g.box(x, 0.1, 0, x + 0.08, 0.9, 2.05, body)
-    g.box(0.03, 0.08, 0, 1.97, 0.9, 0.34, body)
-    g.box(0.03, 0.1, 1.86, 1.97, 0.95, 2.12, flat(KEY))
-    g.box(0.12, 0.16, 1.83, 1.88, 0.24, 1.86, glow("#ffffff", 4))
-    colors = ["#2f6fb8", "#f4f4f0", "#3f9a5a", "#d8463a", "#f0c94a"]
-    for i, z in enumerate((0.34, 0.86, 1.34)):
-        g.box(0.11, 0.2 + i * 0.05, z - 0.03, 1.89, 0.82, z, inner)
-        x = 0.16
-        while x < 1.8:
-            c = g.r.choice(colors)
-            for y in (0.28 + i * 0.05, 0.48 + i * 0.05, 0.66):
-                g.box(x, y, z, x + 0.1, y + 0.1, z + 0.24, flat("#f6f6f2", 0.4), flat(c, 0.4))
-                g.box(x - 0.002, y - 0.002, z + 0.07, x + 0.102, y + 0.102, z + 0.16, flat(c, 0.4))
-            x += 0.125
-
-
-@item(2, 1)
-def greens(g):
-    """Stoisko z warzywami w skrzynkach pod daszkiem."""
-    wood, dark = mat("wood", "#a97c4c"), mat("wood", "#6f4d2f")
-    r = g.r
-    g.box(0.05, 0.3, 0, 1.95, 0.9, 0.35, dark)
-    for x in (0.06, 1.88):
-        g.beam((x + 0.03, 0.9, 0), (x + 0.03, 0.9, 2.0), 0.06, dark)
-        g.beam((x + 0.03, 0.9, 1.98), (x + 0.03, 0.15, 1.84), 0.05, dark)
-    for i in range(8):  # pasiasta markiza
-        a = 0.02 + i * 0.245
-        g.quad([(a, 0.1, 1.84), (a + 0.245, 0.1, 1.84), (a + 0.245, 0.94, 2.08), (a, 0.94, 2.08)], flat(KEY if i % 2 else "#f4f0e6", 0.8))
-        g.quad([(a, 0.1, 1.7), (a + 0.245, 0.1, 1.7), (a + 0.245, 0.1, 1.84), (a, 0.1, 1.84)], flat(KEY if i % 2 else "#f4f0e6", 0.8))
-    kinds = [("#8fbf6a", 0.085), ("#d9601f", 0.05), ("#c8332a", 0.06), ("#5f9a40", 0.075), ("#7d4a6a", 0.08), ("#e2b23a", 0.055)]
-    for row in range(2):
-        for k in range(3):
-            x0, y0, z = 0.09 + k * 0.61, 0.12 + row * 0.4, 0.36 + row * 0.32
-            if row:
-                g.box(x0, y0, 0.35, x0 + 0.58, y0 + 0.38, z, dark)
-            for a in ((x0, y0, x0 + 0.58, y0 + 0.02), (x0, y0 + 0.36, x0 + 0.58, y0 + 0.38), (x0, y0, x0 + 0.02, y0 + 0.38), (x0 + 0.56, y0, x0 + 0.58, y0 + 0.38)):
-                g.box(a[0], a[1], z, a[2], a[3], z + 0.17, wood)
-            c, q = kinds[(k + row * 3) % 6]
-            for _ in range(int(0.16 / q ** 2 * 0.45)):
-                x, y = r.uniform(x0 + 0.05 + q, x0 + 0.53 - q), r.uniform(y0 + 0.04 + q * 0.6, y0 + 0.34 - q * 0.6)
-                ball(g, x, y, z + r.uniform(0.1, 0.19), q, flat(c, 0.6))
-            g.box(x0 + 0.2, y0 - 0.015, z + 0.03, x0 + 0.38, y0, z + 0.13, flat("#f7f3ea", 0.7))
-
-
 def ball(g, x, y, z, q, m, n=7):
     for a in range(4):
         t0, t1 = math.pi * a / 4, math.pi * (a + 1) / 4
@@ -164,141 +104,6 @@ def ball(g, x, y, z, q, m, n=7):
             p0, p1 = 2 * math.pi * k / n, 2 * math.pi * (k + 1) / n
             p = lambda t, f: (x + q * math.sin(t) * math.cos(f), y + q * math.sin(t) * math.sin(f), z + q * math.cos(t))
             g.quad([p(t1, p0), p(t1, p1), p(t0, p1), p(t0, p0)], m)
-
-
-@item(2, 1)
-def spuds(g):
-    """Ziemniaki w siatkach i workach na drewnianych paletach."""
-    r = g.r
-    wood = mat("wood", "#a5814f")
-    for x in (0.08, 1.04):
-        for k in range(4):
-            g.box(x, 0.14 + k * 0.2, 0.1, x + 0.88, 0.26 + k * 0.2, 0.14, wood)
-        for y in (0.14, 0.44, 0.76):
-            g.box(x, y, 0, x + 0.88, y + 0.08, 0.1, wood)
-    sack = [flat(c, 0.95) for c in ("#b9935a", "#c29d66", "#ad874f")]
-    for x0, top in ((0.08, 4), (1.04, 3)):
-        for z in range(top):
-            for i in range(2):
-                for j in range(2):
-                    x, y = x0 + 0.03 + i * 0.42 + r.uniform(-0.01, 0.01), 0.16 + j * 0.35 + r.uniform(-0.01, 0.01)
-                    b, h = 0.14 + z * 0.19, 0.18
-                    m = r.choice(sack)
-                    lo = [(x + 0.04, y + 0.03), (x + 0.38, y + 0.03), (x + 0.38, y + 0.3), (x + 0.04, y + 0.3)]
-                    mid = [(x, y), (x + 0.41, y), (x + 0.41, y + 0.33), (x, y + 0.33)]
-                    for q in range(4):
-                        k = (q + 1) % 4
-                        g.quad([(*lo[q], b), (*lo[k], b), (*mid[k], b + h * 0.5), (*mid[q], b + h * 0.5)], m)
-                        g.quad([(*mid[q], b + h * 0.5), (*mid[k], b + h * 0.5), (*lo[k], b + h), (*lo[q], b + h)], m)
-                    g.quad([(*p, b + h) for p in lo], m)
-                    if j == 0:
-                        g.box(x + 0.12, y - 0.004, b + 0.05, x + 0.3, y + 0.01, b + 0.14, flat(KEY, 0.8))
-    g.beam((1.0, 0.9, 0), (1.0, 0.9, 1.9), 0.05, flat(DARK))
-    g.box(0.5, 0.87, 1.5, 1.5, 0.93, 1.95, flat(KEY))
-    g.box(0.6, 0.86, 1.6, 1.4, 0.87, 1.85, flat("#f7f3ea"))
-
-
-@item(3, 2)
-def furniture(g):
-    """Ekspozycja mebli: sofa, stolik, lampa na dywanie."""
-    g.box(0.12, 0.12, 0, 2.88, 1.88, 0.09, mat("wood", "#8a6238"))
-    g.box(0.35, 0.3, 0.09, 2.6, 1.75, 0.105, flat("#c9bfae", 0.95))
-    g.model("sofa", 1.3, 1.36, 0, 1.0, 0.1, "#3f6f78")
-    g.model("coffee-table", 1.3, 0.58, 0, 0.9, 0.1)
-    g.model("floor-lamp", 2.62, 1.6, 0, 1.0, 0.1)
-    g.box(2.5, 0.2, 0.09, 2.78, 0.26, 0.6, flat(KEY))
-
-
-@item(2, 1)
-def tools(g):
-    """Ściana z narzędziami."""
-    red, m = flat("#b8332a", 0.4), flat(STEEL, 0.35, 0.7)
-    g.box(0.05, 0.84, 0, 1.95, 0.92, 2.0, flat("#4a5258", 0.6))
-    g.box(0.05, 0.2, 0, 1.95, 0.86, 0.5, red, flat("#3a4046", 0.6))
-    for k in range(4):
-        g.box(0.12 + k * 0.45, 0.17, 0.08, 0.5 + k * 0.45, 0.2, 0.42, flat("#d9dcdd", 0.4, 0.5))
-    for i in range(9):  # klucze, młotki i piły na ścianie
-        x, h = 0.2 + i * 0.2, g.r.uniform(0.28, 0.5)
-        g.beam((x, 0.81, 1.72), (x, 0.81, 1.72 - h), 0.045, g.r.choice([m, flat("#c58a3a", 0.6), flat("#2f6f9a", 0.5)]))
-        g.box(x - 0.07, 0.77, 1.68, x + 0.07, 0.83, 1.78, m)
-    for k in range(3):
-        g.model("tool-case", 0.4 + k * 0.6, 0.5, 0, 0.85, 0.5, ["#b8332a", "#2f5f8f", "#d79a2f"][k])
-    g.box(0.02, 0.78, 1.92, 1.98, 0.96, 2.14, flat(KEY))
-
-
-@item(2, 1)
-def tv(g):
-    """Telewizory."""
-    g.box(0.05, 0.8, 0, 1.95, 0.92, 2.1, flat("#33393f", 0.5))
-    g.box(0.05, 0.3, 0, 1.95, 0.82, 0.55, flat(WHITE, 0.4))
-    g.model("flat-screen-television", 1.0, 0.55, 0, 1.0, 0.55)
-    g.box(0.47, 0.42, 0.72, 1.53, 0.43, 1.3, glow("#4f9fd8", 1.2))
-    for x, c in ((0.12, "#e07a3a"), (0.74, "#58b070"), (1.36, "#6a6fd0")):
-        g.box(x, 0.74, 1.46, x + 0.54, 0.8, 1.8, flat("#14171a", 0.3))
-        g.box(x + 0.03, 0.735, 1.49, x + 0.51, 0.74, 1.77, glow(c, 1.1))
-    g.box(0.02, 0.76, 1.9, 1.98, 0.96, 2.14, flat(KEY))
-
-
-@item(5, 3)
-def car(g):
-    """Podest z samochodem."""
-    g.box(0.15, 0.35, 0, 4.85, 2.65, 0.16, flat("#d9dcdd", 0.35), flat("#c3c8ca", 0.25))
-    g.box(0.12, 0.32, 0, 4.88, 0.35, 0.08, flat(KEY))
-    g.model("compact-hatchback", 2.5, 1.5, 90, 1.0, 0.17, KEY)
-
-
-@item(2, 1)
-def checkout(g):
-    """Kasa."""
-    g.model("service-counter-module", 1.0, 0.42, 0, 0.95)
-    g.box(1.25, 0.3, 0.9, 1.62, 0.6, 1.0, flat(DARK, 0.4))
-    g.beam((1.44, 0.5, 1.0), (1.44, 0.5, 1.2), 0.04, flat(DARK))
-    g.box(1.24, 0.46, 1.12, 1.64, 0.5, 1.4, flat(DARK, 0.3))
-    g.box(0.2, 0.18, 0.905, 1.05, 0.62, 0.925, flat("#23272a", 0.8))
-    g.beam((1.88, 0.75, 0), (1.88, 0.75, 1.9), 0.05, flat(STEEL, 0.4, 0.5))
-    g.box(1.62, 0.7, 1.7, 1.97, 0.8, 2.05, flat(KEY))
-
-
-@item(2, 1)
-def rack(g):
-    """Regał magazynowy z kartonami."""
-    blue, shelf = flat("#2f5f8f", 0.5, 0.3), flat("#d08a35", 0.5, 0.2)
-    frame(g, 2, 0.95, 2.15, blue, 0.07)
-    for z in (0.12, 0.82, 1.52):
-        g.box(0.04, 0.08, z - 0.05, 1.96, 0.9, z, shelf)
-        x = 0.1
-        while x < 1.6:
-            w, h = g.r.uniform(0.28, 0.5), g.r.uniform(0.28, 0.55)
-            c = g.r.choice(["#b08a5c", "#a57e50", "#c09a6a"])
-            g.box(x, 0.16, z, min(x + w, 1.92), 0.8, z + h, flat(c, 0.9))
-            g.box(x, 0.155, z + h * 0.4, min(x + w, 1.92), 0.16, z + h * 0.55, flat("#e6dcc4", 0.8))
-            x += w + 0.03
-
-
-@item(1, 1)
-def plant(g):
-    g.model("floor-houseplant", 0.5, 0.5, 0, 1.05)
-
-
-@item(1, 1)
-def vending(g):
-    g.model("vending-machine", 0.5, 0.52, 0, 0.86)
-
-
-@item(1, 1)
-def poster(g):
-    """Stojak reklamowy."""
-    g.model("sandwich-board-sign", 0.5, 0.5, 0, 1.1)
-    g.box(0.2, 0.44, 1.08, 0.8, 0.56, 1.36, flat(KEY))
-
-
-@item(2, 1)
-def lounge(g):
-    """Kącik do odpoczynku."""
-    g.model("lounge-armchair", 0.45, 0.5, 10, 0.95)
-    g.model("lounge-armchair", 1.55, 0.5, -10, 0.95)
-    g.cyl(1.0, 0.45, 0, 0.42, 0.05, flat(DARK), n=10)
-    g.cyl(1.0, 0.45, 0.42, 0.46, 0.24, mat("wood", "#b98a56"), n=20)
 
 
 # --- zakłady -------------------------------------------------------------------------------
@@ -425,6 +230,92 @@ big("yard_house", 6, 5, "gabled-farmhouse", 0.95)
 big("yard_silo", 3, 3, "grain-silo", 1)
 big("yard_scarecrow", 1, 1, "scarecrow", 0.9)
 big("yard_bale", 1, 1, "hay-bale", 1)
+
+
+def animal(name, model, scale, bend):
+    """Zwierzę ze szkieletem bez gotowych ruchów; bend ustawia pozę klatki."""
+    def fn(g):
+        from rig import Rig
+        r = Rig(model)
+        bpy.context.view_layer.update()
+        bend(r, FRAME)
+        for me in r.bake():
+            g.meshes.append((me, Matrix.Translation((0.5, 0.5, 0)) @ Matrix.Scale(scale, 4)))
+        r.drop()
+    ITEMS[name] = (1, 1, fn)
+    FRAMES[name] = 4
+
+
+def peck(r, k):
+    r.turn("Neck", [0, 50, 75, 25][k])
+
+
+def wag(r, k):
+    r.use("Idle", k / 4)
+    if "Tail" in r.rig.pose.bones:
+        r.turn("Tail", [0, 25, 0, -25][k], "Y")
+
+
+animal("yard_hen", "village-chicken", 1.15, peck)
+animal("yard_dog", "farm-dog", 0.95, wag)
+big("yard_barrow", 1, 1, "wheelbarrow", 0.9)
+
+
+@item(2, 2)
+def yard_tree(g):
+    """Jabłoń z owocami."""
+    r, bark = g.r, flat("#6b5138", 0.95)
+    g.cyl(1, 1, 0, 1.0, 0.13, bark, r1=0.1, n=10)
+    for a in range(5):
+        t = a * 1.257
+        g.beam((1, 1, 0.9), (1 + math.cos(t) * 0.55, 1 + math.sin(t) * 0.55, 1.55), 0.08, bark)
+    ms = [flat(c, 0.9) for c in ("#4f7f35", "#5c9040", "#6ba14a", "#467431")]
+    for _ in range(260):
+        t, u = r.uniform(0, 6.283), r.uniform(-0.75, 1)
+        q = math.sqrt(1 - u * u) * r.uniform(0.75, 1.0)
+        ball(g, 1 + math.cos(t) * q * 0.95, 1 + math.sin(t) * q * 0.95, 2.05 + u * 0.8, r.uniform(0.12, 0.2), r.choice(ms), 6)
+    for _ in range(34):
+        t, u = r.uniform(0, 6.283), r.uniform(-0.6, 0.8)
+        q = math.sqrt(1 - u * u) * 1.08
+        ball(g, 1 + math.cos(t) * q, 1 + math.sin(t) * q, 2.05 + u * 0.88, 0.06, flat("#c8322b", 0.4), 8)
+
+
+@item(2, 1)
+def yard_crates(g):
+    """Skrzynki, konewka i worki pod stodołą."""
+    w = mat("wood", "#b98a56")
+    for x, y, z in ((0.1, 0.35, 0), (0.12, 0.33, 0.32), (0.75, 0.4, 0)):
+        for k in range(3):
+            for q in (y, y + 0.42):
+                g.box(x, q, z + 0.02 + k * 0.1, x + 0.58, q + 0.02, z + 0.1 + k * 0.1, w)
+            for q in (x, x + 0.56):
+                g.box(q, y, z + 0.02 + k * 0.1, q + 0.02, y + 0.44, z + 0.1 + k * 0.1, w)
+        for i in range(12):
+            ball(g, x + 0.1 + (i % 4) * 0.125, y + 0.09 + i // 4 * 0.125, z + 0.27, 0.065, flat(["#c8322b", "#d8a23a", "#8fbf5a"][int(z * 3.2 + x * 2) % 3], 0.5), 8)
+    g.model("watering-can", 1.6, 0.35, 30, 0.9)
+    g.model("feed-sack", 1.65, 0.75, -10, 0.8)
+
+
+@item(2, 1)
+def yard_flowers(g):
+    """Rabata przed domem."""
+    r = g.r
+    g.box(0.05, 0.3, 0, 1.95, 0.9, 0.08, flat("#5e4630", 1))
+    for _ in range(80):
+        x, y = r.uniform(0.12, 1.88), r.uniform(0.36, 0.84)
+        h = r.uniform(0.18, 0.42)
+        g.beam((x, y, 0.05), (x, y, h), 0.015, flat("#5a8f3e", 0.9))
+        ball(g, x, y, h, r.uniform(0.045, 0.07), flat(r.choice(["#e8b23a", "#d8463a", "#f2ecf4", "#b05aa8", "#e88a3a"]), 0.7), 6)
+        ball(g, x + 0.03, y, h * 0.45, 0.06, flat("#5a8f3e", 0.9), 5)
+
+
+@item(2, 1)
+def yard_hedge(g):
+    """Dwa metry żywopłotu na skraju działki."""
+    r = g.r
+    ms = [flat(c, 0.95) for c in ("#4f7f35", "#5c9040", "#467431", "#6a9a48")]
+    for _ in range(190):
+        ball(g, r.uniform(0.05, 1.95), r.uniform(0.3, 0.75), r.uniform(0.12, 0.85), r.uniform(0.1, 0.17), r.choice(ms), 6)
 
 
 @item(1, 1)
@@ -700,15 +591,50 @@ WALLS = {
     "steel": (("seam", "#c3cacd", 0.5), "#5c6468"),
 }
 FLOORS = {
-    "tiles": lambda g, m: checker(g, "#e6e1d6", "#c9beaa", 0.35),
-    "firm": lambda g, m: checker(g, "#f1eee8", KEY, 0.4),
-    "wood": lambda g, m: [g.quad([(x, y / 5, 0), (x + 1, y / 5, 0), (x + 1, y / 5 + 0.2, 0), (x, y / 5 + 0.2, 0)], mat("wood", ["#b58a5c", "#a97e50", "#bf9466", "#b08456"][(x % 2 * 3 + y % 10 * 7) % 4])) for x in range(-4, 4) for y in range(-20, 20)],
-    "stone": lambda g, m: checker(g, "#b9bcbb", "#adb1b0", 0.5),
-    "concrete": lambda g, m: g.rect(-4, -4, 4, 4, 0, mat("concrete", "#a9aaa6", 2.0, 2.0)),
+    "tiles": lambda g, m: slabs(g, 0.5, ("#e4e0d8", "#dedad1", "#e8e5dd", "#e1ddd5"), 0.22),
+    "firm": lambda g, m: firm_floor(g),
+    "wood": lambda g, m: planks(g),
+    "stone": lambda g, m: slabs(g, 1.0, ("#c9c8c4", "#c2c1bd", "#cfcecb", "#c5c5c2"), 0.12, 420),
+    "concrete": lambda g, m: slabs(g, 2.0, ("#b3b4b0",), 0.5, 900),
     "dirt": lambda g, m: loose(g, "#94805c", ("#a8946e", "#7d6b4b", "#b5a27c"), 700, 0.045),
     "cobble": lambda g, m: cobble(g),
     "grass": lambda g, m: turf(g),
 }
+
+
+def slabs(g, size, colors, rough, specks=0):
+    """Płyty z cienką fugą; odcień zależy od miejsca w kaflu 2 x 2, więc wzór się powtarza bez szwów."""
+    n = int(2 / size)
+    g.rect(-4, -4, 4, 4, -0.004, flat("#a39e94", 0.9))
+    e = 0.005 if size < 1.5 else 0.008
+    for i in range(-2 * n, 2 * n):
+        for j in range(-2 * n, 2 * n):
+            c = colors[(i % n * 7 + j % n * 5 + (i % n) * (j % n)) % len(colors)]
+            g.box(i * size + e, j * size + e, -0.02, (i + 1) * size - e, (j + 1) * size - e, 0, flat(c, rough))
+    if specks:
+        def one(x, y, r):
+            q = r.uniform(0.004, 0.012)
+            g.quad([(x - q, y - q, 0.0015), (x + q, y - q * 0.6, 0.0015), (x + q * 0.7, y + q, 0.0015), (x - q, y + q * 0.5, 0.0015)], flat(r.choice(["#8d8c88", "#a7a6a1", "#dedcd6"]), rough))
+        tiled(specks, 12, one)
+
+
+def firm_floor(g):
+    slabs(g, 0.5, ("#f1efea", "#ebe8e2", "#f4f2ed"), 0.18)
+    for a in range(-4, 5, 2):  # cienka listwa w kolorze firmy co dwa metry
+        g.rect(a - 0.045, -4, a + 0.045, 4, 0.002, flat(KEY, 0.3))
+        g.rect(-4, a - 0.045, 4, a + 0.045, 0.0025, flat(KEY, 0.3))
+
+
+def planks(g):
+    """Wąskie deski z przesuniętymi łączeniami."""
+    w = 2 / 14
+    g.rect(-4, -4, 4, 4, -0.004, flat("#5f4630", 0.9))
+    tone = ["#b98f62", "#ad8255", "#c39a6c", "#b4895b", "#a97f54", "#be9466"]
+    for j in range(-28, 28):
+        cut = [0.3, 1.3, 0.75, 1.7, 0.1, 1.05, 0.5, 1.5, 0.9, 1.85, 0.2, 1.15, 0.65, 1.6][j % 14]
+        for i in range(-3, 3):
+            x = i * 2 + cut
+            g.box(x + 0.002, j * w + 0.002, -0.02, x + 1.998, (j + 1) * w - 0.002, 0, mat("wood", tone[(j % 14 * 5 + 3) % 6]))
 
 
 def tiled(n, seed, fn):
@@ -760,19 +686,43 @@ def turf(g):
     tiled(1500, 8, blade)
 
 
-def checker(g, a, b, rough):
-    for x in range(-8, 8):
-        for y in range(-8, 8):
-            g.box(x / 2 + 0.008, y / 2 + 0.008, -0.02, x / 2 + 0.492, y / 2 + 0.492, 0, flat(a if (x + y) % 2 else b, rough))
-    g.rect(-4, -4, 4, 4, -0.004, flat("#9a9488", 0.9))
+GLASS = ("glass0", "glass1", "glass2")
+
+
+def street(put, k):
+    """Metr ulicy za witryną; trzy kolejne metry składają się w całość, która się powtarza."""
+    L = lambda a, z0, b, z1, c, p=0.95: put(max(a, k) - k, z0, min(b, k + 1) - k, z1, glow(c, p)) if min(b, k + 1) > max(a, k) else None
+    for z0, z1, c in ((0.1, 0.52, "#b9b2a6"), (0.52, 0.56, "#8f897e"), (0.56, 0.95, "#6d6f72"), (0.95, 1.08, "#b5aea2"), (1.08, 1.7, "#cfe2ee"), (1.7, 2.1, "#b4d5ec"), (2.1, 2.6, "#92c2e6")):
+        L(0, z0, 3, z1, c)
+    for a, b, h, c, w in ((0, 0.92, 2.32, "#c98d68", "#5a4a44"), (0.92, 1.7, 2.02, "#d9c9a6", "#6a6258"), (1.7, 2.45, 2.5, "#a9b4b8", "#46545c"), (2.45, 3, 1.9, "#b9705a", "#5a3f38")):
+        L(a, 1.06, b, h, c, 0.8)
+        n = 3
+        for i in range(n):
+            for z in (1.42, 1.72, 2.02, 2.32):
+                if z + 0.17 < h:
+                    u = a + (b - a) * (i + 0.28) / n
+                    L(u, z, u + (b - a) * 0.15, z + 0.17, w, 0.8)
+        L(a + 0.05, 1.1, b - 0.05, 1.32, "#e9d9a8" if h > 2.1 else "#7d9aa6", 0.9)
+    for x, q in ((0.45, 0.2), (1.62, 0.23), (2.62, 0.18)):  # drzewa na chodniku
+        L(x - 0.018, 0.95, x + 0.018, 1.4, "#5f4a38", 0.7)
+        for dx, dz, r, c in ((0, 0, 1, "#5f8f3f"), (-0.5, -0.25, 0.7, "#527f38"), (0.5, -0.2, 0.75, "#6da04a"), (0.1, 0.45, 0.7, "#79ab52")):
+            for t in range(4):
+                e = q * r * (1 - t * 0.02)
+                h = [0.35, 0.7, 0.92, 1.0][t]
+                w = [1.0, 0.85, 0.6, 0.3][t]
+                L(x + dx * q - e * w, 1.55 + dz * q - e * h * 0.8, x + dx * q + e * w, 1.55 + dz * q + e * h * 0.8, c, 0.8)
+    for a, b, z0, z1, c in ((0.95, 1.95, 0.66, 0.84, "#3f7fa8"), (1.15, 1.72, 0.84, 1.0, "#a9c6d4"), (1.08, 1.24, 0.6, 0.72, "#22262a"), (1.66, 1.82, 0.6, 0.72, "#22262a")):
+        L(a, z0, b, z1, c, 0.8)
 
 
 def wall(style, side, kind):
     """Jedno pole ściany; side 0 to ściana wzdłuż X, 1 wzdłuż Y."""
     (m, base) = WALLS[style]
     g = Mesh(style)
-    face, foot, cap = mat(*m), flat(base, 0.6), flat("#d9d3c6", 0.8)
+    face, foot, cap = mat(*m), flat(base, 0.6), flat("#e7e3da", 0.7)
+    works = style in ("steel", "brick")
     a, b = -0.02, 1.02
+    step = [0.0]
 
     def quad(u0, z0, u1, z1, out, mt):
         if side == 0:
@@ -785,98 +735,167 @@ def wall(style, side, kind):
             g.box(u0, -out, z0, u1, 0.0, z1, mt)
         else:
             g.box(0.0, 1 - u1, z0, out, 1 - u0, z1, mt)
+
+    def layer(u0, z0, u1, z1, mt):
+        step[0] += 0.0006
+        quad(u0, z0, u1, z1, 0.01 + step[0], mt)
     quad(a, 0, b, H, 0, face)
-    slab(a, 0, b, 0.12, 0.03, foot)
+    if style in ("plaster", "firm"):
+        quad(a, 0, b, H, 0.001, flat("#f0ece3" if style == "plaster" else "#f6f4ef", 0.85))
+        quad(a, 0, b, 1.02, 0.002, flat("#d8d2c4" if style == "plaster" else "#e4e2dd", 0.7))
+        slab(a, 1.0, b, 1.05, 0.018, flat("#fbf9f4", 0.5))
+        slab(a, 0, b, 0.13, 0.025, flat("#fbf9f4" if style == "firm" else "#8f8574", 0.5))
+    elif style == "wood":
+        for k in range(8):
+            slab(k / 8 + 0.008, 0.1, (k + 1) / 8 - 0.008, H - 0.12, 0.02, mat("wood", ["#a5794e", "#9b7047", "#b08457"][k % 3]))
+        slab(a, 0, b, 0.12, 0.03, foot)
+    else:
+        slab(a, 0, b, 0.3 if style == "brick" else 0.18, 0.03, flat("#8d8f8c", 0.8))
+        if style == "steel":
+            for z in (1.05, 1.95):
+                quad(a, z, b, z + 0.018, 0.004, flat("#6f7a80", 0.5))
     if style == "firm":
-        slab(a, 2.46, b, 2.7, 0.012, foot)
+        slab(a, 2.3, b, 2.62, 0.012, flat(KEY, 0.5))
+    if not works:
+        slab(a, H - 0.1, b, H - 0.02, 0.05, flat("#fbf9f4", 0.5))
+        quad(a, H - 0.13, b, H - 0.1, 0.03, glow("#fff1d6", 1.8))
     if side == 0:
         g.box(a, 0, H - 0.02, b, 0.14, H, cap)
     else:
         g.box(-0.14, a, H - 0.02, 0, b, H, cap)
-    fr = flat("#4a4f53" if style in ("steel", "brick") else "#f4f1ea", 0.5)
-    if kind == "window":
-        slab(a, 0.95, b, 1.03, 0.05, fr)
-        slab(a, 2.32, b, 2.4, 0.05, fr)
-        slab(a, 0.95, a + 0.05, 2.4, 0.04, fr)
-        slab(b - 0.05, 0.95, b, 2.4, 0.04, fr)
-        quad(a + 0.05, 1.03, b - 0.05, 2.32, 0.012, glow("#bfe0f2", 0.9))
-    if kind == "door":
-        slab(0.02, 0, 0.98, 2.35, 0.04, fr)
-        quad(0.08, 0.05, 0.92, 2.28, 0.05, glow("#d4ecf7", 1.0))
-        slab(0.48, 0.05, 0.52, 2.28, 0.055, fr)
-        slab(0.55, 1.0, 0.58, 1.35, 0.09, flat(DARK, 0.3, 0.7))
-        slab(-0.02, 2.42, 1.02, 2.72, 0.09, flat(KEY))
+    fr = flat("#3d454a" if works else "#f7f4ed", 0.4)
+    alu = flat("#4a5257", 0.35, 0.4)
+    if kind == "window" and works:  # przemysłowe okno pod dachem
+        for z0, z1, c in ((1.5, 1.8, "#d9e6ec"), (1.8, 2.15, "#c4dcea"), (2.15, 2.55, "#a9cee6")):
+            layer(0.0, z0, 1.0, z1, glow(c, 1.1))
+        for u in (0.0, 0.333, 0.667, 1.0):
+            slab(u - 0.014, 1.5, u + 0.014, 2.55, 0.04, fr)
+        for z in (1.48, 1.84, 2.2, 2.55):
+            slab(a, z, b, z + 0.03, 0.04, fr)
+        slab(a, 1.42, b, 1.48, 0.1, flat("#8d8f8c", 0.7))
+    elif kind == "window":
+        for z0, z1, c in ((1.12, 1.5, "#a9c08a"), (1.5, 1.62, "#8fb0a0"), (1.62, 1.95, "#cfe4ef"), (1.95, 2.24, "#aed3ec")):
+            layer(0.1, z0, 0.9, z1, glow(c, 1.0))
+        for u0, u1 in ((0.06, 0.12), (0.47, 0.53), (0.88, 0.94)):
+            slab(u0, 1.08, u1, 2.28, 0.045, fr)
+        for z0, z1 in ((1.06, 1.12), (2.22, 2.28)):
+            slab(0.06, z0, 0.94, z1, 0.045, fr)
+        slab(0.02, 1.02, 0.98, 1.07, 0.14, fr)
+        for u in (0.02, 0.86):  # zasłony
+            for k in range(3):
+                slab(u + k * 0.04, 1.1, u + k * 0.04 + 0.036, 2.34, 0.06 + 0.015 * (k % 2), flat("#c9b48e", 0.95))
+    elif kind == "door":
+        w0, w1 = 0.0, 1.0
+        street(lambda u0, z0, u1, z1, mt: layer(u0, z0, u1, min(z1, 2.3), mt) if z0 < 2.3 else None, 1)
+        for u in (w0, 0.485, w1 - 0.05):
+            slab(u, 0, u + (0.03 if u == 0.485 else 0.05), 2.34, 0.05, alu)
+        for z in (0.0, 2.3):
+            slab(w0, z, w1, z + 0.07, 0.05, alu)
+        for u in (0.42, 0.55):
+            slab(u, 0.95, u + 0.025, 1.45, 0.1, flat("#c3c9cc", 0.25, 0.8))
+        slab(-0.02, 2.4, 1.02, 2.74, 0.1, flat(KEY, 0.45))
+        slab(0.2, 2.5, 0.8, 2.64, 0.106, flat("#ffffff", 0.5))
+    elif kind == "back":  # wahadłowe drzwi na zaplecze
+        slab(0.0, 0, 1.0, 2.2, 0.03, flat("#5c6468", 0.4, 0.4))
+        for u0, u1, c in ((0.05, 0.49, 0.36), (0.51, 0.95, 0.64)):
+            slab(u0, 0.02, u1, 2.13, 0.045, flat("#dfe3e2", 0.4))
+            slab(u0, 0.02, u1, 0.5, 0.052, flat("#8f989c", 0.35, 0.6))
+            slab(u0 + 0.12, 1.35, u1 - 0.12, 1.7, 0.052, flat("#2b3a44", 0.1))
+        slab(0.14, 2.26, 0.86, 2.44, 0.03, flat("#2f6b45", 0.5))
+        slab(0.24, 2.32, 0.76, 2.38, 0.034, flat("#ffffff", 0.5))
+    elif kind in GLASS:
+        k = int(kind[-1])
+        street(layer, k)
+        for u0, z0, u1, z1, al in ((0.12, 0.2, 0.3, 2.5, 0.10), (0.4, 0.2, 0.47, 2.5, 0.08)):
+            pts = [(u0, z0), (u1, z0), (min(1, u1 + 0.45), z1), (min(1, u0 + 0.45), z1)]
+            o = 0.03
+            q = [((u, -o, z) if side == 0 else (o, 1 - u, z)) for u, z in pts]
+            g.quad(q if side == 0 else q[::-1], clear("#ffffff", al))
+        slab(a, 0, b, 0.12, 0.06, alu)
+        slab(a, 2.56, b, 2.66, 0.06, alu)
+        slab(a, 0.12, a + 0.045, 2.6, 0.05, alu) if k == 0 else slab(a, 0.12, a + 0.02, 2.6, 0.035, alu)
+        slab(b - 0.02, 0.12, b, 2.6, 0.035, alu)
+        slab(a, 2.66, b, H - 0.02, 0.02, flat(KEY if style == "firm" else "#e9e5dc", 0.5))
+    elif kind == "clock":
+        slab(0.25, 1.75, 0.75, 1.77, 0.0, face)
+        n = 28
+        for q, c, o in ((0.23, "#2c3136", 0.03), (0.205, "#fbfaf6", 0.034)):
+            p = [(0.5 + q * math.cos(2 * math.pi * i / n), 1.95 + q * math.sin(2 * math.pi * i / n)) for i in range(n)]
+            v = [((u, -o, z) if side == 0 else (o, 1 - u, z)) for u, z in p]
+            g.quad(v if side == 0 else v[::-1], flat(c, 0.4))
+        slab(0.49, 1.95, 0.51, 2.1, 0.038, flat("#2c3136"))
+        slab(0.5, 1.94, 0.62, 1.96, 0.038, flat("#c8322b"))
+    elif kind == "board":  # plakaty albo tablica
+        pics = [("#e8b23a", "#c8322b", 0.06, 0.48), ("#2f7f9e", "#f4f0e4", 0.54, 0.95)] if not works else [("#b08a56", "#f4f0e4", 0.1, 0.9)]
+        for c, d, u0, u1 in pics:
+            slab(u0, 1.3, u1, 2.12, 0.02, flat("#2c3136", 0.4))
+            slab(u0 + 0.02, 1.32, u1 - 0.02, 2.1, 0.024, flat(c, 0.6))
+            slab(u0 + 0.07, 1.42, u1 - 0.07, 1.55, 0.027, flat(d, 0.6))
+            if works:
+                for i in range(5):
+                    slab(u0 + 0.06 + i * 0.14, 1.65 + 0.07 * (i % 2), u0 + 0.16 + i * 0.14, 1.95 + 0.05 * (i % 2), 0.028, flat(["#ffffff", "#f7e27a", "#ffffff", "#cfe4ef", "#ffffff"][i], 0.8))
+            else:
+                slab(u0 + 0.12, 1.68, u1 - 0.12, 1.98, 0.027, flat(d, 0.6))
+    elif kind == "safety":  # gaśnica i skrzynka
+        slab(0.3, 1.62, 0.55, 1.87, 0.012, flat("#c8322b", 0.5))
+        slab(0.37, 1.68, 0.42, 1.82, 0.016, flat("#ffffff", 0.5))
+        for z0, z1, q, c in ((0.72, 1.2, 0.075, "#c8322b"), (1.2, 1.28, 0.03, "#23272a")):
+            g.cyl(*((0.42, -0.1) if side == 0 else (0.1, 0.58)), z0, z1, q, flat(c, 0.3), n=14)
+        slab(0.64, 1.15, 0.92, 1.6, 0.09, flat("#dfe3e2", 0.4))
+        slab(0.68, 1.45, 0.88, 1.55, 0.094, flat("#f0c030", 0.4))
+    elif kind == "pipes":
+        for u, q, c in ((0.2, 0.055, "#c9a13a"), (0.42, 0.04, "#3f7f8c"), (0.58, 0.04, "#b4bcc0")):
+            g.cyl(*((u, -0.1) if side == 0 else (0.1, 1 - u)), 0, H - 0.03, q, flat(c, 0.35, 0.4), n=12)
+            for z in (0.5, 1.9):
+                slab(u - q - 0.02, z, u + q + 0.02, z + 0.05, 0.13, flat("#5c6468", 0.4, 0.5))
+        slab(0.72, 1.0, 0.95, 1.75, 0.12, flat("#aeb8bb", 0.4, 0.3))
+        for z, c in ((1.55, "#5abf8a"), (1.4, "#e0533a")):
+            slab(0.78, z, 0.84, z + 0.06, 0.128, glow(c, 1.4))
     return g
 
 
 # --- ludzie ----------------------------------------------------------------------------------
 PEOPLE = {  # nazwa -> (model, część ubrania w barwach firmy)
-    "guest1": ("graduate-student", None), "guest2": ("salaryman-commuter", None), "guest3": ("slot-tourist", None), "guest4": ("standing-worker-on-a", None),
-    "guest5": ("trainspotter", None), "guest6": ("school-student", None),
-    "clerk1": ("shopkeeper", "coat"), "clerk2": ("pumpkin-stand-keeper", "coat"),
-    "worker1": ("construction-worker", None), "worker2": ("tradesman", "coat"), "farmer1": ("villager", None),
+    "guest1": ("graduate-student", None), "guest2": ("salaryman-commuter", None), "guest3": ("slot-tourist", None), "guest4": ("cafe-customer", None),
+    "guest5": ("trainspotter", None), "guest6": ("school-student", None), "guest7": ("townswoman", None), "guest8": ("standing-worker-on-a", None),
+    "clerk1": ("shopkeeper", "coat"), "clerk2": ("pumpkin-stand-keeper", "coat"), "seller1": ("front-desk-clerk", None), "seller2": ("salaryman-commuter", None),
+    "worker1": ("construction-worker", None), "worker2": ("tradesman", "coat"), "farmer1": ("villager", None), "farmer2": ("farmer", None),
 }
-WALK, WORK, DIRS = 6, 4, 8
+WALK, WORK, DIRS = 8, 4, 8
 
 
-def pose(name, cloth):
-    """Zamrożone siatki: kroki, stanie i praca rękami."""
-    import models
-    before = set(bpy.data.objects)
-    bpy.ops.import_scene.gltf(filepath=models.model_path(name))
-    new = [o for o in bpy.data.objects if o not in before]
-    rig = next(o for o in new if o.type == "ARMATURE")
-    parts = [o for o in new if o.type == "MESH" and any(m.type == "ARMATURE" for m in o.modifiers)]
-    act = {a.name.split(".")[0]: a for a in bpy.data.actions}
-    for t in rig.animation_data.nla_tracks:
-        t.mute = True
-
-    def use(action, frame):
-        a = act[action]
-        rig.animation_data.action = a
-        if hasattr(rig.animation_data, "action_slot") and a.slots:
-            rig.animation_data.action_slot = a.slots[0]
-        sc.frame_set(int(frame), subframe=frame % 1)
-
-    def bake():
-        bpy.context.view_layer.update()
-        dg = bpy.context.evaluated_depsgraph_get()
-        out = []
-        for o in parts:
-            e = o.evaluated_get(dg)
-            me = bpy.data.meshes.new_from_object(e, preserve_all_data_layers=True, depsgraph=dg)
-            me.transform(o.matrix_world)
-            if cloth and f"attach-{cloth}" in o.name:
-                me.materials.clear()
-                me.materials.append(flat(KEY, 0.8))
-            out.append(me)
-        return out
+def pose(name, cloth, load):
+    """Zamrożone siatki: kroki, stanie, praca rękami i chód z rękami przed sobą (z kartonem albo za wózkiem)."""
+    from rig import Rig
+    r = Rig(name)
     frames = []
     for k in range(WALK):
-        use("Walk", 32 * k / WALK)
-        frames.append(bake())
-    use("Idle", 0)
-    frames.append(bake())
+        r.use("Walk", k / WALK)
+        frames.append(r.bake(cloth, KEY))
+    r.use("Idle", 0)
+    frames.append(r.bake(cloth, KEY))
     for k in range(WORK):
-        use("Idle", 0)
-        rig.animation_data.action = None
         s = math.sin(2 * math.pi * k / WORK)
-        for side, sg in (("Left", 1), ("Right", -1)):
-            for bone, ang in (("Arm", 42 + 9 * s * sg), ("ForeArm", 30 - 12 * s * sg)):
-                b = rig.pose.bones[side + bone]
-                b.rotation_mode = "QUATERNION"
-                bpy.context.view_layer.update()
-                # obrót wokół osi X świata: ręce wysunięte przed siebie
-                M = rig.matrix_world @ b.matrix
-                P = M.translation
-                R = Matrix.Translation(P) @ Matrix.Rotation(math.radians(-ang * (1 if bone == "Arm" else 1)), 4, "X") @ Matrix.Translation(-P)
-                b.matrix = rig.matrix_world.inverted() @ R @ M
-        bpy.context.view_layer.update()
-        frames.append(bake())
-    for o in new:
-        bpy.data.objects.remove(o, do_unlink=True)
-    for a in list(bpy.data.actions):
-        bpy.data.actions.remove(a)
+        r.use("Idle", 0)
+        r.turn("Spine", 5) if "Spine" in r.rig.pose.bones else None
+        r.arms((0.12, -0.55 - 0.12 * s, -0.75), (-0.1, -0.95, 0.12 + 0.22 * s))
+        frames.append(r.bake(cloth, KEY))
+    for k in range(WALK):
+        r.use("Walk", k / WALK)
+        r.arms((0.1, -0.35, -0.9) if load else (0.1, -0.5, -0.8), (-0.05, -1.0, 0.02))
+        part = r.bake(cloth, KEY)
+        if load:
+            h = r.hands()
+            g = Mesh("karton")
+            x, y, z = h.x, h.y - 0.02, h.z - 0.08
+            g.box(x - 0.23, y - 0.34, z, x + 0.23, y + 0.0, z + 0.3, flat("#bd9460", 0.9))
+            g.box(x - 0.04, y - 0.345, z, x + 0.04, y + 0.005, z + 0.303, flat("#e0cfa8", 0.5))
+            g.box(x + 0.07, y - 0.348, z + 0.08, x + 0.19, y - 0.3, z + 0.2, flat(KEY, 0.6))
+            ob = g.build("karton", sc.collection)
+            part.append(ob.data)
+            bpy.data.objects.remove(ob)
+        frames.append(part)
+    r.drop()
     return frames
 
 
@@ -887,8 +906,8 @@ def spot(px, py):
 
 def person(name):
     model, cloth = PEOPLE[name]
-    frames = pose(model, cloth)
-    cw, ch, foot = 96, 132, (42, 22)
+    frames = pose(model, cloth, not name.startswith("guest"))
+    cw, ch, foot = 96, 136, (42, 26)
     obs = []
     n = len(frames)
     for d in range(DIRS):
@@ -903,6 +922,28 @@ def person(name):
     ground.is_shadow_catcher, ground.visible_camera, ground.hide_render = True, True, False
     studio.shoot(f"{args.out}/{name}.png", (0, 0, n * cw, DIRS * ch), args.samples)
     json.dump({"sheet": True, "cell": [cw, ch], "foot": [foot[0], ch - foot[1]], "cols": n, "dirs": DIRS, "walk": WALK, "work": WORK}, open(f"{args.out}/{name}.json", "w"))
+    for o in obs:
+        bpy.data.objects.remove(o)
+
+
+def carts():
+    """Wózek sklepowy w ośmiu kierunkach, pusty i z zakupami."""
+    cw, ch, foot = 144, 132, (72, 40)
+    obs = []
+    for d in range(DIRS):
+        for i in range(2):
+            g = Kit("cart")
+            trolley(g, 0, 0, bool(i))
+            x, y = spot(i * cw + foot[0], (DIRS - 1 - d) * ch + foot[1])
+            m = Matrix.Translation((x, y, 0)) @ Matrix.Rotation(-2 * math.pi * d / DIRS, 4, "Z")
+            part = [g.build("cart", sc.collection)] + studio.spawn(g, sc.collection)
+            bpy.context.view_layer.update()
+            for ob in part:
+                ob.matrix_world = m @ ob.matrix_world
+            obs += part
+    ground.is_shadow_catcher, ground.visible_camera, ground.hide_render = True, True, False
+    studio.shoot(f"{args.out}/cart_sheet.png", (0, 0, 2 * cw, DIRS * ch), args.samples)
+    json.dump({"sheet": True, "cell": [cw, ch], "foot": [foot[0], ch - foot[1]], "cols": 2, "dirs": DIRS, "walk": 1, "work": 0}, open(f"{args.out}/cart_sheet.json", "w"))
     for o in obs:
         bpy.data.objects.remove(o)
 
@@ -945,7 +986,8 @@ def equipment(name, turn, frame=0):
         for o in obs:
             bpy.data.objects.remove(o, do_unlink=True)
         return
-    shoot(f"{name}_{turn}" + (f".{frame}" if frame else ""), obs, True, {"w": fw, "d": fd})
+    base, _, stock = name.partition(".")
+    shoot(f"{base}_{turn}" + (f".{stock}" if stock else "") + (f".{frame}" if frame else ""), obs, True, {"w": fw, "d": fd})
 
 
 def flooring(name):
@@ -959,26 +1001,29 @@ def flooring(name):
     bpy.data.objects.remove(ob, do_unlink=True)
 
 
-TURNS = {"yard_barn": 1, "yard_house": 1, "yard_silo": 1, "yard_scarecrow": 1, "yard_bale": 2, "yard_fence": 2, **{f"field_{k}": 2 for k in FIELDS}}  # reszta w czterech obrotach
+TURNS = {"yard_barn": 1, "yard_house": 1, "yard_silo": 1, "yard_scarecrow": 1, "yard_bale": 2, "yard_fence": 2, "yard_tree": 1, "yard_crates": 1, "yard_flowers": 2, "yard_hedge": 2, **{f"field_{k}": 2 for k in FIELDS}}  # reszta w czterech obrotach
 jobs = [("item", n, (t, f)) for n in ITEMS for t in range(TURNS.get(n, 4)) for f in range(FRAMES[n])]
-jobs += [("wall", f"wall_{s}_{side}_{k}", (s, side, k)) for s in WALLS for side in (0, 1) for k in ("plain", "window", "door")]
-jobs += [("floor", f, 0) for f in FLOORS] + [("person", p, 0) for p in PEOPLE]
+jobs += [("wall", f"wall_{s}_{side}_{k}", (s, side, k)) for s in WALLS for side in (0, 1) for k in ("plain", "window", "door", "back", "clock", "board", "safety", *(("pipes",) if s in ("steel", "brick") else GLASS))]
+jobs += [("floor", f, 0) for f in FLOORS] + [("person", p, 0) for p in PEOPLE] + [("carts", "cart_sheet", 0)]
 if args.icons:
     from goods import GOODS
-    jobs = [("item", n, (0, 0)) for n in ITEMS if not n.startswith(("yard_", "field_", "harvester"))]
+    jobs = [("item", n, (0, 0)) for n in ITEMS if "." not in n and not n.startswith(("yard_", "field_", "harvester"))]
     ITEMS.update({f"goods_{n}": (1, 1, fn) for n, fn in GOODS.items()})
     jobs += [("item", f"goods_{n}", (0, 0)) for n in GOODS]
 if args.only:
-    jobs = [j for j in jobs if any(j[1].startswith(p) or f"{j[0]}:" == p for p in args.only.split(","))]
+    jobs = [j for j in jobs if any(p in (f"{j[0]}:", f"{j[1]}=") or j[1].startswith(p) for p in args.only.split(","))]
 i, n = map(int, args.shard.split("/"))
 for kind, name, extra in jobs[i::n]:
-    label = {"item": f"{name}_{extra[0]}" + (f".{extra[1]}" if extra[1] else "") if kind == "item" else "", "floor": f"floor_{name}"}.get(kind, name)
+    base, _, stock = name.partition(".")
+    label = {"item": f"{base}_{extra[0]}" + (f".{stock}" if stock else "") + (f".{extra[1]}" if extra[1] else "") if kind == "item" else "", "floor": f"floor_{name}"}.get(kind, name)
     if not args.icons and os.path.exists(f"{args.out}/{label}.json") and not args.force:
         continue
     if kind == "item":
         equipment(name, *extra)
     elif kind == "person":
         person(name)
+    elif kind == "carts":
+        carts()
     elif kind == "floor":
         flooring(name)
     else:

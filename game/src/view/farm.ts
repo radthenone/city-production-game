@@ -56,12 +56,14 @@ export class Farms {
     this.dairies = map.places.filter((p) => p.type === 'dairy');
   }
 
-  draw(list: List, view: View, day: number, site: (id: string) => { crop: Product; sown: number }): void {
+  draw(list: List, view: View, day: number, site: (id: string) => { crop: Product; sown: number }[]): void {
     const seen = (x: number, y: number, w: number, d: number) => px(x + w, y) > view.x0 - 60 && px(x, y + d) < view.x1 + 60 && py(x + w, y + d) > view.y0 - 60 && py(x, y) < view.y1 + 60;
     for (const plots of this.fields) plots.forEach((p, k) => {
       if (!seen(p.x, p.y, p.w, p.d)) return;
-      const { crop, sown } = site(p.site);
-      // drugie pole jest o ćwierć roku za pierwszym, więc na farmie zawsze ktoś pracuje
+      const unit = site(p.site)[k];
+      if (!unit) return; // to pole dojdzie z następnym poziomem farmy
+      const { crop, sown } = unit;
+      // każde pole jest o ćwierć roku za poprzednim, więc na większej farmie zawsze ktoś pracuje
       const now = (((day / YEAR + this.shift(p.site) - k * 0.25) % 1) + 1) % 1;
       const look = LOOK[crop] ?? 'wheat';
       if (sown > day) this.field(list, p, sown - day > 8 ? { before: 'stubble', after: 'soil', part: 1 - (sown - day - 8) / 17, machine: 'sow' } : { before: 'soil', after: 'sprout', part: 1 - (sown - day) / 8, machine: null }, look, day, view, sown - day < 8);

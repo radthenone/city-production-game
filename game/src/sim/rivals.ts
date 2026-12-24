@@ -86,7 +86,7 @@ function cars(sim: Sim, c: Company): void {
   const ready = best(CAR_IDS.filter((m) => sim.carReady(m, c.id)));
   plants.forEach((p, i) => {
     const m = ready[i % ready.length];
-    if (m && sim.site(p.id).model !== m) sim.setModel(p.id, m, c.id);
+    if (m && sim.site(p.id).models[0] !== m) sim.setModel(p.id, m, c.id);
   });
   const busy = CAR_IDS.some((m) => c.designs[m] !== undefined && !sim.carReady(m, c.id));
   if (busy || c.money < 150_000) return;

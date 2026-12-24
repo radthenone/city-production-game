@@ -15,18 +15,31 @@ SRC, OUT = sys.argv[1], sys.argv[2]
 SIZE, PAD = 2048, 3
 
 
-def clean(img):
+def clean(img, low=26):
     """Sam cień pod przedmiotem: bez słabej poświaty z całej podłogi i bez ucięcia na brzegu obrazka."""
     h, w = img.shape[:2]
     yy, xx = np.mgrid[0:h, 0:w]
     edge = np.minimum(np.minimum(xx, w - 1 - xx), np.minimum(yy, h - 1 - yy))
     dark = (img[..., :3].max(axis=2) < 14) & (img[..., 3] < 250)
-    a = np.clip((img[..., 3].astype(float) - 26) / (235 - 26), 0, 1) * np.clip(edge / 10, 0, 1)
-    img[..., 3] = np.where(dark, a * 255, img[..., 3]).astype(np.uint8)
+    a = np.clip((img[..., 3].astype(float) - low) / (235 - low), 0, 1) * np.clip(edge / 10, 0, 1)
+    img[..., 3] = np.where(dark, a * 255, np.where(img[..., 3] < 30, 0, img[..., 3])).astype(np.uint8)
     return img
 
 
-jobs, meta = [], {"cell": 96, "sprites": {}, "people": {}}
+FARM = ("yard_", "field_", "harvester", "tractor", "farmer", "floor_grass", "floor_dirt", "floor_cobble")
+SHOP = ("bread", "milk_", "greens", "spuds", "soap", "toys", "tools", "bikes", "tv", "agd", "furniture", "checkout", "desk", "trolleys", "cart_sheet", "guest", "clerk", "seller")
+HALL = ("wall", "floor", "rack", "plant", "vending", "poster", "lounge")
+
+
+def group(name):
+    """Do czego należy obrazek: gra pobiera i trzyma w pamięci tylko grupy potrzebne w danym budynku."""
+    for g, heads in (("farm", FARM), ("cars", ("car_",)), ("shop", SHOP), ("hall", HALL)):
+        if name.startswith(heads):
+            return g
+    return "works"
+
+
+jobs, meta = [], {"sprites": {}, "people": {}, "layers": []}
 for f in sorted(os.listdir(SRC)):
     if not f.endswith(".json"):
         continue
@@ -38,7 +51,10 @@ for f in sorted(os.listdir(SRC)):
         meta["people"][name] = {"walk": m["walk"], "work": m["work"], "cols": m["cols"], "frames": [None] * (m["cols"] * m["dirs"])}
         for i in range(m["cols"] * m["dirs"]):
             r, c = divmod(i, m["cols"])
-            part, cx, cy = crop(clean(img[r * ch:(r + 1) * ch, c * cw:(c + 1) * cw].copy()), 12)
+            cell = img[r * ch:(r + 1) * ch, c * cw:(c + 1) * cw].copy()
+            left = cell[:, :int(fx * 0.6)]  # czubek cienia postaci z sąsiedniej klatki
+            left[(left[..., :3].max(axis=2) < 40) & (left[..., 3] < 215)] = 0
+            part, cx, cy = crop(clean(cell, 56), 12)
             jobs.append((part, "people", name, i, cx - fx, cy - fy))
     elif m.get("floor"):
         # romb 2 x 2 pola, o włos większy, żeby między kaflami nie było szpar
@@ -50,21 +66,21 @@ for f in sorted(os.listdir(SRC)):
         part, cx, cy = crop(img if name.startswith("wall") else clean(img))
         jobs.append((part, "sprites", name, None, m["rect"][0] + cx, cy - m["rect"][3]))
 
-atlas = Atlas(SIZE, PAD)
-for img, group, name, i, x, y in sorted(jobs, key=lambda j: (-j[0].shape[0], -j[0].shape[1])):
-    layer, u, v = atlas.add(img)
-    box = [layer, u, v, img.shape[1], img.shape[0], x, y]
-    if i is None:
-        meta[group][name] = box
-    else:
-        meta[group][name]["frames"][i] = box
 for f in os.listdir(OUT):
     if f.startswith("inside"):
         os.remove(f"{OUT}/{f}")
-meta["heights"] = []
-for i, a in enumerate(atlas.layers):
-    used = min(SIZE, (int(np.where(a[..., 3].any(axis=1))[0].max()) + 16) // 16 * 16)
-    meta["heights"].append(used)
-    Image.fromarray(a[:used]).save(f"{OUT}/inside{i}.webp", quality=84, alpha_quality=90, method=6)
+for g in ("hall", "shop", "cars", "works", "farm"):
+    atlas, base = Atlas(SIZE, PAD), len(meta["layers"])
+    for img, kind, name, i, x, y in sorted((j for j in jobs if group(j[2]) == g), key=lambda j: (-j[0].shape[0], -j[0].shape[1])):
+        layer, u, v = atlas.add(img)
+        box = [base + layer, u, v, img.shape[1], img.shape[0], x, y]
+        if i is None:
+            meta[kind][name] = box
+        else:
+            meta[kind][name]["frames"][i] = box
+    for a in atlas.layers:
+        used = min(SIZE, (int(np.where(a[..., 3].any(axis=1))[0].max()) + 16) // 16 * 16)
+        Image.fromarray(a[:used]).save(f"{OUT}/inside{len(meta['layers'])}.webp", quality=84, alpha_quality=90, method=6)
+        meta["layers"].append({"group": g, "height": used})
 json.dump(meta, open(f"{OUT}/inside.json", "w"), separators=(",", ":"))
-print("warstwy", meta["heights"], "obrazki", len(jobs), "MB", round(sum(os.path.getsize(f"{OUT}/{f}") for f in os.listdir(OUT) if f.startswith("inside")) / 1e6, 1))
+print("warstwy", [(q["group"], q["height"]) for q in meta["layers"]], "obrazki", len(jobs), "MB", round(sum(os.path.getsize(f"{OUT}/{f}") for f in os.listdir(OUT) if f.startswith("inside")) / 1e6, 1))

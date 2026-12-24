@@ -1,8 +1,8 @@
 // Liczby gry w jednym miejscu: towary, zakłady, sklepy, pojazdy, funkcje miast, konkurenci.
 import type { AdKind, CityKind, SiteType, Works } from '../world/catalog';
 
-export type Product = 'grain' | 'rye' | 'potato' | 'veg' | 'rawmilk' | 'milk' | 'spuds' | 'greens' | 'wood' | 'coal' | 'ore' | 'oil' | 'steel' | 'plastic' | 'bread' | 'furniture' | 'tools' | 'tv' | 'car';
-export type Retail = 'bread' | 'milk' | 'spuds' | 'greens' | 'furniture' | 'tools' | 'tv' | 'car';
+export type Product = 'grain' | 'rye' | 'potato' | 'veg' | 'rawmilk' | 'milk' | 'spuds' | 'greens' | 'wood' | 'coal' | 'ore' | 'oil' | 'steel' | 'plastic' | 'bread' | 'furniture' | 'toys' | 'tools' | 'bikes' | 'soap' | 'tv' | 'agd' | 'car';
+export type Retail = 'bread' | 'milk' | 'spuds' | 'greens' | 'soap' | 'furniture' | 'toys' | 'tools' | 'bikes' | 'tv' | 'agd' | 'car';
 export type VehicleKind = 'van' | 'truck_small' | 'truck_mid' | 'truck_big' | 'semi' | 'wagon';
 export type CarModel = 'mini' | 'sedan' | 'kombi' | 'van' | 'pickup' | 'suv' | 'sport';
 
@@ -18,13 +18,17 @@ export const PRODUCTS: Record<Product, { name: string; export: number; color: st
   bread: { name: 'Pieczywo', export: 760, color: '#c4803d' },
   wood: { name: 'Drewno', export: 230, color: '#8a6238' },
   furniture: { name: 'Meble', export: 1150, color: '#a5533c' },
+  toys: { name: 'Zabawki', export: 1650, color: '#d99a2b' },
   coal: { name: 'Węgiel', export: 180, color: '#3b3f47' },
   ore: { name: 'Ruda', export: 200, color: '#a8583a' },
   steel: { name: 'Blacha i stal', export: 1500, color: '#7f93a6' },
   tools: { name: 'Narzędzia', export: 2700, color: '#3f7f8c' },
+  bikes: { name: 'Rowery', export: 2850, color: '#2f8f5b' },
   oil: { name: 'Ropa', export: 260, color: '#4a3b52' },
   plastic: { name: 'Plastik', export: 820, color: '#c95d8c' },
+  soap: { name: 'Chemia domowa', export: 900, color: '#4fa9c9' },
   tv: { name: 'Telewizory', export: 3300, color: '#4c5fb0' },
+  agd: { name: 'Sprzęt AGD', export: 3150, color: '#8c93a8' },
   car: { name: 'Samochody', export: 5400, color: '#b3282d' },
 };
 export const PRODUCT_IDS = Object.keys(PRODUCTS) as Product[];
@@ -33,7 +37,7 @@ export const IMPORTS: Product[] = ['grain', 'wood', 'coal', 'ore', 'oil', 'steel
 export const IMPORT_MARKUP = 1.6;
 
 /** Lekkie towary, które opłaca się wozić samolotem. */
-export const AIR_GOODS: Product[] = ['bread', 'milk', 'greens', 'furniture', 'tools', 'tv'];
+export const AIR_GOODS: Product[] = ['bread', 'milk', 'greens', 'furniture', 'toys', 'tools', 'bikes', 'tv', 'agd'];
 
 export interface Recipe {
   in: Partial<Record<Product, number>>;
@@ -45,6 +49,9 @@ export interface SiteDef {
   price: number;
   upkeep: number; // zł na dzień
   recipe?: Recipe;
+  /** Co robi każda czynna linia i co razem z tego wychodzi; ustawia to `defOf`. */
+  recipes?: Recipe[];
+  makes?: Product[];
   accepts: Product[];
   /** Tylko handel: siła przyciągania klientów i pojemność magazynu na towar. */
   pull?: number;
@@ -57,19 +64,19 @@ export const SITES: Record<SiteType, SiteDef> = {
   mill: { name: 'Młyn i piekarnia', price: 85_000, upkeep: 50, recipe: { in: { grain: 1 }, out: 'bread', rate: 1.8 }, accepts: ['grain'], text: 'Miele zboże i wypieka pieczywo.' },
   packer: { name: 'Pakowalnia', price: 55_000, upkeep: 35, recipe: { in: { rawmilk: 1 }, out: 'milk', rate: 2.4 }, accepts: ['rawmilk'], text: 'Pakuje mleko, ziemniaki albo warzywa, żeby mogły trafić na półki.' },
   sawmill: { name: 'Tartak', price: 75_000, upkeep: 40, recipe: { in: {}, out: 'wood', rate: 1.8 }, accepts: [], text: 'Wycina las i tnie drewno na deski.' },
-  furniture: { name: 'Fabryka mebli', price: 120_000, upkeep: 70, recipe: { in: { wood: 1 }, out: 'furniture', rate: 1.6 }, accepts: ['wood'], text: 'Z drewna robi meble, najchętniej kupowane w stolicy.' },
+  furniture: { name: 'Fabryka mebli', price: 120_000, upkeep: 70, recipe: { in: { wood: 1 }, out: 'furniture', rate: 1.6 }, accepts: ['wood'], text: 'Z drewna robi meble albo zabawki.' },
   coal: { name: 'Kopalnia węgla', price: 110_000, upkeep: 60, recipe: { in: {}, out: 'coal', rate: 2.2 }, accepts: [], text: 'Wydobywa węgiel dla hut.' },
   iron: { name: 'Kopalnia rudy', price: 115_000, upkeep: 60, recipe: { in: {}, out: 'ore', rate: 2.2 }, accepts: [], text: 'Wydobywa rudę żelaza dla hut.' },
   steel: { name: 'Huta stali', price: 210_000, upkeep: 130, recipe: { in: { coal: 1, ore: 1 }, out: 'steel', rate: 2 }, accepts: ['coal', 'ore'], text: 'Z węgla i rudy wytapia stal i walcuje blachę.' },
-  tools: { name: 'Fabryka narzędzi', price: 180_000, upkeep: 105, recipe: { in: { steel: 1 }, out: 'tools', rate: 1.7 }, accepts: ['steel'], text: 'Przerabia stal na narzędzia.' },
+  tools: { name: 'Fabryka narzędzi', price: 180_000, upkeep: 105, recipe: { in: { steel: 1 }, out: 'tools', rate: 1.7 }, accepts: ['steel'], text: 'Ze stali robi narzędzia albo rowery.' },
   oil: { name: 'Szyb naftowy', price: 130_000, upkeep: 65, recipe: { in: {}, out: 'oil', rate: 2.2 }, accepts: [], text: 'Pompuje ropę dla zakładów tworzyw.' },
-  chem: { name: 'Zakład tworzyw', price: 160_000, upkeep: 95, recipe: { in: { oil: 1 }, out: 'plastic', rate: 2 }, accepts: ['oil'], text: 'Z ropy robi plastik do telewizorów i samochodów.' },
-  electro: { name: 'Fabryka telewizorów', price: 240_000, upkeep: 145, recipe: { in: { plastic: 1, steel: 0.4 }, out: 'tv', rate: 1.4 }, accepts: ['plastic', 'steel'], text: 'Składa telewizory z plastiku i blachy.' },
+  chem: { name: 'Zakład chemiczny', price: 160_000, upkeep: 95, recipe: { in: { oil: 1 }, out: 'plastic', rate: 2 }, accepts: ['oil'], text: 'Z ropy robi plastik dla fabryk albo chemię domową do sklepów.' },
+  electro: { name: 'Fabryka elektroniki', price: 240_000, upkeep: 145, recipe: { in: { plastic: 1, steel: 0.4 }, out: 'tv', rate: 1.4 }, accepts: ['plastic', 'steel'], text: 'Z plastiku i blachy składa telewizory albo sprzęt AGD.' },
   carplant: { name: 'Fabryka samochodów', price: 420_000, upkeep: 230, recipe: { in: { steel: 1, plastic: 0.4 }, out: 'car', rate: 1.8 }, accepts: ['steel', 'plastic'], text: 'Tłoczy blachę i składa auta. Sprzedają je tylko salony.' },
   kiosk: { name: 'Mały sklep', price: 38_000, upkeep: 20, accepts: ['bread', 'milk', 'greens'], pull: 0.7, store: 30, text: 'Osiedlowy sklepik z pieczywem, mlekiem i warzywami.' },
-  supermarket: { name: 'Supermarket', price: 95_000, upkeep: 60, accepts: ['bread', 'milk', 'spuds', 'greens', 'tools'], pull: 1.7, store: 70, text: 'Duży sklep spożywczy z działem narzędzi.' },
-  store: { name: 'Dom handlowy', price: 110_000, upkeep: 70, accepts: ['bread', 'milk', 'spuds', 'greens', 'furniture', 'tools', 'tv'], pull: 1.4, store: 70, text: 'W samym centrum miasta. Sprzedaje wszystko oprócz samochodów.' },
-  mall: { name: 'Centrum handlowe', price: 290_000, upkeep: 175, accepts: ['bread', 'milk', 'spuds', 'greens', 'furniture', 'tools', 'tv'], pull: 3.2, store: 160, text: 'Największy ruch w mieście i ogromny magazyn.' },
+  supermarket: { name: 'Supermarket', price: 95_000, upkeep: 60, accepts: ['bread', 'milk', 'spuds', 'greens', 'soap', 'tools'], pull: 1.7, store: 70, text: 'Duży sklep spożywczy z chemią domową i narzędziami.' },
+  store: { name: 'Dom handlowy', price: 110_000, upkeep: 70, accepts: ['bread', 'milk', 'spuds', 'greens', 'soap', 'furniture', 'toys', 'tools', 'bikes', 'tv', 'agd'], pull: 1.4, store: 70, text: 'W samym centrum miasta. Sprzedaje wszystko oprócz samochodów.' },
+  mall: { name: 'Centrum handlowe', price: 290_000, upkeep: 175, accepts: ['bread', 'milk', 'spuds', 'greens', 'soap', 'furniture', 'toys', 'tools', 'bikes', 'tv', 'agd'], pull: 3.2, store: 160, text: 'Największy ruch w mieście i ogromny magazyn.' },
   carshop: { name: 'Salon samochodowy', price: 150_000, upkeep: 85, accepts: ['car'], pull: 1.5, store: 60, text: 'Jedyne miejsce, w którym sprzedasz samochody.' },
   hq: { name: 'Biuro na centralę', price: 0, upkeep: 0, accepts: [], text: 'Małe biuro, które rozbudujesz do wieży. Centrala może stać tylko w jednym miejscu.' },
   hqbig: { name: 'Teren pod centrum firmy', price: 0, upkeep: 0, accepts: [], text: 'Duża działka w śródmieściu. Stanie na niej centrum firmy, a potem wieżowiec.' },
@@ -100,6 +107,34 @@ export const LINES: Partial<Record<Works, { title: string; price: number; list: 
       { name: 'Z żyta', recipe: { in: { rye: 1 }, out: 'bread', rate: 1.8 }, text: 'Ciemne pieczywo z tańszego zboża.' },
     ],
   },
+  furniture: {
+    title: 'Co składa', price: 6_000,
+    list: [
+      { name: 'Meble', recipe: { in: { wood: 1 }, out: 'furniture', rate: 1.6 }, text: 'Najchętniej kupowane w stolicy.' },
+      { name: 'Zabawki', recipe: { in: { wood: 0.8 }, out: 'toys', rate: 1.1 }, text: 'Droższe od mebli, ale powstają wolniej.' },
+    ],
+  },
+  tools: {
+    title: 'Co tłoczy', price: 8_000,
+    list: [
+      { name: 'Narzędzia', recipe: { in: { steel: 1 }, out: 'tools', rate: 1.7 }, text: 'Młotki, klucze i skrzynki.' },
+      { name: 'Rowery', recipe: { in: { steel: 0.9 }, out: 'bikes', rate: 1.6 }, text: 'Lubią je studenci i kuracjusze.' },
+    ],
+  },
+  chem: {
+    title: 'Co robi z ropy', price: 8_000,
+    list: [
+      { name: 'Plastik', recipe: { in: { oil: 1 }, out: 'plastic', rate: 2 }, text: 'Dla fabryk elektroniki i samochodów.' },
+      { name: 'Chemia domowa', recipe: { in: { oil: 0.8 }, out: 'soap', rate: 1.9 }, text: 'Płyny i proszki, od razu na półki.' },
+    ],
+  },
+  electro: {
+    title: 'Co składa', price: 10_000,
+    list: [
+      { name: 'Telewizory', recipe: { in: { plastic: 1, steel: 0.4 }, out: 'tv', rate: 1.4 }, text: 'Najwięcej plastiku.' },
+      { name: 'Sprzęt AGD', recipe: { in: { steel: 0.9, plastic: 0.4 }, out: 'agd', rate: 1.5 }, text: 'Pralki i lodówki, głównie z blachy.' },
+    ],
+  },
   packer: {
     title: 'Co pakuje', price: 5_000,
     list: [
@@ -111,14 +146,21 @@ export const LINES: Partial<Record<Works, { title: string; price: number; list: 
 };
 /** Tyle dni rośnie nowy zasiew, gdy farma zmienia uprawę. */
 export const SOW_DAYS = 25;
-/** Punkt razem z wybraną linią. */
+/** Najwyższy poziom daje trzy linie albo trzy pola. */
+export const UNITS = 3;
+/** Punkt razem z tym, co ustawiono na jego liniach; `recipe` to pierwsza z nich. */
 const variants = new Map<string, SiteDef>();
-export function defOf(type: SiteType, line = 0): SiteDef {
-  const l = LINES[type as Works]?.list[line];
-  if (!l) return SITES[type];
-  const key = `${type}${line}`;
+export function defOf(type: SiteType, lines: number | readonly number[] = 0): SiteDef {
+  const base = SITES[type];
+  if (!base.recipe) return base;
+  const on = typeof lines === 'number' ? [lines] : lines;
+  const key = type + on.join();
   let d = variants.get(key);
-  if (!d) variants.set(key, (d = { ...SITES[type], recipe: l.recipe, accepts: Object.keys(l.recipe.in) as Product[] }));
+  if (!d) {
+    const recipes = on.map((l) => LINES[type as Works]?.list[l]?.recipe ?? base.recipe!);
+    d = { ...base, recipe: recipes[0]!, recipes, makes: [...new Set(recipes.map((r) => r.out))], accepts: [...new Set(recipes.flatMap((r) => Object.keys(r.in) as Product[]))] };
+    variants.set(key, d);
+  }
   return d;
 }
 /** Kto robi dany towar i z jaką linią. */
@@ -163,14 +205,14 @@ export const AD_KINDS = Object.keys(ADS) as AdKind[];
 
 /** Funkcja miasta: co się w nim lepiej udaje i na co jest większy popyt. */
 export const CITY_ROLE: Record<CityKind, { bonus: Partial<Record<SiteType, number>>; demand: Record<Retail, number>; text: string }> = {
-  capital: { bonus: {}, demand: { bread: 1.1, milk: 1.1, spuds: 1, greens: 1.4, furniture: 1.5, tools: 1, tv: 1.3, car: 1.4 }, text: 'Najwięcej klientów w kraju. Najlepiej schodzą tu meble i samochody.' },
-  port: { bonus: { furniture: 1.25, chem: 1.2 }, demand: { bread: 1.1, milk: 1, spuds: 1, greens: 1.1, furniture: 1, tools: 1, tv: 1, car: 1 }, text: 'Eksport i import morzem. Fabryka mebli i zakład tworzyw pracują tu szybciej.' },
-  industry: { bonus: { steel: 1.3, tools: 1.3, carplant: 1.3 }, demand: { bread: 1.2, milk: 0.9, spuds: 1.4, greens: 0.8, furniture: 0.8, tools: 1.5, tv: 1, car: 0.9 }, text: 'Huty, fabryki narzędzi i samochodów pracują tu o 30% szybciej.' },
-  mining: { bonus: { coal: 1.3, iron: 1.3 }, demand: { bread: 1.4, milk: 1.1, spuds: 1.5, greens: 0.8, furniture: 0.7, tools: 1.3, tv: 0.9, car: 0.7 }, text: 'Kopalnie wydobywają o 30% więcej. Górnicy kupują dużo pieczywa.' },
-  farming: { bonus: { farm: 1.3, mill: 1.3, dairy: 1.3, packer: 1.2 }, demand: { bread: 0.7, milk: 0.5, spuds: 0.4, greens: 0.4, furniture: 0.8, tools: 1.5, tv: 1, car: 0.8 }, text: 'Farmy i młyny dają o 30% więcej, pakowalnie o 20%. Rolnicy szukają narzędzi.' },
-  forest: { bonus: { sawmill: 1.3, furniture: 1.15 }, demand: { bread: 1.2, milk: 1.2, spuds: 1.1, greens: 1.1, furniture: 0.6, tools: 1.1, tv: 0.9, car: 0.8 }, text: 'Tartaki tną o 30% więcej drewna.' },
-  tech: { bonus: { electro: 1.3, chem: 1.15 }, demand: { bread: 1, milk: 1.2, spuds: 0.8, greens: 1.4, furniture: 1, tools: 0.8, tv: 1.6, car: 1.1 }, text: 'Fabryki telewizorów pracują tu o 30% szybciej, a studenci chętnie je kupują.' },
-  resort: { bonus: { dairy: 1.2 }, demand: { bread: 1.3, milk: 1.4, spuds: 0.8, greens: 1.5, furniture: 1.1, tools: 0.6, tv: 1.2, car: 1.3 }, text: 'Kuracjusze wydają dużo na jedzenie i samochody.' },
+  capital: { bonus: {}, demand: { bread: 1.1, milk: 1.1, spuds: 1, greens: 1.4, soap: 1.1, furniture: 1.5, toys: 1.3, tools: 1, bikes: 1, tv: 1.3, agd: 1.3, car: 1.4 }, text: 'Najwięcej klientów w kraju. Najlepiej schodzą tu meble i samochody.' },
+  port: { bonus: { furniture: 1.25, chem: 1.2 }, demand: { bread: 1.1, milk: 1, spuds: 1, greens: 1.1, soap: 1, furniture: 1, toys: 1, tools: 1, bikes: 1, tv: 1, agd: 1, car: 1 }, text: 'Eksport i import morzem. Fabryka mebli i zakład chemiczny pracują tu szybciej.' },
+  industry: { bonus: { steel: 1.3, tools: 1.3, carplant: 1.3 }, demand: { bread: 1.2, milk: 0.9, spuds: 1.4, greens: 0.8, soap: 1.2, furniture: 0.8, toys: 1, tools: 1.5, bikes: 1, tv: 1, agd: 1.1, car: 0.9 }, text: 'Huty, fabryki narzędzi i samochodów pracują tu o 30% szybciej.' },
+  mining: { bonus: { coal: 1.3, iron: 1.3 }, demand: { bread: 1.4, milk: 1.1, spuds: 1.5, greens: 0.8, soap: 1.4, furniture: 0.7, toys: 1.1, tools: 1.3, bikes: 0.7, tv: 0.9, agd: 1.1, car: 0.7 }, text: 'Kopalnie wydobywają o 30% więcej. Górnicy kupują dużo pieczywa.' },
+  farming: { bonus: { farm: 1.3, mill: 1.3, dairy: 1.3, packer: 1.2 }, demand: { bread: 0.7, milk: 0.5, spuds: 0.4, greens: 0.4, soap: 1, furniture: 0.8, toys: 1, tools: 1.5, bikes: 1.1, tv: 1, agd: 1, car: 0.8 }, text: 'Farmy i młyny dają o 30% więcej, pakowalnie o 20%. Rolnicy szukają narzędzi.' },
+  forest: { bonus: { sawmill: 1.3, furniture: 1.15 }, demand: { bread: 1.2, milk: 1.2, spuds: 1.1, greens: 1.1, soap: 1, furniture: 0.6, toys: 1.2, tools: 1.1, bikes: 1.2, tv: 0.9, agd: 1, car: 0.8 }, text: 'Tartaki tną o 30% więcej drewna.' },
+  tech: { bonus: { electro: 1.3, chem: 1.15 }, demand: { bread: 1, milk: 1.2, spuds: 0.8, greens: 1.4, soap: 1, furniture: 1, toys: 1, tools: 0.8, bikes: 1.5, tv: 1.6, agd: 1.2, car: 1.1 }, text: 'Fabryki elektroniki pracują tu o 30% szybciej, a studenci chętnie kupują telewizory.' },
+  resort: { bonus: { dairy: 1.2 }, demand: { bread: 1.3, milk: 1.4, spuds: 0.8, greens: 1.5, soap: 0.9, furniture: 1.1, toys: 1.2, tools: 0.6, bikes: 1.4, tv: 1.2, agd: 0.9, car: 1.3 }, text: 'Kuracjusze wydają dużo na jedzenie i samochody.' },
 };
 
 export const LEVELS = [
@@ -204,7 +246,7 @@ export const TRAIN = { speed: 40, dwell: 5, cars: 9, every: 2600, fee: 8 }; // m
 export const WAGONS_MAX = 6; // tyle wagonów można kupić na jedną trasę naraz
 export type WagonType = 'hopper' | 'van' | 'open' | 'tank' | 'box';
 export const WAGON_OF: Record<Product, WagonType> = {
-  grain: 'hopper', rye: 'hopper', potato: 'hopper', veg: 'van', rawmilk: 'tank', coal: 'hopper', ore: 'hopper', wood: 'open', steel: 'open', car: 'open', oil: 'tank', milk: 'van', spuds: 'van', greens: 'van', bread: 'van', furniture: 'van', tools: 'box', plastic: 'box', tv: 'box',
+  grain: 'hopper', rye: 'hopper', potato: 'hopper', veg: 'van', rawmilk: 'tank', coal: 'hopper', ore: 'hopper', wood: 'open', steel: 'open', car: 'open', oil: 'tank', milk: 'van', spuds: 'van', greens: 'van', bread: 'van', furniture: 'van', tools: 'box', plastic: 'box', tv: 'box', toys: 'box', bikes: 'van', soap: 'box', agd: 'box',
 };
 export const WAGON_LENGTH: Record<WagonType, number> = { hopper: 7, van: 6.5, open: 6, tank: 6.2, box: 9 };
 
@@ -220,11 +262,11 @@ export interface PartnerDef {
   sells: Partial<Record<Product, number>>;
 }
 export const PARTNERS: Record<Partner, PartnerDef> = {
-  germany: { name: 'Niemcy', sea: 12, air: 2, buys: { bread: 1.28, milk: 1.3, greens: 1.3, potato: 1.5, furniture: 1.25, coal: 1.55, plastic: 1.25 }, sells: { steel: 1.38, tools: 1.3, tv: 1.34 } },
-  sweden: { name: 'Szwecja', sea: 9, air: 2, buys: { grain: 1.6, rye: 1.6, bread: 1.32, greens: 1.38, plastic: 1.28, tv: 1.22, car: 1.2 }, sells: { wood: 1.15, ore: 1.15, furniture: 1.32, steel: 1.42 } },
-  britain: { name: 'Wielka Brytania', sea: 16, air: 3, buys: { milk: 1.42, spuds: 1.5, greens: 1.42, furniture: 1.3, coal: 1.65, tools: 1.22, car: 1.24 }, sells: { oil: 1.2, bread: 1.3, plastic: 1.38 } },
-  china: { name: 'Chiny', sea: 42, air: 5, buys: { grain: 1.95, rye: 1.8, wood: 1.9, ore: 1.95, milk: 1.55, steel: 1.3, car: 1.34 }, sells: { tv: 1.12, tools: 1.14, plastic: 1.12, furniture: 1.15 } },
-  usa: { name: 'Stany Zjednoczone', sea: 32, air: 4, buys: { furniture: 1.42, tools: 1.32, steel: 1.28, tv: 1.28, wood: 1.75 }, sells: { grain: 1, oil: 1, coal: 1.05, milk: 1.3 } },
+  germany: { name: 'Niemcy', sea: 12, air: 2, buys: { bread: 1.28, milk: 1.3, greens: 1.3, potato: 1.5, furniture: 1.25, toys: 1.4, coal: 1.55, plastic: 1.25 }, sells: { steel: 1.38, tools: 1.3, tv: 1.34 } },
+  sweden: { name: 'Szwecja', sea: 9, air: 2, buys: { grain: 1.6, rye: 1.6, bread: 1.32, greens: 1.38, plastic: 1.28, bikes: 1.35, tv: 1.22, car: 1.2 }, sells: { wood: 1.15, ore: 1.15, furniture: 1.32, steel: 1.42 } },
+  britain: { name: 'Wielka Brytania', sea: 16, air: 3, buys: { milk: 1.42, spuds: 1.5, greens: 1.42, soap: 1.4, furniture: 1.3, coal: 1.65, tools: 1.22, car: 1.24 }, sells: { oil: 1.2, bread: 1.3, plastic: 1.38 } },
+  china: { name: 'Chiny', sea: 42, air: 5, buys: { grain: 1.95, rye: 1.8, wood: 1.9, ore: 1.95, milk: 1.55, steel: 1.3, car: 1.34 }, sells: { tv: 1.12, agd: 1.14, toys: 1.12, tools: 1.14, plastic: 1.12, furniture: 1.15 } },
+  usa: { name: 'Stany Zjednoczone', sea: 32, air: 4, buys: { furniture: 1.42, tools: 1.32, steel: 1.28, bikes: 1.3, agd: 1.3, tv: 1.28, wood: 1.75 }, sells: { grain: 1, oil: 1, coal: 1.05, milk: 1.3 } },
 };
 export const PARTNER_IDS = Object.keys(PARTNERS) as Partner[];
 /** Kontener mieści 20 t. Własny kosztuje raz, a potem płaci się tylko część frachtu. */
@@ -272,9 +314,13 @@ export const RETAIL: Record<Retail, { ref: number; perHead: number; weight: numb
   milk: { ref: 1150, perHead: 0.00016, weight: 0.16 },
   spuds: { ref: 620, perHead: 0.00015, weight: 0.1 },
   greens: { ref: 1050, perHead: 0.00013, weight: 0.13 },
+  soap: { ref: 1650, perHead: 0.00009, weight: 0.05 },
   furniture: { ref: 2100, perHead: 0.00008, weight: 0.12 },
+  toys: { ref: 2900, perHead: 0.000045, weight: 0.04 },
   tools: { ref: 4000, perHead: 0.00006, weight: 0.11 },
+  bikes: { ref: 4300, perHead: 0.000035, weight: 0.04 },
   tv: { ref: 5200, perHead: 0.00005, weight: 0.1 },
+  agd: { ref: 5000, perHead: 0.00005, weight: 0.05 },
   car: { ref: 8600, perHead: 0.000045, weight: 0.08 },
 };
 export const RETAIL_IDS = Object.keys(RETAIL) as Retail[];
@@ -319,8 +365,8 @@ export interface RivalDef {
 export const RIVALS: RivalDef[] = [
   { name: 'Orzeł Holding', logo: 'korona', focus: ['bread', 'tools', 'car'], text: 'Stara firma rodzinna. Zaczyna od chleba, marzy o samochodach.' },
   { name: 'Mlekowit', logo: 'kolo', focus: ['milk', 'greens', 'bread', 'furniture'], text: 'Chce mieć sklep spożywczy na każdej ulicy.' },
-  { name: 'Drewex', logo: 'gora', focus: ['furniture', 'spuds', 'milk', 'tools'], text: 'Meble dla całego kraju, najlepiej prosto z własnego lasu.' },
-  { name: 'Wolt i Syn', logo: 'piorun', focus: ['tv', 'milk', 'tools'], text: 'Elektronika przede wszystkim, nawet na kredyt.' },
+  { name: 'Drewex', logo: 'gora', focus: ['furniture', 'spuds', 'milk', 'tools', 'toys'], text: 'Meble dla całego kraju, najlepiej prosto z własnego lasu.' },
+  { name: 'Wolt i Syn', logo: 'piorun', focus: ['tv', 'milk', 'tools', 'agd'], text: 'Elektronika przede wszystkim, nawet na kredyt.' },
   { name: 'Metalpol', logo: 'tarcza', focus: ['tools', 'car', 'bread'], text: 'Przemysł ciężki: kopalnie, huty i fabryki.' },
 ];
 /** Trudność: gotówka na start i co ile dni konkurenci podejmują decyzje. */

@@ -1,329 +1,23 @@
 // Widok wnętrza punktu: sala z obrazków z Blendera, klienci i obsługa. Rysowany w zwykłym canvasie 2D.
 import type { Product, Retail } from '../sim/config';
-import { doorOf, edge, footprint, isDecor, isShelf, isYard, ITEMS, occupied, reach, usable, type Item, type Room, type Turn } from '../sim/room';
+import { doorOf, edge, footprint, isDecor, isShelf, isYard, type Item, type Room } from '../sim/room';
 import type { Sim } from '../sim/sim';
-import { Yard, TOP, type Thing } from './yard';
 import { hash } from '../world/rng';
-import { ASSETS, sharpen, tint } from './assets';
+import { skin, type Box, type InsideArt } from './art';
+import { Crowd, eighth, frameOf } from './crowd';
+import { SIDE, Yard, type Plot, type Thing } from './yard';
 
-type Box = [layer: number, u: number, v: number, w: number, h: number, x: number, y: number];
-interface Meta {
-  sprites: Record<string, Box>;
-  people: Record<string, { walk: number; work: number; cols: number; frames: Box[] }>;
-  heights: number[];
-}
 export const CX = 48; // pół pola na ekranie
 export const CY = 24;
 export const sx = (x: number, y: number) => (x - y) * CX;
 export const sy = (x: number, y: number) => (x + y) * CY;
 const WALL = 176; // wysokość ściany w pikselach
+const UP = WALL / 2.9; // metr w górę
 
-/** Atlasy wnętrz, pobierane przy pierwszym wejściu do budynku i malowane na kolor firmy. */
-export class InsideArt {
-  private readonly thumbs = new Map<string, string>();
-  private constructor(readonly meta: Meta, private readonly layers: HTMLCanvasElement[], private readonly q: number, private readonly color: string) {}
-
-  static async load(color: string, half: boolean): Promise<InsideArt> {
-    const get = async (name: string) => {
-      const r = await fetch(ASSETS + name);
-      if (!r.ok) throw new Error(`${name}: ${r.status}`);
-      return r;
-    };
-    const meta = (await (await get('inside.json')).json()) as Meta;
-    const q = half ? 0.5 : 1;
-    const layers = await Promise.all(meta.heights.map(async (h, i) => {
-      const bmp = await createImageBitmap(await (await get(`inside${i}.webp`)).blob());
-      const c = document.createElement('canvas');
-      c.width = 2048 * q;
-      c.height = h * q;
-      const g = c.getContext('2d')!;
-      g.imageSmoothingQuality = 'high';
-      g.drawImage(bmp, 0, 0, c.width, c.height);
-      bmp.close();
-      const img = g.getImageData(0, 0, c.width, c.height);
-      tint(img.data, color);
-      g.putImageData(img, 0, 0);
-      return c;
-    }));
-    return new InsideArt(meta, layers, q, color);
-  }
-
-  draw(g: CanvasRenderingContext2D, b: Box, x: number, y: number): void {
-    const { q } = this;
-    g.drawImage(this.layers[b[0]]!, b[1] * q, b[2] * q, b[3] * q, b[4] * q, x + b[5], y + b[6], b[3], b[4]);
-  }
-
-  solid(b: Box, x: number, y: number): boolean {
-    const [u, v] = [x - b[5], y - b[6]];
-    if (u < 0 || v < 0 || u >= b[3] || v >= b[4]) return false;
-    return this.layers[b[0]]!.getContext('2d')!.getImageData(Math.floor((b[1] + u) * this.q), Math.floor((b[2] + v) * this.q), 1, 1).data[3]! > 90;
-  }
-
-  thumb(kind: string): string {
-    let url = this.thumbs.get(kind);
-    if (!url) {
-      const b = this.meta.sprites[`${kind}_0`]!;
-      const c = document.createElement('canvas');
-      [c.width, c.height] = [168, 120];
-      const g = c.getContext('2d')!;
-      const k = Math.min(160 / b[3], 114 / b[4], 1);
-      g.imageSmoothingQuality = 'high';
-      g.setTransform(k, 0, 0, k, (168 - b[3] * k) / 2, (120 - b[4] * k) / 2);
-      this.draw(g, b, -b[5], -b[6]);
-      this.thumbs.set(kind, (url = c.toDataURL()));
-      void sharpen(`item_${kind}`, this.color, url, (sharp) => this.thumbs.set(kind, sharp));
-    }
-    return url;
-  }
-}
-
-interface Stop {
-  x: number;
-  y: number;
-  dir: number;
-  time: number;
-  act: 'stand' | 'work';
-  pay?: number; // numer kasy
-}
-interface Person {
-  sheet: string;
-  guest: boolean;
-  post: number; // stałe miejsce pracy: numer przedmiotu, -1 = chodzi po sali
-  slot: number;
-  x: number;
-  y: number;
-  dx: number; // drobne przesunięcie, żeby nikt nie stał idealnie na środku pola
-  dy: number;
-  dir: number;
-  path: [number, number][];
-  gone: number;
-  wait: number;
-  act: 'walk' | 'stand' | 'work';
-  plan: Stop[];
-  leaving: boolean;
-}
-/** Kierunek patrzenia na przedmiot, gdy stoi się przed jego przodem. */
-const FACE: Record<Turn, number> = { 0: 6, 1: 4, 2: 2, 3: 0 };
 /** Roślina na polu według towaru farmy. */
 const FIELD: Partial<Record<Product, string>> = { grain: 'wheat', rye: 'rye', potato: 'potato', veg: 'veg' };
-const RURAL = ['farm', 'dairy', 'sawmill'];
-
-/** Ludzie w sali. Ich liczba wynika z prawdziwej sprzedaży i załogi, ale sami nie zmieniają stanu gry. */
-class Crowd {
-  readonly people: Person[] = [];
-  private spawn = 0;
-  private room!: Room;
-  private grid!: Uint8Array;
-  private seen!: Uint16Array;
-  private ok: boolean[] = [];
-
-  constructor(private readonly sim: Sim, private readonly id: string) {}
-
-  /** Po zmianie ustawienia wszyscy szukają drogi od nowa. */
-  load(room: Room): void {
-    this.room = room;
-    this.grid = occupied(room);
-    this.seen = reach(room, this.grid);
-    this.ok = room.items.map((i) => usable(room, i, this.seen));
-    const [dx, dy] = doorOf(room);
-    for (const p of this.people) {
-      p.path = [];
-      p.plan = [];
-      p.wait = 0;
-      if (!this.free(Math.round(p.x), Math.round(p.y))) [p.x, p.y] = [dx, dy];
-      if (!p.guest) p.post = -1;
-    }
-  }
-
-  private free(x: number, y: number): boolean {
-    const { w, d } = this.room;
-    return x >= 0 && y >= 0 && x < w && y < d && this.seen[y * w + x]! > 0;
-  }
-
-  private pathTo(x: number, y: number, p: Person): [number, number][] {
-    const { w, d } = this.room;
-    const [ax, ay] = [Math.round(p.x), Math.round(p.y)];
-    if (ax === x && ay === y) return [];
-    const from = new Int32Array(w * d).fill(-1);
-    const goal = ay * w + ax;
-    const start = y * w + x;
-    from[start] = start;
-    const queue = [start];
-    for (const q of queue) {
-      if (q === goal) break;
-      const [cx, cy] = [q % w, Math.floor(q / w)];
-      for (const [mx, my] of [[1, 0], [0, 1], [-1, 0], [0, -1]] as const) {
-        const [nx, ny] = [cx + mx, cy + my];
-        const n = ny * w + nx;
-        if (nx < 0 || ny < 0 || nx >= w || ny >= d || from[n]! >= 0 || this.grid[n]) continue;
-        from[n] = q;
-        queue.push(n);
-      }
-    }
-    if (from[goal]! < 0) return [];
-    const out: [number, number][] = [];
-    for (let q = goal; q !== start;) {
-      q = from[q]!;
-      out.push([q % w, Math.floor(q / w)]);
-    }
-    return out;
-  }
-
-  private taken(x: number, y: number, me: Person): boolean {
-    return this.people.some((p) => p !== me && ((Math.round(p.x) === x && Math.round(p.y) === y && !p.path.length) || (p.path.length > 0 && p.path.at(-1)![0] === x && p.path.at(-1)![1] === y)));
-  }
-
-  /** Wolne pole przed przedmiotem. */
-  private front(k: number, me: Person, time: number, act: Stop['act'], side: 1 | -1 = 1): Stop | null {
-    const i = this.room.items[k]!;
-    const cells = edge(i, side).filter(([x, y]) => this.free(x, y) && !this.taken(x, y, me));
-    const c = cells[Math.floor(Math.random() * cells.length)];
-    return c ? { x: c[0], y: c[1], dir: (FACE[i.turn] + (side < 0 ? 4 : 0)) % 8, time, act } : null;
-  }
-
-  private person(sheet: string, guest: boolean): Person {
-    const [x, y] = doorOf(this.room);
-    return { sheet, guest, post: -1, slot: 0, x, y, dx: (Math.random() - 0.5) * 0.24, dy: (Math.random() - 0.5) * 0.2, dir: 0, path: [], gone: 0, wait: 0, act: 'stand', plan: [], leaving: false };
-  }
-
-  private shelves(): number[] {
-    const { stock } = this.sim.site(this.id);
-    return this.room.items.flatMap((i, k) => (this.ok[k] && isShelf(i.kind) && (stock[i.kind as Product] ?? 0) > 0.1 ? [k] : []));
-  }
-
-  get guests(): number {
-    return this.people.filter((p) => p.guest).length;
-  }
-
-  update(dt: number): void {
-    if (!dt) return;
-    const { sim, id, room } = this;
-    const def = sim.def(id);
-    const shelves = def.pull ? this.shelves() : [];
-    const tills = room.items.flatMap((i, k) => (this.ok[k] && i.kind === 'checkout' ? [k] : []));
-    // klienci
-    if (def.pull) {
-      const sold = Object.values(sim.site(id).sales).reduce((a, q) => a + (q ?? 0), 0);
-      const want = shelves.length && tills.length && sim.staff(id) ? Math.min(26, (room.w * room.d) / 7, 2 + 3.2 * Math.sqrt(sold)) : 1;
-      this.spawn -= dt;
-      if (this.guests < want && this.spawn <= 0) {
-        this.spawn = 0.5 + Math.random() * 2;
-        const p = this.person(`guest${1 + Math.floor(Math.random() * 6)}`, true);
-        if (!this.taken(Math.round(p.x), Math.round(p.y), p)) {
-          this.people.push(p);
-          const tour = [...shelves].sort(() => Math.random() - 0.5).slice(0, 1 + Math.floor(Math.random() * 3));
-          for (const k of tour) {
-            const s = this.front(k, p, 1.5 + Math.random() * 3, Math.random() < 0.6 ? 'work' : 'stand');
-            if (s) p.plan.push(s);
-          }
-          if (p.plan.length && tills.length) p.plan.push({ x: 0, y: 0, dir: 0, time: 2.2, act: 'work', pay: 1 });
-        }
-      }
-    }
-    // załoga
-    const crew = this.people.filter((p) => !p.guest);
-    const staff = sim.staff(id);
-    const type = sim.type(id);
-    const sheets = def.pull ? ['clerk1', 'clerk2'] : RURAL.includes(type) ? ['farmer1', 'worker2'] : ['worker1', 'worker2'];
-    while (crew.length < staff) {
-      const p = this.person(sheets[crew.length % 2]!, false);
-      crew.push(p);
-      this.people.push(p);
-    }
-    for (const p of crew.slice(staff)) p.leaving = true;
-    const posts = def.pull ? tills.map((k) => [k, 0] as const) : room.items.flatMap((i, k) => (this.ok[k] && !isShelf(i.kind) && !isDecor(i.kind) && i.kind !== 'rack' ? Array.from({ length: ITEMS[i.kind].crew }, (_, n) => [k, n] as const) : []));
-    crew.slice(0, staff).forEach((p, n) => {
-      const post = posts[n];
-      if ((post?.[0] ?? -1) !== p.post || (post?.[1] ?? 0) !== p.slot) {
-        [p.post, p.slot] = [post?.[0] ?? -1, post?.[1] ?? 0];
-        p.plan = [];
-        p.wait = 0;
-      }
-    });
-    const busy = def.pull ? shelves.length > 0 : sim.site(id).running > 0.08;
-    for (const p of [...this.people]) this.move(p, dt, shelves, tills, busy);
-  }
-
-  private move(p: Person, dt: number, shelves: number[], tills: number[], busy: boolean): void {
-    if (p.path.length) {
-      let left = dt * 1.5;
-      p.act = 'walk';
-      p.gone += left;
-      while (left > 0 && p.path.length) {
-        const [tx, ty] = p.path[0]!;
-        const [ex, ey] = [tx - p.x, ty - p.y];
-        const far = Math.abs(ex) + Math.abs(ey);
-        if (far > 0.001) p.dir = Math.round(Math.atan2(ey, ex) / (Math.PI / 4)) & 7;
-        if (far <= left) {
-          [p.x, p.y] = [tx, ty];
-          left -= far;
-          p.path.shift();
-        } else {
-          p.x += Math.sign(ex) * Math.min(Math.abs(ex), left);
-          p.y += Math.sign(ey) * Math.min(Math.abs(ey), left);
-          left = 0;
-        }
-      }
-      if (p.path.length) return;
-    }
-    const stop = p.plan[0];
-    if (stop && Math.round(p.x) === stop.x && Math.round(p.y) === stop.y && !(stop.pay === 1)) {
-      p.act = stop.act === 'work' && !busy && !p.guest ? 'stand' : stop.act;
-      p.dir = stop.dir;
-      p.gone += dt;
-      stop.time -= dt;
-      if (stop.time <= 0) p.plan.shift();
-      return;
-    }
-    p.act = 'stand';
-    if ((p.wait -= dt) > 0) return;
-    if (stop) {
-      if (stop.pay === 1) {
-        // do kasy podchodzi się dopiero, gdy jest przy niej miejsce
-        const free = tills.map((k) => this.front(k, p, stop.time, 'work')).filter((s) => s !== null);
-        const s = free[Math.floor(Math.random() * free.length)];
-        if (!s) p.wait = 0.8;
-        else p.plan[0] = { ...s, pay: 2 };
-        return;
-      }
-      p.path = this.pathTo(stop.x, stop.y, p);
-      if (!p.path.length) p.plan.shift();
-      return;
-    }
-    if (p.guest || p.leaving) {
-      const [dx, dy] = doorOf(this.room);
-      if (Math.round(p.x) === dx && Math.round(p.y) === dy) this.people.splice(this.people.indexOf(p), 1);
-      else {
-        p.path = this.pathTo(dx, dy, p);
-        if (!p.path.length) this.people.splice(this.people.indexOf(p), 1);
-      }
-      return;
-    }
-    const s = p.post >= 0 ? this.atPost(p) : this.errand(p, shelves);
-    if (s) p.plan.push(s);
-    else p.wait = 1;
-  }
-
-  /** Kasjer stoi za ladą, robotnik przy maszynie, a co jakiś czas idzie do regału. */
-  private atPost(p: Person): Stop | null {
-    const i = this.room.items[p.post]!;
-    const racks = this.room.items.flatMap((q, k) => (this.ok[k] && q.kind === 'rack' ? [k] : []));
-    if (i.kind !== 'checkout' && racks.length && Math.random() < 0.18) return this.front(racks[Math.floor(Math.random() * racks.length)]!, p, 2.5, 'work');
-    const side = i.kind === 'checkout' ? -1 : 1;
-    const cells = edge(i, side);
-    // kasa stoi przy jednym końcu lady
-    const want = i.kind === 'checkout' ? (i.turn === 0 || i.turn === 3 ? 1 : 0) : Math.min(cells.length - 1, p.slot * 2 + (cells.length > 2 && p.slot === 0 ? 1 : 0));
-    const cell = [cells[want]!, ...cells].find(([x, y]) => this.free(x, y));
-    return cell ? { x: cell[0], y: cell[1], dir: (FACE[i.turn] + (side < 0 ? 4 : 0)) % 8, time: 6 + Math.random() * 6, act: 'work' } : null;
-  }
-
-  /** Dokładanie towaru: z magazynu na półkę. */
-  private errand(p: Person, shelves: number[]): Stop | null {
-    const racks = this.room.items.flatMap((q, k) => (this.ok[k] && q.kind === 'rack' ? [k] : []));
-    const list = racks.length && Math.random() < 0.4 ? racks : shelves.length ? shelves : this.room.items.flatMap((q, k) => (this.ok[k] && isShelf(q.kind) ? [k] : []));
-    return list.length ? this.front(list[Math.floor(Math.random() * list.length)]!, p, 3 + Math.random() * 4, 'work') : null;
-  }
-}
+/** Napisy nad działami sklepu. */
+const SIGNS: Partial<Record<Retail, string>> = { bread: 'PIECZYWO', milk: 'NABIAŁ', greens: 'WARZYWA', spuds: 'ZIEMNIAKI', soap: 'CHEMIA', tools: 'NARZĘDZIA', toys: 'ZABAWKI', bikes: 'ROWERY', tv: 'TELEWIZORY', agd: 'AGD', furniture: 'MEBLE' };
 
 export interface Ghost {
   item: Item;
@@ -343,6 +37,7 @@ export class InsideView {
   /** Podwórze i pole; null = zwykła sala ze ścianami. */
   private readonly yard: Yard | null;
   private grass: HTMLCanvasElement | null = null;
+  private walls: { side: 0 | 1; x: number; y: number; kind: string }[] = [];
   private clock = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly art: InsideArt, private readonly sim: Sim, private readonly id: string) {
@@ -350,33 +45,57 @@ export class InsideView {
     this.yard = isYard(sim.type(id)) ? new Yard() : null;
     this.load();
     this.fit();
-    for (let i = 0; i < 260; i++) this.crowd.update(0.12); // sala od razu żyje
+    for (let i = 0; i < 500; i++) this.crowd.update(0.1); // sala od razu żyje
   }
 
   load(): void {
     this.room = this.sim.room(this.id);
     this.crowd.load(this.room);
-    this.yard?.load(this.sim.stats(this.id).machines);
     this.grass = null;
+    this.walls = this.yard ? [] : this.wallPlan();
   }
 
   update(dt: number): void {
     this.clock += dt;
     this.crowd.update(dt);
+    this.yard?.update(dt, this.room.w, this.plots());
+  }
+
+  /** Stan pól farmy: poziom daje kolejne pole, a każde ma własną uprawę i zasiew. */
+  private plots(): (Plot | null)[] {
     const { sim, id } = this;
-    this.yard?.update(dt, sim.site(id).running > 0.08, FIELD[sim.def(id).recipe!.out] ?? 'wheat', sim.site(id).sown > sim.state.day);
+    const st = sim.site(id);
+    const { recipes } = sim.def(id);
+    return [0, 1, 2].map((k) => (k < st.level && recipes?.[k] ? { crop: FIELD[recipes[k].out] ?? 'wheat', busy: st.runs[k]! > 0.08, young: st.sown[k]! > sim.state.day } : null));
+  }
+
+  /** Co wisi na każdym metrze ścian. */
+  private wallPlan(): { side: 0 | 1; x: number; y: number; kind: string }[] {
+    const { w, d } = this.room;
+    const door = doorOf(this.room)[1];
+    const shop = !!this.sim.def(this.id).pull;
+    const tall = new Set(this.room.items.flatMap((i) => (i.y === 0 && !isDecor(i.kind) ? Array.from({ length: footprint(i)[0] }, (_, n) => i.x + n) : [])));
+    const back = shop
+      ? (x: number) => (tall.has(x) ? 'plain' : (['plain', 'board', 'plain', 'clock', 'plain', 'safety', 'plain', 'plain', 'board', 'plain'][x % 10]!))
+      : (x: number) => ['window', 'window', 'pipes', 'window', 'window', tall.has(x) ? 'plain' : 'board', 'window', 'window', 'safety', 'window', 'window', 'clock'][x % 12]!;
+    return [
+      ...Array.from({ length: w }, (_, x) => ({ side: 0 as const, x, y: 0, kind: x === this.crowd.back ? 'back' : x === w - 1 && !shop ? 'plain' : back(x) })),
+      ...Array.from({ length: d }, (_, y) => ({ side: 1 as const, x: 0, y: y + 1, kind: y === door ? 'door' : shop ? `glass${(d - y + 1) % 3}` : y % 4 === 3 ? 'safety' : 'window' })),
+    ];
   }
 
   /** Cała sala w kadrze. */
   fit(): void {
     const { w, d } = this.room;
     if (this.yard) {
-      // podwórze i pole zajmują szeroki pas, więc na telefonie widać na początek ich środek
-      const long = w + this.yard.reach;
+      // w kadrze podwórze i pola, które już pracują
       const { clientWidth: cw, clientHeight: ch } = this.canvas;
-      this.zoom = Math.min(1.2, Math.max(cw < 700 ? 0.36 : 0.3, Math.min(cw / ((long + d + 7) * CX), ch / ((long + d + 6) * CY + 470))));
-      [this.x, this.y] = [((long - d) * CX) / 2, ((long + d - 5) * CY - 330) / 2];
-      if (cw < 700) [this.x, this.y] = [sx(w - 1, d / 2 - 1), sy(w - 1, d / 2 - 1) - 60];
+      const { level } = this.sim.site(this.id);
+      const [x0, x1, y1] = [level > 2 ? Math.min(0, w - SIDE) : 0, w + SIDE + 1, level > 1 ? Yard.deep : SIDE];
+      const [left, right, top, bottom] = [sx(x0, level > 2 ? y1 : d), sx(x1, -3), -330, sy(x1, y1)];
+      this.zoom = Math.min(1.2, Math.max(cw < 700 ? 0.34 : 0.3, Math.min(cw / (right - left + 80), ch / (bottom - top + 40))));
+      [this.x, this.y] = [(left + right) / 2, (top + bottom) / 2];
+      if (cw < 700) [this.x, this.y] = [sx(w - 1, d / 2), sy(w - 1, d / 2) - 40];
       return;
     }
     const { clientWidth: cw, clientHeight: ch } = this.canvas;
@@ -386,9 +105,9 @@ export class InsideView {
 
   pan(dx: number, dy: number): void {
     const { w, d } = this.room;
-    const more = this.yard?.reach ?? 0;
-    this.x = Math.min((w + more) * CX, Math.max(-d * CX, this.x - dx / this.zoom));
-    this.y = Math.min((w + more + d) * CY, Math.max(-WALL * (more ? 2 : 1), this.y - dy / this.zoom));
+    const [more, deep] = this.yard ? [Yard.reach, Yard.deep] : [0, d];
+    this.x = Math.min((w + more) * CX, Math.max(-deep * CX, this.x - dx / this.zoom));
+    this.y = Math.min((w + more + deep) * CY, Math.max(-WALL * (more ? 2 : 1), this.y - dy / this.zoom));
   }
 
   scale(k: number, px: number, py: number): void {
@@ -413,7 +132,7 @@ export class InsideView {
   pick(px: number, py: number): number {
     const [x, y] = this.world(px, py);
     const list = this.room.items.map((i, k) => ({ i, k })).sort((a, b) => b.i.x + b.i.y - a.i.x - a.i.y);
-    return list.find(({ i }) => this.art.solid(this.art.meta.sprites[`${i.kind}_${i.turn}`]!, x - sx(i.x, i.y), y - sy(i.x, i.y)))?.k ?? -1;
+    return list.find(({ i }) => this.art.solid(this.look(i, 0), x - sx(i.x, i.y), y - sy(i.x, i.y)))?.k ?? -1;
   }
 
   private paintFloor(floor: Room['floor']): HTMLCanvasElement {
@@ -429,22 +148,90 @@ export class InsideView {
     g.clip();
     const b = this.art.meta.sprites[`floor_${floor}`]!;
     for (let y = 0; y < d; y += 2) for (let x = 0; x < w; x += 2) this.art.draw(g, b, sx(x, y), sy(x, y));
+    if (!this.yard) this.light(g);
     this.floorKey = key;
     return (this.floor = c);
   }
 
-  /** Klatka ruchu maszyny, która ma animację: krowy przeżuwają, a kartony jadą po taśmie. */
-  private frame(i: Item, n: number): Box {
+  /** Światło na podłodze: cień pod ścianami, plamy pod lampami i słońce wpadające przez witrynę. */
+  private light(g: CanvasRenderingContext2D): void {
+    const { w, d } = this.room;
+    const shop = !!this.sim.def(this.id).pull;
+    g.save();
+    g.globalCompositeOperation = 'multiply';
+    const shade = (x0: number, y0: number, x1: number, y1: number, from: string) => {
+      const f = g.createLinearGradient(sx(x0, y0), sy(x0, y0), sx(x1, y1), sy(x1, y1));
+      f.addColorStop(0, from);
+      f.addColorStop(1, '#ffffff');
+      g.fillStyle = f;
+      g.fillRect(-d * CX, 0, (w + d) * CX, (w + d) * CY);
+    };
+    g.fillStyle = '#f7f4ef';
+    g.fillRect(-d * CX, 0, (w + d) * CX, (w + d) * CY);
+    // kierunek dobrany tak, żeby na ekranie cień szedł prostopadle do ściany
+    shade(0, 0, 0.6 * 2.2, 2.2, '#a39c92');
+    if (!shop) shade(0, 0, 1.8, 0.6 * 1.8, '#a8a299');
+    g.globalCompositeOperation = 'soft-light';
+    for (let y = 2; y < d; y += 4) for (let x = 2; x < w + 1; x += 4) {
+      const r = 2.7 * CX;
+      const f = g.createRadialGradient(0, 0, 0, 0, 0, r);
+      f.addColorStop(0, 'rgba(255,250,238,.55)');
+      f.addColorStop(1, 'rgba(255,248,230,0)');
+      g.save();
+      g.translate(sx(x, y), sy(x, y));
+      g.scale(1, 0.5);
+      g.fillStyle = f;
+      g.fillRect(-r, -r, 2 * r, 2 * r);
+      g.restore();
+    }
+    if (shop) {
+      // słońce z ulicy
+      for (let y = 0; y < d; y++) {
+        const f = g.createLinearGradient(sx(0, y), sy(0, y), sx(3.4, y + 1.2), sy(3.4, y + 1.2));
+        f.addColorStop(0, 'rgba(255,244,214,.85)');
+        f.addColorStop(1, 'rgba(255,244,214,0)');
+        g.fillStyle = f;
+        g.beginPath();
+        for (const [a, b] of [[0, y + 0.06], [3.4, y + 1.26], [3.4, y + 2.1], [0, y + 0.92]] as const) g.lineTo(sx(a, b), sy(a, b));
+        g.fill();
+      }
+    }
+    g.restore();
+  }
+
+  /** Jak pełna jest dana półka: towar rozkłada się na wszystkie półki tego rodzaju. */
+  private stocked(i: Item): number {
+    const { sim, id, room } = this;
+    const p = i.kind as Retail;
+    const part = (sim.site(id).stock[p] ?? 0) / Math.max(1, sim.capacity(id, p));
+    const same = room.items.filter((q) => q.kind === i.kind);
+    const steps = part < 0.004 ? 0 : Math.max(1, Math.min(2 * same.length, Math.round(part * 3 * same.length)));
+    return (Math.floor(steps / same.length) + (same.indexOf(i) < steps % same.length ? 1 : 0)) / 2;
+  }
+
+  /** Obrazek przedmiotu: półka według zapasu, a maszyna według klatki ruchu. */
+  private look(i: Item, n: number): Box {
     const { sprites } = this.art.meta;
-    const base = `${i.kind}_${i.turn}`;
+    const type = this.sim.type(this.id);
+    if (i.kind === 'car') {
+      // na podestach stoją modele, które naprawdę są w magazynie
+      const cars = this.sim.carsAt(this.id).filter(([, q]) => q > 0.05).sort((a, b) => b[1] - a[1]);
+      const nth = this.room.items.filter((q) => q.kind === 'car').indexOf(i);
+      return (cars.length && sprites[`car_${cars[Math.max(0, nth) % cars.length]![0]}_${i.turn}`]) || sprites[`car_${i.turn}`]!;
+    }
+    const base = `${skin(i.kind, type)}_${i.turn}`;
+    if (isShelf(i.kind)) {
+      const part = this.stocked(i);
+      return sprites[part >= 1 || n < 0 ? base : `${base}${part > 0 ? '.half' : '.empty'}`] ?? sprites[base]!;
+    }
     const f = this.sim.site(this.id).running > 0.08 || i.kind === 'milking' ? Math.floor(this.clock * (i.kind === 'milking' ? 1.4 : 5) + n * 1.7) % 4 : 0;
     return (f && sprites[`${base}.${f}`]) || sprites[base]!;
   }
 
   /** Trawa dookoła podwórza i pola, z plamami, żeby nie było widać powtórzeń. */
   private meadow(g: CanvasRenderingContext2D, yard: Yard): void {
-    const { w, d } = this.room;
-    const [x0, y0, x1, y1] = [-6, -12, w + yard.reach + 5, d + 6];
+    const { w } = this.room;
+    const [x0, y0, x1, y1] = [-14, -14, w + Yard.reach + 8, Yard.deep + 8];
     const [ox, oy] = [sx(x0, y1), sy(x0, y0)];
     if (!this.grass) {
       const c = document.createElement('canvas');
@@ -455,7 +242,7 @@ export class InsideView {
       const b = this.art.meta.sprites.floor_grass;
       if (b) for (let y = y0; y < y1; y += 2) for (let x = x0; x < x1; x += 2) this.art.draw(q, b, sx(x, y), sy(x, y));
       q.globalCompositeOperation = 'source-atop';
-      for (let i = 0; i < 70; i++) {
+      for (let i = 0; i < 110; i++) {
         const [x, y] = [x0 + hash(i, 1, 5) * (x1 - x0), y0 + hash(i, 2, 5) * (y1 - y0)];
         const r = 60 + hash(i, 3, 5) * 190;
         const f = q.createRadialGradient(0, 0, 0, 0, 0, r);
@@ -472,10 +259,34 @@ export class InsideView {
       this.grass = c;
     }
     g.drawImage(this.grass, ox, oy, sx(x1, y0) - ox, sy(x1, y1) - oy);
-    // ziemia dookoła zagonów
-    this.poly(g, w + 0.8, TOP - 0.2, yard.reach - 1.6, 8.4);
-    g.fillStyle = '#5e4a31';
+    // droga z podwórza między pola
+    g.fillStyle = '#a3906bcc';
+    this.poly(g, w - 2.4, this.room.d - 0.1, 2.2, SIDE - this.room.d + 0.3);
     g.fill();
+    this.poly(g, w - SIDE - 1, SIDE - 0.9, 2 * SIDE + 2.4, 0.8);
+    g.fill();
+    // ziemia dookoła zagonów, a zamknięte pola to łąka z napisem
+    yard.fields.forEach((f, k) => {
+      const [x, y] = f.at(w);
+      if (f.plot) {
+        this.poly(g, x - 0.2, y - 0.2, SIDE + 0.4, SIDE + 0.4);
+        g.fillStyle = '#5e4a31';
+        g.fill();
+        return;
+      }
+      this.poly(g, x, y, SIDE, SIDE);
+      g.fillStyle = '#5f7d2f55';
+      g.fill();
+      g.save();
+      g.transform(1, 0.5, -1, 0.5, sx(x + SIDE / 2, y + SIDE / 2), sy(x + SIDE / 2, y + SIDE / 2));
+      g.textAlign = 'center';
+      g.fillStyle = '#f4f0dcd9';
+      g.font = "600 62px 'Barlow Condensed', Barlow, sans-serif";
+      g.fillText(`Pole ${k + 1}`, 0, -6);
+      g.font = '500 34px Barlow, sans-serif';
+      g.fillText(`od poziomu ${k + 1}`, 0, 40);
+      g.restore();
+    });
   }
 
   private poly(g: CanvasRenderingContext2D, x: number, y: number, w: number, d: number): void {
@@ -516,8 +327,11 @@ export class InsideView {
     g.drawImage(this.paintFloor(look.floor), -d * CX, 0);
     const wall = (s: 0 | 1, x: number, y: number, kind: string) => art.draw(g, art.meta.sprites[`wall_${look.wall}_${s}_${kind}`]!, sx(x, y), sy(x, y));
     const door = doorOf(room)[1];
-    if (!this.yard) for (let x = 0; x < w; x++) wall(0, x, 0, x % 3 === 1 ? 'window' : 'plain');
-    if (!this.yard) for (let y = 0; y < d; y++) wall(1, 0, y + 1, y === door ? 'door' : y % 3 === 1 && y < door - 1 ? 'window' : 'plain');
+    for (const q of this.walls) wall(q.side, q.x, q.y, q.kind);
+    if (!this.yard) {
+      if (this.sim.def(this.id).pull) this.haze(g);
+      this.signs(g);
+    }
     if (o.grid) {
       g.strokeStyle = '#20191a30';
       g.lineWidth = 1 / this.zoom;
@@ -554,33 +368,41 @@ export class InsideView {
       const [iw, id] = footprint(i);
       things.push({ x0: i.x, y0: i.y, x1: i.x + iw, y1: i.y + id, draw: () => {
         g.globalAlpha = alpha;
-        art.draw(g, this.frame(i, n), sx(i.x, i.y), sy(i.x, i.y));
+        art.draw(g, this.look(i, n), sx(i.x, i.y), sy(i.x, i.y));
         g.globalAlpha = 1;
       } });
     };
-    // pierwszy ciągnik jest w polu, a wraca na podwórze, gdy się je urządza
-    const out = this.yard?.away && !o.grid ? room.items.findIndex((i, n) => i.kind === 'tractor' && !o.blocked[n]) : -1;
+    // ciągniki, które pracują w polu, nie stoją na podwórzu; wracają, gdy się je urządza
+    const out = this.yard && !o.grid ? room.items.flatMap((i, n) => (i.kind === 'tractor' && !o.blocked[n] ? [n] : [])).slice(0, this.yard.away) : [];
     room.items.forEach((i, n) => {
-      if (o.ghost?.moving !== n && n !== out) put(i, 1, n);
+      if (o.ghost?.moving !== n && !out.includes(n)) put(i, 1, n);
     });
-    if (o.ghost) put(o.ghost.item, 0.8);
+    if (o.ghost) put(o.ghost.item, 0.8, -1);
     if (this.yard) {
       const at = (name: string, x: number, y: number) => {
         const b = art.meta.sprites[name];
         if (b) art.draw(g, b, sx(x, y), sy(x, y));
       };
       this.yard.buildings(w, d, door, at, things);
-      this.yard.field(w, at, things, (p) => {
+      for (const f of this.yard.fields) f.draw(w, at, things, (p) => {
         const m = art.meta.people[p.sheet]!;
-        const f = p.act === 'walk' ? Math.floor(p.gone * 5.2) % m.walk : m.walk + 1 + (Math.floor(p.gone * 4) % m.work);
-        things.push({ x0: p.x - 0.15, y0: p.y - 0.15, x1: p.x + 0.15, y1: p.y + 0.15, draw: () => art.draw(g, m.frames[p.dir * m.cols + f]!, sx(p.x, p.y), sy(p.x, p.y)) });
+        things.push({ x0: p.x - 0.15, y0: p.y - 0.15, x1: p.x + 0.15, y1: p.y + 0.15, draw: () => art.draw(g, m.frames[p.dir * m.cols + frameOf(m, p)]!, sx(p.x, p.y), sy(p.x, p.y)) });
       });
     }
+    const carts = art.meta.people.cart_sheet;
     for (const p of this.crowd.people) {
+      if (p.act === 'gone') continue;
       const m = art.meta.people[p.sheet]!;
-      const f = p.act === 'walk' ? Math.floor(p.gone * 5.2) % m.walk : p.act === 'work' ? m.walk + 1 + (Math.floor(p.gone * 4) % m.work) : m.walk;
-      const [x, y] = [p.x + 0.5 + p.dx, p.y + 0.5 + p.dy];
-      things.push({ x0: x - 0.15, y0: y - 0.15, x1: x + 0.15, y1: y + 0.15, draw: () => art.draw(g, m.frames[p.dir * m.cols + f]!, sx(x, y), sy(x, y)) });
+      const f = frameOf(m, { act: p.act, gone: p.gone, hold: p.carry || (!!p.cart && p.act === 'walk') });
+      const { x, y } = p;
+      const dir = eighth(p.turn);
+      things.push({ x0: x - 0.15, y0: y - 0.15, x1: x + 0.15, y1: y + 0.15, draw: () => art.draw(g, m.frames[dir * m.cols + f]!, sx(x, y), sy(x, y)) });
+      if (!p.cart || !carts) continue;
+      const c = eighth(p.cart.turn);
+      const [ax, ay] = [Math.cos((c * Math.PI) / 4), Math.sin((c * Math.PI) / 4)];
+      const [cx, cy] = [x + ax * 0.82, y + ay * 0.82];
+      const load = p.cart.load ? 1 : 0;
+      things.push({ x0: cx - 0.2 - Math.abs(ax) * 0.2, y0: cy - 0.2 - Math.abs(ay) * 0.2, x1: cx + 0.2 + Math.abs(ax) * 0.2, y1: cy + 0.2 + Math.abs(ay) * 0.2, draw: () => art.draw(g, carts.frames[c * carts.cols + load]!, sx(cx, cy), sy(cx, cy)) });
     }
     for (const t of this.sorted(things)) t.draw();
     this.tags(g, o.blocked, o.ghost);
@@ -602,19 +424,64 @@ export class InsideView {
     return out;
   }
 
-  /** Nad półkami zapas towaru, nad zastawionym sprzętem ostrzeżenie. */
+  /** Ulica za szybą jest jaśniejsza i bledsza niż wnętrze. */
+  private haze(g: CanvasRenderingContext2D): void {
+    const { d } = this.room;
+    const door = doorOf(this.room)[1];
+    const f = g.createLinearGradient(0, 0, 0, -2.5 * UP);
+    f.addColorStop(0, 'rgba(236,243,247,.2)');
+    f.addColorStop(1, 'rgba(236,243,247,.52)');
+    g.save();
+    g.transform(1, -0.5, 0, 1, sx(0, d), sy(0, d));
+    g.fillStyle = f;
+    // metr przed drzwiami, a potem reszta witryny
+    for (const [a, b] of [[0, d - door - 1], [d - door, d]] as const) g.fillRect(a * CX, -2.55 * UP, (b - a) * CX, 2.43 * UP);
+    g.restore();
+  }
+
+  /** Szyldy działów: na ścianie nad regałami i zawieszone nad wyspami. */
+  private signs(g: CanvasRenderingContext2D): void {
+    const { color } = this.sim.me;
+    const done = new Set<Item>();
+    for (const i of this.room.items) {
+      const text = isShelf(i.kind) ? SIGNS[i.kind] : undefined;
+      if (!text || done.has(i) || i.y !== 0 || i.turn) continue;
+      // kilka takich samych regałów obok siebie ma jeden szyld
+      let end = i.x + footprint(i)[0];
+      for (let q = this.room.items.find((j) => j.kind === i.kind && !j.turn && j.y === 0 && j.x === end); q; q = this.room.items.find((j) => j.kind === i.kind && !j.turn && j.y === 0 && j.x === end)) {
+        done.add(q);
+        end += footprint(q)[0];
+      }
+      const mid = (i.x + end) / 2;
+      g.save();
+      g.transform(1, 0.5, 0, 1, sx(mid, 0), sy(mid, 0) - 2.42 * UP);
+      g.font = "600 21px 'Barlow Condensed', Barlow, sans-serif";
+      const half = g.measureText(text).width / 2 + 10;
+      g.fillStyle = '#0000002e';
+      g.fillRect(-half + 3, -14, half * 2, 30);
+      g.fillStyle = color;
+      g.fillRect(-half, -17, half * 2, 30);
+      g.fillStyle = '#ffffff';
+      g.textAlign = 'center';
+      g.fillText(text, 0, 5);
+      g.restore();
+    }
+  }
+
+  /** Nad pustymi półkami, nad zastawionym sprzętem ostrzeżenie. */
   private tags(g: CanvasRenderingContext2D, blocked: boolean[], ghost: Ghost | null): void {
-    const { sim, id, room, art } = this;
+    const { sim, id, room } = this;
     const st = sim.site(id);
     const z = 1 / Math.max(0.55, Math.min(1.3, this.zoom));
     room.items.forEach((i, n) => {
       if (ghost?.moving === n) return;
       const [w, d] = footprint(i);
-      const b = art.meta.sprites[`${i.kind}_${i.turn}`]!;
+      const b = this.look(i, 0);
       const [x, y] = [sx(i.x + w / 2, i.y + d / 2), sy(i.x, i.y) + b[6] - 6];
       const p = isShelf(i.kind) ? (i.kind as Retail) : null;
       const part = p ? (st.stock[p] ?? 0) / sim.capacity(id, p) : 1;
-      const text = blocked[n] ? 'zastawione' : p && part < 0.01 ? 'brak towaru' : '';
+      // jeden napis na wszystkie regały z tym samym towarem
+      const text = blocked[n] ? 'zastawione' : p && part < 0.004 && room.items.findIndex((q) => q.kind === i.kind) === n ? 'brak towaru' : '';
       if (text) {
         g.font = `600 ${13 * z}px Barlow, sans-serif`;
         const tw = g.measureText(text).width + 14 * z;
@@ -625,15 +492,6 @@ export class InsideView {
         g.fillStyle = blocked[n] ? '#fff' : '#20191a';
         g.textAlign = 'center';
         g.fillText(text, x, y - 6.500 * z);
-      } else if (p) {
-        g.fillStyle = '#ffffffd9';
-        g.beginPath();
-        g.roundRect(x - 24 * z, y - 10 * z, 48 * z, 8 * z, 4 * z);
-        g.fill();
-        g.fillStyle = '#0b6f78';
-        g.beginPath();
-        g.roundRect(x - 22 * z, y - 8 * z, Math.max(4, 44 * Math.min(1, part)) * z, 4 * z, 2 * z);
-        g.fill();
       }
     });
   }

@@ -3,7 +3,8 @@ import { DAYS_PER_MONTH, PRODUCTS, SELL_BACK, type Product, type Retail } from '
 import { catalogue, findPlace, fits, FLOORS, floorsOf, isYard, footprint, hasRoom, isDecor, isShelf, ITEMS, WAGE, WAGE_RANGE, WALLS, type FloorStyle, type Item, type ItemKind, type Room, type Turn, type WallStyle } from '../sim/room';
 import { ME, type Sim } from '../sim/sim';
 import { small } from '../view/assets';
-import { InsideArt, InsideView, type Ghost } from '../view/inside';
+import { groupsOf, InsideArt, skin } from '../view/art';
+import { InsideView, type Ghost } from '../view/inside';
 import type { Retailer, Works } from '../world/catalog';
 import { $, bar, ICONS, live, many, Pane, pct, signed, swatch, tons, zl } from './parts';
 import { pct1 } from './windows';
@@ -74,6 +75,7 @@ export class Inside {
         this.art = await InsideArt.load(sim.me.color, small());
         this.artColor = sim.me.color;
       }
+      await this.art.need(groupsOf(sim.type(id), !!sim.def(id).pull));
     } catch {
       if (run === this.loading) $('roomWait').textContent = 'Nie udało się pobrać obrazków wnętrza. Sprawdź połączenie i wejdź jeszcze raz.';
       return;
@@ -301,7 +303,7 @@ export class Inside {
     const type = sim.type(id) as Works | Retailer;
     const list = catalogue(type, sim.def(id).accepts);
     const can = list.map((k) => (money >= ITEMS[k].price ? 1 : 0)).join('');
-    const key = [this.tab, id, this.version, st.level, !!st.build, this.selected, !!this.art, this.tab === 'items' ? `${can}${this.trial.floor}${this.trial.wall}${isYard(type) ? `${sim.changes}${sim.linePrice(id)}${money >= sim.linePrice(id)}` : ''}` : '', this.tab === 'goods' ? sim.changes + sim.state.vehicles.length : ''].join('|');
+    const key = [this.tab, id, this.version, st.level, !!st.build, this.selected, !!this.view, this.tab === 'items' ? `${can}${this.trial.floor}${this.trial.wall}${sim.def(id).pull ? '' : `${sim.changes}${[0, 1, 2].map((k) => sim.linePrice(id, k))}${money >= 10_000}`}` : '', this.tab === 'goods' ? sim.changes + sim.state.vehicles.length : ''].join('|');
     this.panel.set(key, () => `<div class="roomhead"><div><h2>${this.on.name(id)}</h2><p>${live(() => `Wynik w tym miesiącu: ${signed(st.month)}`)}</p></div><button class="exit" data-in="exit">${ICONS.close}<span>Na mapę</span></button></div>
       <div class="tabs" role="tablist">${TABS.map(([t, n]) => `<button role="tab" data-in="tab" data-a="${t}" aria-selected="${t === this.tab}">${n}</button>`).join('')}</div>
       <div class="scroll">${this.tab === 'items' ? this.items(list) : this.tab === 'goods' ? this.on.goods(id) : this.tab === 'crew' ? this.crew() : this.result()}</div>`, force);
@@ -337,7 +339,8 @@ export class Inside {
   }
 
   private items(list: ItemKind[]): string {
-    const { sim, art } = this;
+    const { sim } = this;
+    const art = this.view && this.art;
     const id = this.id!;
     const shop = !!sim.def(id).pull;
     const { money } = sim.me;
@@ -350,12 +353,12 @@ export class Inside {
       if (isShelf(k)) return 'więcej towaru i klientów';
       return k === 'checkout' ? 'krótsza kolejka' : `${many(crew, 'pracownik', 'pracowników', 'pracowników')}`;
     };
-    const card = (k: ItemKind) => `<button class="item" data-in="take" data-a="${k}" ${money >= ITEMS[k].price ? '' : 'disabled'} title="${ITEMS[k].text}">${art ? `<img src="${art.thumb(k)}" alt="" width="168" height="120">` : ''}<b>${ITEMS[k].name}</b><small>${zl(ITEMS[k].price)}, ${effect(k)}</small><i>${have(k)}</i></button>`;
+    const card = (k: ItemKind) => `<button class="item" data-in="take" data-a="${k}" ${money >= ITEMS[k].price ? '' : 'disabled'} title="${ITEMS[k].text}">${art ? `<img src="${art.thumb(skin(k, sim.type(id)))}" alt="" width="168" height="120">` : ''}<b>${ITEMS[k].name}</b><small>${zl(ITEMS[k].price)}, ${effect(k)}</small><i>${have(k)}</i></button>`;
     const room = sim.room(id);
     const swatches = (what: 'floor' | 'wall') => `<div class="styles">${this.styles().filter((s) => s.what === what).map((s) => `<button data-in="${what}" data-a="${s.style}" aria-pressed="${(this.trial[what] ?? room[what]) === s.style}"><b>${s.name}</b><small>${room[what] === s.style ? 'teraz' : zl(s.price)}</small></button>`).join('')}</div>`;
     const bad = st.blocked.filter(Boolean).length;
     const yard = isYard(sim.type(id));
-    return `${yard ? this.on.lines(id) : ''}<p class="hint">Wybierz przedmiot i wskaż mu miejsce. To, co już stoi, możesz przestawić, obrócić albo sprzedać: kliknij je ${yard ? 'na podwórzu. Każdy ciągnik powiększa pole' : 'w sali'}.</p>
+    return `${shop ? '' : this.on.lines(id)}<p class="hint">Wybierz przedmiot i wskaż mu miejsce. To, co już stoi, możesz przestawić, obrócić albo sprzedać: kliknij je ${yard ? 'na podwórzu. Z każdym ciągnikiem praca na polach idzie szybciej' : shop ? 'w sali' : 'w hali. Maszyna pracuje na tej linii, na której odcinku stoi'}.</p>
       ${bad ? `<p class="warn">${many(bad, 'przedmiot jest zastawiony', 'przedmioty są zastawione', 'przedmiotów jest zastawionych')} i nie działa. Zostaw przejście od wejścia.</p>` : ''}
       <div class="items">${list.filter((k) => !isDecor(k)).map(card).join('')}</div>
       <h3>Wygoda i wystrój <span>+${pct1(shop ? st.charm : st.charm * 0.4)}</span></h3><div class="items">${list.filter(isDecor).map(card).join('')}</div>
@@ -386,8 +389,7 @@ export class Inside {
     const s = sim.stats(id);
     const money = `<dl><dt>Wynik w tym miesiącu</dt><dd>${live(() => signed(st.month))}</dd><dt>W poprzednim</dt><dd>${live(() => signed(st.last))}</dd><dt>Utrzymanie lokalu</dt><dd>${zl(sim.upkeep(id) * DAYS_PER_MONTH)} miesięcznie</dd><dt>Pensje</dt><dd>${live(() => zl(sim.wages(id) * DAYS_PER_MONTH))} miesięcznie</dd></dl>`;
     if (def.recipe) {
-      const { out } = def.recipe;
-      return `${money}<h3>Produkcja</h3><div class="stock"><span>${swatch(out)}${PRODUCTS[out].name}</span>${live(() => `${sim.rate(id).toFixed(1).replace('.', ',')} t dziennie`, 'num')}${bar(() => st.running, 'work')}</div>
+      return `${money}<h3>Produkcja</h3>${def.recipes!.map(({ out }, k) => `<div class="stock"><span>${swatch(out)}${PRODUCTS[out].name}</span>${live(() => `${sim.unitRate(id, k).toFixed(1).replace('.', ',')} t dziennie`, 'num')}${bar(() => st.runs[k]!, 'work')}</div>`).join('')}
         <p class="hint">${live(() => `Wykorzystanie mocy: ${pct(st.running)}.`)}</p>
         <dl><dt>Maszyny</dt><dd>${s.machines}</dd><dt>Tempo pracy załogi</dt><dd>${live(() => pct(sim.service(id)))}</dd></dl>`;
     }

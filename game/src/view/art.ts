@@ -1,0 +1,89 @@
+// Obrazki wnętrz z Blendera, podzielone na grupy, żeby telefon trzymał w pamięci tylko to, co widać.
+import type { ItemKind } from '../sim/room';
+import type { SiteType } from '../world/catalog';
+import { ASSETS, sharpen, tint } from './assets';
+
+export type Box = [layer: number, u: number, v: number, w: number, h: number, x: number, y: number];
+export type Group = 'hall' | 'shop' | 'cars' | 'works' | 'farm';
+export interface Sheet {
+  walk: number;
+  work: number;
+  cols: number;
+  frames: Box[];
+}
+interface Meta {
+  sprites: Record<string, Box>;
+  people: Record<string, Sheet>;
+  layers: { group: Group; height: number }[];
+}
+const SIZE = 2048;
+
+export const groupsOf = (t: SiteType, shop: boolean): Group[] => (t === 'farm' ? ['hall', 'farm'] : t === 'carshop' ? ['hall', 'shop', 'cars'] : shop ? ['hall', 'shop'] : ['hall', 'works', ...(t === 'dairy' || t === 'sawmill' ? (['farm'] as const) : [])]);
+/** Niektóre przedmioty wyglądają inaczej w innym lokalu: w salonie zamiast kasy stoi biurko doradcy. */
+export const skin = (kind: ItemKind, t: SiteType): string => (kind === 'checkout' && t === 'carshop' ? 'desk' : kind === 'car' ? 'car_sedan' : kind);
+
+export class InsideArt {
+  private readonly thumbs = new Map<string, string>();
+  private readonly layers: (HTMLCanvasElement | null)[];
+  private constructor(readonly meta: Meta, private readonly q: number, private readonly color: string) {
+    this.layers = meta.layers.map(() => null);
+  }
+
+  static async load(color: string, half: boolean): Promise<InsideArt> {
+    const r = await fetch(`${ASSETS}inside.json`);
+    if (!r.ok) throw new Error(`inside.json: ${r.status}`);
+    return new InsideArt((await r.json()) as Meta, half ? 0.5 : 1, color);
+  }
+
+  /** Pobiera brakujące grupy i zwalnia te, których teraz nie widać. */
+  async need(groups: Group[]): Promise<void> {
+    const { q } = this;
+    await Promise.all(this.meta.layers.map(async ({ group, height }, i) => {
+      if (!groups.includes(group)) return void (this.layers[i] = null);
+      if (this.layers[i]) return;
+      const r = await fetch(`${ASSETS}inside${i}.webp`);
+      if (!r.ok) throw new Error(`inside${i}: ${r.status}`);
+      const bmp = await createImageBitmap(await r.blob());
+      const c = document.createElement('canvas');
+      [c.width, c.height] = [SIZE * q, height * q];
+      const g = c.getContext('2d')!;
+      g.imageSmoothingQuality = 'high';
+      g.drawImage(bmp, 0, 0, c.width, c.height);
+      bmp.close();
+      const img = g.getImageData(0, 0, c.width, c.height);
+      tint(img.data, this.color);
+      g.putImageData(img, 0, 0);
+      this.layers[i] = c;
+    }));
+  }
+
+  draw(g: CanvasRenderingContext2D, b: Box, x: number, y: number): void {
+    const { q } = this;
+    const from = this.layers[b[0]];
+    if (from) g.drawImage(from, b[1] * q, b[2] * q, b[3] * q, b[4] * q, x + b[5], y + b[6], b[3], b[4]);
+  }
+
+  solid(b: Box, x: number, y: number): boolean {
+    const [u, v] = [x - b[5], y - b[6]];
+    const from = this.layers[b[0]];
+    if (!from || u < 0 || v < 0 || u >= b[3] || v >= b[4]) return false;
+    return from.getContext('2d')!.getImageData(Math.floor((b[1] + u) * this.q), Math.floor((b[2] + v) * this.q), 1, 1).data[3]! > 90;
+  }
+
+  thumb(name: string): string {
+    let url = this.thumbs.get(name);
+    if (!url) {
+      const b = this.meta.sprites[`${name}_0`]!;
+      const c = document.createElement('canvas');
+      [c.width, c.height] = [168, 120];
+      const g = c.getContext('2d')!;
+      const k = Math.min(160 / b[3], 114 / b[4], 1);
+      g.imageSmoothingQuality = 'high';
+      g.setTransform(k, 0, 0, k, (168 - b[3] * k) / 2, (120 - b[4] * k) / 2);
+      this.draw(g, b, -b[5], -b[6]);
+      this.thumbs.set(name, (url = c.toDataURL()));
+      void sharpen(`item_${name}`, this.color, url, (sharp) => this.thumbs.set(name, sharp));
+    }
+    return url;
+  }
+}

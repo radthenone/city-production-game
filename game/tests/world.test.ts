@@ -101,12 +101,13 @@ describe('generator świata', () => {
 });
 
 describe('pola', () => {
-  it('każda farma ma dwa pola, a każda mleczarnia pastwisko, i to blisko', () => {
+  it('każda farma ma trzy kwadratowe pola, a każda mleczarnia pastwisko, i to blisko', () => {
     for (const m of maps) {
       expect(m.places.filter((p) => p.type === 'packer').length).toBeGreaterThanOrEqual(m.cities.length);
       for (const p of m.places.filter((q) => q.type === 'farm' || q.type === 'dairy')) {
         const mine = m.plots.filter((q) => q.site === p.id);
-        expect(mine.length).toBe(p.type === 'farm' ? 2 : 1);
+        expect(mine.length).toBe(p.type === 'farm' ? 3 : 1);
+        if (p.type === 'farm') for (const q of mine) expect(q.w).toBe(q.d);
         for (const q of mine) expect(Math.hypot(q.x + q.w / 2 - p.x - p.w / 2, q.y + q.d / 2 - p.y - p.d / 2)).toBeLessThan(20);
       }
     }

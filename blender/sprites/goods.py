@@ -296,3 +296,62 @@ def parcel(g):
     g.box(-0.4, -0.3, 0, 0.4, 0.3, 0.5, flat("#bd9460", 0.9))
     g.box(-0.05, -0.302, 0, 0.05, 0.302, 0.503, flat("#e6dcc4", 0.6))
     g.box(-0.36, -0.305, 0.1, -0.1, -0.3, 0.34, flat(KEY))
+
+
+@good
+def toys(g):
+    """Miś, klocki i piłka."""
+    fur, light = flat("#b07a45", 0.95), flat("#e2c193", 0.95)
+    x, y = -0.16, 0.08
+    ball(g, x, y, 0.24, 0.22, fur, 18, 0.9, 1.05)
+    ball(g, x, y - 0.13, 0.23, 0.13, light, 16, 0.7, 1.1)
+    ball(g, x, y - 0.02, 0.56, 0.17, fur, 18)
+    ball(g, x, y - 0.15, 0.52, 0.075, light, 14)
+    ball(g, x, y - 0.22, 0.545, 0.024, flat("#2b2320", 0.3), 10)
+    for s in (-1, 1):
+        ball(g, x + s * 0.13, y, 0.69, 0.065, fur, 12, 0.6)
+        ball(g, x + s * 0.13, y - 0.03, 0.69, 0.04, light, 10, 0.5)
+        ball(g, x + s * 0.06, y - 0.16, 0.6, 0.02, flat("#2b2320", 0.2), 8)
+        ball(g, x + s * 0.22, y - 0.07, 0.32, 0.08, fur, 12, 0.9, 1.4)
+        ball(g, x + s * 0.13, y - 0.24, 0.08, 0.09, fur, 12, 1.2, 0.9)
+    g.box(x - 0.07, y - 0.17, 0.4, x + 0.07, y - 0.13, 0.45, flat("#c8322b", 0.5))
+    for bx, by, bz, c in ((0.12, -0.2, 0, "#2f7fc0"), (0.32, -0.16, 0, "#e8b23a"), (0.22, -0.19, 0.18, "#3f9a5a")):
+        g.box(bx, by, bz, bx + 0.18, by + 0.18, bz + 0.175, flat(c, 0.45))
+        g.box(bx + 0.04, by - 0.004, bz + 0.04, bx + 0.14, by, bz + 0.135, flat("#f7f5ee", 0.5))
+    ball(g, 0.34, 0.22, 0.15, 0.15, flat("#d8463a", 0.3), 20)
+    g.cyl(0.34, 0.22, 0.125, 0.175, 0.153, flat("#f7f5ee", 0.3), n=28)
+
+
+@good
+def bikes(g):
+    g.model("city-bicycle", 0, 0, 0, 0.62)
+
+
+@good
+def soap(g):
+    """Płyn, proszek i papier."""
+    def jug(x, y, q, h, c, cap):
+        g.box(x - q, y - q * 0.6, 0, x + q, y + q * 0.6, h * 0.7, flat(c, 0.3))
+        g.cyl(x, y, h * 0.7, h * 0.88, q * 0.7, flat(c, 0.3), r1=q * 0.35, n=20)
+        g.cyl(x, y, h * 0.88, h, q * 0.4, flat(cap, 0.4), n=16)
+        g.box(x - q * 0.8, y - q * 0.6 - 0.006, h * 0.16, x + q * 0.8, y - q * 0.6, h * 0.54, flat("#fbfaf5", 0.5))
+        g.box(x - q * 0.55, y - q * 0.6 - 0.01, h * 0.26, x + q * 0.55, y - q * 0.6 - 0.004, h * 0.4, flat(cap, 0.5))
+    jug(-0.3, 0.02, 0.14, 0.62, "#3f8fcf", "#e8b23a")
+    jug(0.0, -0.12, 0.1, 0.46, "#5fb56a", "#f4f2ec")
+    jug(0.02, 0.2, 0.13, 0.7, "#e58ab0", "#8a3f9a")
+    g.box(0.2, -0.05, 0, 0.52, 0.12, 0.5, flat("#f0ede4", 0.5))
+    g.box(0.197, -0.054, 0.1, 0.523, -0.05, 0.36, flat("#d8463a", 0.5))
+    ball(g, 0.36, -0.045, 0.23, 0.085, flat("#fbfaf5", 0.5), 18, 0.2)
+    for x, y, z in ((0.22, -0.32, 0), (0.42, -0.3, 0), (0.32, -0.31, 0.15)):
+        g.cyl(x, y, z, z + 0.15, 0.095, flat("#fbfaf5", 0.9), n=22)
+        g.cyl(x, y, z + 0.149, z + 0.152, 0.035, flat("#a9926c", 0.9), n=14)
+
+
+@good
+def agd(g):
+    from shop import washer
+    g.model("fridge-freezer", -0.34, 0.12, 0, 0.62)
+    n = len(g.v)
+    washer(g, 0, 0)
+    g.v[n:] = [(0.02 + x * 0.72, -0.2 + y * 0.72, z * 0.72) for x, y, z in g.v[n:]]
+    g.model("microwave-oven", 0.28, 0.08, 0, 0.75, 0.63)

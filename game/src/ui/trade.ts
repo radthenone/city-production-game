@@ -28,7 +28,7 @@ const traders = (sim: Sim, d: Deal): Partner[] => {
 export function adjust(sim: Sim, d: Deal, more: Partial<Deal>): Deal {
   const n = { ...d, ...more };
   const list = goods(n.dir, n.way);
-  if (!list.includes(n.product)) n.product = list.find((p) => (n.dir === 'export' ? sim.sitesOf(ME).some((s) => sim.def(s.id).recipe?.out === p) : p in RETAIL)) ?? list[0]!;
+  if (!list.includes(n.product)) n.product = list.find((p) => (n.dir === 'export' ? sim.sitesOf(ME).some((s) => sim.def(s.id).makes?.includes(p!)) : p in RETAIL)) ?? list[0]!;
   const { load, max } = step(n.way);
   n.qty = Math.min(max, Math.max(1, Math.round(n.qty / load))) * load;
   const who = traders(sim, n);
@@ -37,7 +37,7 @@ export function adjust(sim: Sim, d: Deal, more: Partial<Deal>): Deal {
 }
 /** Pierwsze zlecenie podpowiada towar, który firma robi. */
 export function suggest(sim: Sim, way: Way): Deal {
-  const made = sim.sitesOf(ME).map((s) => sim.def(s.id).recipe?.out).find((p) => p && goods('export', way).includes(p));
+  const made = sim.sitesOf(ME).flatMap((s) => sim.def(s.id).makes ?? []).find((p) => goods('export', way).includes(p));
   return adjust(sim, { ...NEW_DEAL, way }, { product: made ?? NEW_DEAL.product });
 }
 

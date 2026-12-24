@@ -62,8 +62,8 @@ describe('gospodarka', () => {
     for (const id of ['farm1', packer, shop]) sim.buySite(id);
     // świeżo kupiony punkt przestawia się za darmo i od razu
     const { money } = sim.me;
-    expect(sim.setLine('farm1', 2)).toBe(true);
-    expect(sim.setLine(packer, 1)).toBe(true);
+    expect(sim.setLine('farm1', 0, 2)).toBe(true);
+    expect(sim.setLine(packer, 0, 1)).toBe(true);
     expect(sim.me.money).toBe(money);
     const [a, b] = [send('truck_small', 'farm1', packer)!, send('truck_small', packer, shop)!];
     expect([a.product, b.product]).toEqual(['potato', 'spuds']);
@@ -71,12 +71,12 @@ describe('gospodarka', () => {
     expect(sim.me.sold.spuds).toBeGreaterThan(20);
     // zmiana uprawy w trakcie: koszt, czekanie na plony i nowe trasy
     const before = sim.me.month.invest;
-    expect(sim.setLine('farm1', 3)).toBe(true);
+    expect(sim.setLine('farm1', 0, 3)).toBe(true);
     expect(sim.me.month.invest).toBe(before - 3000);
     expect(sim.rate('farm1')).toBe(0);
     expect(sim.site('farm1').stock.potato).toBeUndefined();
     expect([a.product, a.to]).toEqual(['veg', 'port']);
-    expect(sim.setLine(packer, 2)).toBe(true);
+    expect(sim.setLine(packer, 0, 2)).toBe(true);
     expect(b.product).toBe('greens');
     expect(sim.reroute(a.id, { from: 'farm1', to: packer, product: 'veg' })).toBe(true);
     sim.step(6 * month);
@@ -89,11 +89,11 @@ describe('gospodarka', () => {
     sim.state.vehicles.push({ id: 900, owner: ME, kind: 'truck_small', from: 'dairy1', to: shop, product: 'milk', count: 1, train: -1, model: null, cargo: 9, phase: 'toDropoff', s: 5, wait: 0, blocked: 0, moving: true });
     sim.site('dairy1').stock.milk = 12;
     const old = JSON.parse(JSON.stringify({ ...sim.state, version: 7 })) as State;
-    for (const st of Object.values(old.sites)) delete (st as Partial<typeof st>).line;
+    for (const st of Object.values(old.sites)) Object.assign(st, { lines: undefined, runs: undefined, models: undefined, sown: undefined });
     for (const c of old.companies) delete (c.sold as Partial<typeof c.sold>).greens;
     for (const p of map.places) if (p.type === 'packer') delete old.sites[p.id];
     sim = new Sim(map, upgradeSave(old));
-    expect(sim.state.version).toBe(9);
+    expect(sim.state.version).toBe(10);
     expect(sim.site('dairy1').stock).toEqual({ rawmilk: 12 });
     expect(sim.sitesOf(ME).filter((p) => p.type === 'packer')).toHaveLength(1);
     sim.step(4 * month);
