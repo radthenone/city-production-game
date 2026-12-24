@@ -3,11 +3,12 @@ import {
   ADS, AD_DAYS, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, COLORS, DAY_SECONDS, DAYS_PER_MONTH, IMPORT_MARKUP, IMPORTS, LEVELS, LEVELS_AI, LOAD_SPEED, LOAN_MAX, LOAN_RATE, LOAN_STEP, LOCAL_PULL,
   PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SELL_BACK, SITES, START_MONEY, VEHICLES, WORKS_STORE, type Difficulty, type Product, type Retail, type SiteDef, type VehicleKind,
 } from './config';
-import { CITIES, isHq, spread, type SiteType } from '../world/catalog';
+import { CITIES, isHq, spread, type Retailer, type SiteType, type Works } from '../world/catalog';
 import type { City, MapData, Place, Spot } from '../world/gen';
 import { TILE, type Path, type Pose } from '../world/route';
 import { Network } from './network';
 import { think } from './rivals';
+import { extend, fits, FLOORS, hasRoom, ITEMS, layout, RACK_STORE, standard, statsOf, WAGE, WAGE_RANGE, WALLS, type FloorStyle, type Item, type Room, type RoomStats, type WallStyle } from './room';
 
 export const ME = 0; // firma gracza jest zawsze pierwsza
 
@@ -39,6 +40,11 @@ export interface SiteState {
   open: number;
   /** Trwająca rozbudowa: poziom wzrośnie w dniu `until`. */
   build: { from: number; until: number } | null;
+  /** Wnętrze urządzone przez gracza; null = fabryczne wyposażenie. */
+  room: Room | null;
+  /** Liczba pracowników; null = zawsze tylu, ilu trzeba. */
+  staff: number | null;
+  wage: number; // zł miesięcznie na osobę
 }
 /** Umowa na reklamę w jednym miejscu. */
 export interface Ad {
@@ -46,7 +52,7 @@ export interface Ad {
   owner: number;
   until: number;
 }
-export type LedgerKey = 'shop' | 'export' | 'import' | 'upkeep' | 'ads' | 'vehicles' | 'interest' | 'invest';
+export type LedgerKey = 'shop' | 'export' | 'import' | 'upkeep' | 'wages' | 'ads' | 'vehicles' | 'interest' | 'invest';
 export type Ledger = Record<LedgerKey, number>;
 export interface Company {
   id: number;
@@ -81,7 +87,7 @@ export interface News {
   text: string;
 }
 export interface State {
-  version: 4;
+  version: 5;
   world: number; // numer świata: z niego powstaje cała mapa
   day: number;
   difficulty: Difficulty;
@@ -111,8 +117,8 @@ export interface Founding {
 }
 export const DEFAULT_FOUNDING: Founding = { name: 'Moja Firma', color: COLORS[0]!, logo: 'gwiazda', rivals: 4, difficulty: 'normal' };
 
-const emptyLedger = (): Ledger => ({ shop: 0, export: 0, import: 0, upkeep: 0, ads: 0, vehicles: 0, interest: 0, invest: 0 });
-export const total = (l: Ledger, invest = false): number => l.shop + l.export + l.import + l.upkeep + l.ads + l.vehicles + l.interest + (invest ? l.invest : 0);
+const emptyLedger = (): Ledger => ({ shop: 0, export: 0, import: 0, upkeep: 0, wages: 0, ads: 0, vehicles: 0, interest: 0, invest: 0 });
+export const total = (l: Ledger, invest = false): number => l.shop + l.export + l.import + l.upkeep + l.wages + l.ads + l.vehicles + l.interest + (invest ? l.invest : 0);
 const perRetail = (v: (p: Retail) => number) => Object.fromEntries(RETAIL_IDS.map((p) => [p, v(p)])) as Record<Retail, number>;
 
 export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
@@ -134,14 +140,21 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
   const sites: Record<string, SiteState> = {};
   for (const p of map.places) {
     const owner = companies.findIndex((c) => c.hq === p.id);
-    sites[p.id] = { owner, level: 1, stock: {}, running: 0, price: {}, sales: {}, month: 0, last: 0, open: p.grow > 0 ? -1 : 0, build: null };
+    sites[p.id] = { owner, level: 1, stock: {}, running: 0, price: {}, sales: {}, month: 0, last: 0, open: p.grow > 0 ? -1 : 0, build: null, room: null, staff: null, wage: WAGE };
   }
   return {
-    version: 4, world: map.seed, day: 0, difficulty: f.difficulty, companies,
+    version: 5, world: map.seed, day: 0, difficulty: f.difficulty, companies,
     cities: map.cities.map((c) => ({ population: CITIES[c.kind].population, coming: 0, local: perRetail((p) => RETAIL[p].ref), served: perRetail(() => 0) })),
     sites, vehicles: [], ads: [], nextId: 1, exportMod: Object.fromEntries(PRODUCT_IDS.map((p) => [p, 1])) as Record<Product, number>,
     goals: [], news: [], seed: map.seed ^ 0x5bd1e995,
   };
+}
+
+/** Zapis sprzed wnętrz dostaje fabryczne wyposażenie i pełną załogę. */
+export function upgradeSave(s: State): State {
+  for (const st of Object.values(s.sites)) Object.assign(st, { room: st.room ?? null, staff: st.staff ?? null, wage: st.wage ?? WAGE });
+  for (const c of s.companies) for (const l of [c.month, c.lastMonth]) l.wages ??= 0;
+  return Object.assign(s, { version: 5 });
 }
 
 export interface Goal {
@@ -155,6 +168,7 @@ export const GOALS: Goal[] = [
   { id: 'works', text: 'Kup pierwszy zakład, na przykład farmę mleczną', reward: 0, show: 'dairy', done: (s) => s.sitesOf(ME).some((p) => !!SITES[p.type as SiteType].recipe) },
   { id: 'shop', text: 'Kup sklep', reward: 5_000, show: 'kiosk', done: (s) => s.sitesOf(ME).some((p) => !!SITES[p.type as SiteType].pull) },
   { id: 'route', text: 'Sprzedaj pierwszy towar we własnym sklepie', reward: 10_000, show: 'dairy', done: (s) => RETAIL_IDS.some((p) => s.me.sold[p] > 0) },
+  { id: 'inside', text: 'Zajrzyj do środka swojego punktu i dostaw coś od siebie', reward: 10_000, done: (s) => s.sitesOf(ME).some((p) => s.site(p.id).room) },
   { id: 'food', text: 'Sprzedaj 100 ton jedzenia', reward: 25_000, show: 'supermarket', done: (s) => s.me.sold.bread + s.me.sold.milk >= 100 },
   { id: 'train', text: 'Kup pierwszy pociąg', reward: 20_000, done: (s) => s.state.vehicles.some((v) => v.owner === ME && VEHICLES[v.kind].rail) },
   { id: 'cities', text: 'Miej sklepy w 3 miastach', reward: 30_000, show: 'store', done: (s) => new Set(s.sitesOf(ME).filter((p) => SITES[p.type as SiteType].pull).map((p) => p.city)).size >= 3 },
@@ -180,6 +194,8 @@ export class Sim {
   private readonly contracts = new Map<string, Ad>();
   /** Suma premii z reklam: miasto -> firma -> ułamek przychodu. */
   private boost: number[][] = [];
+  /** Policzone wnętrza; wpis znika przy każdej zmianie w środku. */
+  private readonly rooms = new Map<string, RoomStats>();
 
   constructor(readonly map: MapData, public state: State = newState(map)) {
     this.net = new Network(map);
@@ -389,9 +405,105 @@ export class Sim {
     return this.shops[city]!;
   }
 
-  /** Magazyn na jeden towar. */
-  capacity(id: string): number {
-    return (this.def(id).store ?? WORKS_STORE) * this.site(id).level;
+  // --- wnętrza ------------------------------------------------------------------
+  /** Wnętrze punktu; samego obiektu nie wolno zmieniać poza metodami poniżej. */
+  room(id: string): Room {
+    return this.site(id).room ?? layout(this.type(id) as Works | Retailer, this.site(id).level);
+  }
+
+  stats(id: string): RoomStats {
+    if (!this.site(id).room) return standard(this.type(id) as Works | Retailer, this.site(id).level);
+    let out = this.rooms.get(id);
+    if (!out) this.rooms.set(id, (out = statsOf(this.room(id))));
+    return out;
+  }
+
+  private norm(id: string): RoomStats {
+    return standard(this.type(id) as Works | Retailer, this.site(id).level);
+  }
+
+  /** Magazyn na jeden towar: w sklepie zależy od liczby półek, regały magazynowe dodają resztę. */
+  capacity(id: string, p?: Product): number {
+    const def = this.def(id);
+    const st = this.site(id);
+    if (!hasRoom(this.type(id))) return WORKS_STORE;
+    const [now, norm] = [this.stats(id), this.norm(id)];
+    const base = (def.store ?? WORKS_STORE) * st.level;
+    const part = def.pull && p ? (now.shelves[p as Retail] ?? 0) / (norm.shelves[p as Retail] ?? 1) : 1;
+    return Math.max(1, Math.round(base * part + (now.racks - norm.racks) * RACK_STORE));
+  }
+
+  crew(id: string): number {
+    return this.stats(id).crew;
+  }
+
+  staff(id: string): number {
+    return Math.min(this.site(id).staff ?? 99, this.crew(id));
+  }
+
+  /** Zapał załogi: rośnie z pensją, a w zakładzie także z wygodą. */
+  mood(id: string): number {
+    const cosy = this.def(id).pull ? 0 : this.stats(id).charm * 0.4;
+    return Math.min(1.25, Math.max(0.6, 1 + (this.site(id).wage / WAGE - 1) * 0.6) + cosy);
+  }
+
+  /** Jak dobrze załoga obsługuje punkt; 1 = pełna obsada za zwykłą pensję. */
+  service(id: string): number {
+    const need = this.crew(id);
+    return need ? Math.min(1, this.staff(id) / need) ** 0.8 * this.mood(id) : 0;
+  }
+
+  /** Kolejka przy kasach; 1 = kas jest dość. */
+  queue(id: string): number {
+    const { stands, checkouts } = this.stats(id);
+    return Math.min(1, checkouts / Math.max(1, Math.ceil(stands / 6))) ** 0.5;
+  }
+
+  wages(id: string): number {
+    return (this.staff(id) * this.site(id).wage) / DAYS_PER_MONTH;
+  }
+
+  private edit(id: string, cost: number, change: (r: Room) => boolean | void): boolean {
+    const st = this.site(id);
+    if (st.owner !== ME || !hasRoom(this.type(id))) return false;
+    const r = structuredClone(this.room(id));
+    if (change(r) === false || (cost > 0 && !this.spend(ME, cost, 'invest'))) return false;
+    if (cost < 0) this.book(ME, 'invest', -cost);
+    st.room = r;
+    this.rooms.delete(id);
+    return true;
+  }
+
+  putItem(id: string, i: Item): boolean {
+    return this.edit(id, ITEMS[i.kind].price, (r) => fits(r, i) && !!r.items.push({ ...i }));
+  }
+
+  moveItem(id: string, k: number, i: Item): boolean {
+    return this.edit(id, 0, (r) => fits(r, i, k) && !!(r.items[k] = { ...i }));
+  }
+
+  dropItem(id: string, k: number): boolean {
+    const i = this.room(id).items[k];
+    return !!i && this.edit(id, -ITEMS[i.kind].price * SELL_BACK, (r) => void r.items.splice(k, 1));
+  }
+
+  /** Koszt nowej podłogi albo ścian w całej sali. */
+  stylePrice(id: string, what: 'floor' | 'wall', style: string): number {
+    const { w, d } = this.room(id);
+    return what === 'floor' ? w * d * FLOORS[style as FloorStyle].price : (w + d) * 3 * WALLS[style as WallStyle].price;
+  }
+
+  restyle(id: string, what: 'floor' | 'wall', style: string): boolean {
+    if (this.room(id)[what] === style) return false;
+    return this.edit(id, this.stylePrice(id, what, style), (r) => void Object.assign(r, { [what]: style }));
+  }
+
+  setStaff(id: string, n: number | null): void {
+    this.site(id).staff = n === null ? null : Math.min(this.crew(id), Math.max(0, n));
+  }
+
+  setWage(id: string, wage: number): void {
+    this.site(id).wage = Math.min(WAGE_RANGE[1], Math.max(WAGE_RANGE[0], Math.round(wage / 100) * 100));
   }
 
   upkeep(id: string): number {
@@ -405,13 +517,20 @@ export class Sim {
     return CITY_ROLE[this.city(id).kind].bonus[this.type(id)] ?? 1;
   }
 
+  /** Wydajność w t dziennie: maszyny, do których da się dojść, i załoga, która je obsługuje. */
   rate(id: string, level = this.site(id).level): number {
-    return (this.def(id).recipe?.rate ?? 0) * LEVELS[level - 1]!.rate * this.bonus(id);
+    const { recipe } = this.def(id);
+    if (!recipe) return 0;
+    return recipe.rate * LEVELS[level - 1]!.rate * this.bonus(id) * Math.min(1.8, this.stats(id).machines / this.norm(id).machines) * this.service(id);
   }
 
-  /** Siła przyciągania klientów: większe i rozbudowane sklepy mają więcej. */
-  pull(id: string, level = this.site(id).level): number {
-    return (this.def(id).pull ?? 0) * (1 + (level - 1) * 0.45);
+  /** Siła przyciągania klientów po dany towar: wielkość sklepu, liczba półek, wystrój, kolejki i obsługa. */
+  pull(id: string, p?: Retail): number {
+    const def = this.def(id);
+    if (!def.pull) return 0;
+    const [now, norm] = [this.stats(id), this.norm(id)];
+    const size = p ? (now.shelves[p] ?? 0) / (norm.shelves[p] ?? 1) : now.stands / norm.stands;
+    return def.pull * (1 + (this.site(id).level - 1) * 0.45) * Math.min(1.6, Math.sqrt(size)) * (1 + now.charm) * this.queue(id) * this.service(id);
   }
 
   upgradePrice(id: string): number | null {
@@ -453,7 +572,7 @@ export class Sim {
     const { price } = this.def(id);
     let sum = price;
     for (let l = 1; l < this.site(id).level; l++) sum += price * 0.7 * l;
-    return sum;
+    return this.site(id).room ? sum + this.stats(id).value - this.norm(id).value : sum;
   }
 
   /** Za tyle konkurent odda swój punkt: wartość z narzutem i kwartał obrotów, ale najwyżej drugie tyle. Firma w kłopotach schodzi z ceny. */
@@ -534,7 +653,7 @@ export class Sim {
     return this.sitesOf(who).length < this.siteLimit(who);
   }
 
-  private room(who: number): boolean {
+  private slot(who: number): boolean {
     if (this.hasRoom(who)) return true;
     if (who === ME) this.notices.push({ text: this.me.hq ? `Twoja centrala obsłuży najwyżej ${this.siteLimit(who)} punktów. Najpierw ją rozbuduj.` : 'Najpierw kup centralę firmy.', tone: 'bad' });
     return false;
@@ -543,7 +662,7 @@ export class Sim {
   buySite(id: string, who = ME): boolean {
     const st = this.site(id);
     const { price } = this.def(id);
-    if (st.owner >= 0 || price === 0 || !this.isOpen(id) || !this.room(who) || !this.spend(who, price, 'invest')) return false;
+    if (st.owner >= 0 || price === 0 || !this.isOpen(id) || !this.slot(who) || !this.spend(who, price, 'invest')) return false;
     st.owner = who;
     this.changes++;
     this.report(who, `kupuje: ${this.name(id)}`);
@@ -555,7 +674,7 @@ export class Sim {
     const st = this.site(id);
     const seller = st.owner;
     const price = this.askingPrice(id);
-    if (seller < 0 || seller === who || seller === ME || isHq(this.type(id)) || !this.room(who) || !this.spend(who, price, 'invest')) return false;
+    if (seller < 0 || seller === who || seller === ME || isHq(this.type(id)) || !this.slot(who) || !this.spend(who, price, 'invest')) return false;
     this.book(seller, 'invest', price);
     this.dropRoutes(id, seller);
     st.owner = who;
@@ -575,7 +694,8 @@ export class Sim {
   }
 
   private free(id: string): void {
-    Object.assign(this.site(id), { owner: -1, level: 1, stock: {}, running: 0, price: {}, sales: {}, month: 0, last: 0, build: null });
+    Object.assign(this.site(id), { owner: -1, level: 1, stock: {}, running: 0, price: {}, sales: {}, month: 0, last: 0, build: null, room: null, staff: null, wage: WAGE });
+    this.rooms.delete(id);
     this.changes++;
   }
 
@@ -647,7 +767,9 @@ export class Sim {
       if (!isHq(p.type)) this.produce(p.id, days);
       const cost = this.upkeep(p.id) * days;
       this.book(st.owner, 'upkeep', -cost);
-      st.month -= cost;
+      const pay = hasRoom(p.type as SiteType) ? this.wages(p.id) * days : 0;
+      this.book(st.owner, 'wages', -pay);
+      st.month -= cost + pay;
     }
     for (let i = 0; i < s.cities.length; i++) this.sell(i, days);
     this.moveVehicles(dt);
@@ -671,6 +793,13 @@ export class Sim {
   private finish(id: string): void {
     const st = this.site(id);
     st.build = null;
+    const type = this.type(id);
+    if (st.room && hasRoom(type)) {
+      // większa sala: ustawienie gracza zostaje, w nowej części stoi nowy sprzęt
+      st.room = extend(type, st.room);
+      if (st.staff !== null) st.staff += standard(type, st.level + 1).crew - standard(type, st.level).crew;
+      this.rooms.delete(id);
+    }
     st.level++;
     this.changes++;
     const city = this.place(id).city;
@@ -716,7 +845,7 @@ export class Sim {
     if (!recipe) return;
     const st = this.site(id);
     const want = this.rate(id) * days;
-    let made = Math.min(want, this.capacity(id) - (st.stock[recipe.out] ?? 0));
+    let made = Math.min(want, this.capacity(id, recipe.out) - (st.stock[recipe.out] ?? 0));
     const needs = Object.entries(recipe.in) as [Product, number][];
     for (const [p, q] of needs) made = Math.min(made, (st.stock[p] ?? 0) / q);
     made = Math.max(0, made);
@@ -736,7 +865,7 @@ export class Sim {
       const demand = this.demand(city, p);
       const draw = (id: string) => {
         const st = s.sites[id]!;
-        return st.owner >= 0 && (st.stock[p] ?? 0) > 0 ? this.pull(id) * (ref / this.priceOf(id, p)) ** 3 : 0;
+        return st.owner >= 0 && (st.stock[p] ?? 0) > 0 ? this.pull(id, p) * (ref / this.priceOf(id, p)) ** 3 : 0;
       };
       const list = this.shops[city]!;
       const local = LOCAL_PULL * (ref / c.local[p]) ** 3;
@@ -893,7 +1022,7 @@ export class Sim {
     let q = Math.min(speed, capacity - v.cargo);
     if (this.type(v.from) === 'port') {
       // importu nie kupujemy na zapas, gdy magazyn celu jest pełny
-      const full = (this.site(v.to).stock[v.product] ?? 0) + v.cargo >= this.capacity(v.to);
+      const full = (this.site(v.to).stock[v.product] ?? 0) + v.cargo >= this.capacity(v.to, v.product);
       const price = this.importPrice(v.product);
       q = full ? 0 : Math.min(q, Math.max(0, this.company(v.owner).money) / price);
       this.book(v.owner, 'import', -q * price);
@@ -916,7 +1045,7 @@ export class Sim {
       this.company(v.owner).sold.export += pay;
     } else {
       const { stock } = this.site(v.to);
-      q = Math.max(0, Math.min(q, this.capacity(v.to) - (stock[v.product] ?? 0)));
+      q = Math.max(0, Math.min(q, this.capacity(v.to, v.product) - (stock[v.product] ?? 0)));
       stock[v.product] = (stock[v.product] ?? 0) + q;
     }
     v.cargo -= q;
