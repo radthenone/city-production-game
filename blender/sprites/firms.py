@@ -4,7 +4,7 @@ Elementy w kolorze KEY (szyldy, markizy, flagi) gra przemalowuje na barwy właś
 """
 import math
 
-from kit import T, Wall, bush, cornice, flat_roof, gable, hip, lot, mat, parking, rooftop, tree, walls
+from kit import T, Wall, bush, cornice, driveway, flat_roof, gable, gate_x, hip, lot, mat, parking, rooftop, tree, walls
 from works import hall, heap, stack, tank, yard_edge
 
 KEY = "#e000e0"
@@ -109,20 +109,24 @@ def mall(g, k):
     g.cyl(cx, cy, 13.7, 16.4, r * 0.94, mat("glass", "#7fa3b3", 2), 0.6, n)
     flag(g, cx, cy, 16.2, 6.5)
     g.box(20.5, 10, 0, 27.5, 11.4, 0.18, mat("pave", "#c2bbae"))
-    parking(g, 1, 1, 18, 6.2, 0.8)
-    parking(g, 1, 7.6, 18, 12.8, 0.7)
-    parking(g, 30, 1, 46.5, 6.2, 0.8)
-    parking(g, 30, 7.4, 46.5, 12.6, 0.65)
-    for x, y in ((20, 2), (28.2, 2), (20, 7), (28.2, 7), (47.3, 13.4), (0.9, 14.4)):
-        tree(g, x, y, 5.2, "linden")
-    pylon(g, 24, 2.2)
+    x = gate_x(g, 4)
+    driveway(g, 4, 7.4, 0.6, 47.4, 2.0)
+    parking(g, 0.6, 0.2, 13.4 if x < 24 else 19, 5.2, 0.8)
+    parking(g, 0.6, 9.6, 17.6, 14.6, 0.7)
+    parking(g, 28.6 if x < 24 else 34.4, 0.2, 47.4, 5.2, 0.8)
+    parking(g, 30.4, 9.6, 47.4, 14.2, 0.65)
+    for u, y in ((20.6 if x > 24 else 23, 2), (25.2 if x > 24 else 27, 2), (19, 10.6), (29.2, 10.6), (47.3, 14.6), (0.9, 15.2)):
+        tree(g, u, y, 5.2, "linden")
+    pylon(g, 24.9 if x < 24 else 22.8, 2.0)
 
 
 @item(2, 2)
 def carshop(g, k):
     """Salon samochodowy."""
     lot(g, 2, 2, "pave")
-    b = (2, 9, 22.4, 22.6)
+    x = gate_x(g, 2)
+    driveway(g, 2, 6.8, 0.6, 23.4, 1.8)
+    b = (2, 9.4, 22.4, 22.6)
     white, fr = mat("seam", "#eceded", 1.4), mat("flat", "#3a4046", 0.4)
     gl = mat("glass", "#52788a", 2)
 
@@ -140,9 +144,9 @@ def carshop(g, k):
     flat_roof(g, b, 7.4, white, 0.5)
     rooftop(g, b, 7.4, 1.4)
     for i, c in enumerate(["#b3282d", "#e4e4e2", "#1f3f6b", "#24272b", "#d0a53a"]):
-        g.model("town-car" if i % 2 else "compact-hatchback", 3.4 + i * 4.2, 4.6, 25, 1, 0.03, c)
-    for x in (1, 8, 15, 23):
-        flag(g, x, 1.0, 0, 6.4)
+        g.model("town-car" if i % 2 else "compact-hatchback", (2.0 if x > 12 else 11.2) + i * 2.7, 2.6, 15, 1, 0.03, c)
+    for u in ((0.8, 7, 13.6, 23) if x > 12 else (1, 10.4, 17, 23.2)):
+        flag(g, u, 0.6, 0, 6.4)
 
 
 @item(2, 2)
@@ -175,8 +179,8 @@ def dairy(g, k):
     """Farma mleczna."""
     lot(g, 3, 3)
     r = g.r
-    g.rect(13, 0, 18, 18, 0.02, mat("soil", "#a08a68"))
-    g.rect(3, 13.5, 33, 18.5, 0.025, mat("concrete", "#aaa598", 4.0, 4.0))
+    g.rect(2, 13.2, 34, 19, 0.005, mat("concrete", "#aaa598", 4.0, 4.0))
+    driveway(g, 3, 16, 3, 27, 2.2)
     white, wood = mat("siding", "#ebe7da"), mat("wood", "#7c5c3c")
     b = (3, 19, 24, 32)  # długa obora
     walls(g, b, 0, lambda W: (W.quad(0, 0, W.w, 1.2, mat("concrete", "#b3aea2", 4.0, 4.0)), W.hole(0, 1.2, W.w, 4.6, 0.5, 1.9, W.w - 0.5, 3.6, white, 0.2),
@@ -192,12 +196,11 @@ def dairy(g, k):
     gable(g, h, 3.2, 2.6, mat("tiles", "#8c4a34"), pl, "y", 0.5)
     for x, y in ((27.5, 32.6), (31, 32.6)):
         tank(g, x, y, 1.4, 9.5, "#e4e7e7")
-    for i in range(3):
-        a = 21 + i * 4.2
+    for i in range(2):
+        a = 29 + i * 3.6
         g.cyl(a, 16.4, 0.6, 2.6, 0.95, mat("seam", "#dfe3e4", 0.8), n=16)
-    g.model("delivery-truck", 9, 15.6, 90, 1, 0.03, KEY)
     from kit import fence
-    for a in ((0.8, 0.8, 12.4, 0.8), (12.4, 0.8, 12.4, 12.8), (0.8, 12.8, 12.4, 12.8), (0.8, 0.8, 0.8, 12.8), (18.6, 0.8, 35.2, 0.8), (35.2, 0.8, 35.2, 12.8), (18.6, 12.8, 35.2, 12.8), (18.6, 0.8, 18.6, 12.8)):
+    for a in ((0.8, 0.8, 13.8, 0.8), (13.8, 0.8, 13.8, 12.8), (0.8, 12.8, 13.8, 12.8), (0.8, 0.8, 0.8, 12.8), (22.2, 0.8, 35.2, 0.8), (35.2, 0.8, 35.2, 12.8), (22.2, 12.8, 35.2, 12.8), (22.2, 0.8, 22.2, 12.8)):
         fence(g, *a, 1.1, "#b59a78", 1.5)
     for x, y in ((1.4, 34.4), (12, 34.8), (22, 34.6), (35, 34), (1.2, 17)):
         tree(g, x, y, r.uniform(6, 8.5))
@@ -222,6 +225,7 @@ def pump(g, x, y, rot=0):
 def oil(g, k):
     """Szyb naftowy: wieża, kiwony, zbiorniki."""
     lot(g, 3, 3, "gravel")
+    driveway(g, 3)
     m = mat("flat", "#c9cdcf", 0.45, 0.3)
     x, y, h, a = 11, 24, 30, 4.2
     n = 7
@@ -237,27 +241,28 @@ def oil(g, k):
             g.beam(c1[j], c1[(j + 1) % 4], 0.2, m)
     g.box(x - 5, y - 5, 0, x + 5, y + 5, 3, mat("seam", "#7b868b", 0.8), mat("flat", "#5c6468", 0.7))
     g.box(x - 1.6, y - 1.6, h, x + 1.6, y + 1.6, h + 1.6, key())
-    pump(g, 8, 8)
-    pump(g, 20, 8)
+    pump(g, 6, 11.4)
+    pump(g, 16, 11.4)
     for cx, cy, r, t in ((26, 29, 4.6, 7), (30.4, 19.4, 3.6, 7), (22.4, 19.6, 2.4, 5.5)):
         tank(g, cx, cy, r, t, "#d6d2c6")
         g.cyl(cx, cy, t - 1.5, t - 0.6, r + 0.05, key(), n=28)
-    for p, q in (((20, 9.4, 0.5), (26, 9.4, 0.5)), ((26, 9.4, 0.5), (30, 16, 0.5)), ((8, 9.6, 0.5), (8, 14, 0.5)), ((8, 14, 0.5), (22, 17, 0.5))):
+    for p, q in (((16, 12.8, 0.5), (26, 13.4, 0.5)), ((26, 13.4, 0.5), (30, 16, 0.5)), ((6, 12.8, 0.5), (6, 16, 0.5)), ((6, 16, 0.5), (22, 17, 0.5))):
         g.beam(p, q, 0.3, mat("flat", "#8d9599", 0.4))
-    o = (28, 3, 34, 9)
+    o = (28.4, 7.8, 34.4, 13)
     walls(g, o, 0, lambda W: W.windows(0, 3, 1, 2, mat("seam", "#d9dbd6", 0.7), mat("flat", "#3a4046", 0.5), (1.2, 1.3)))
     flat_roof(g, o, 3, mat("seam", "#d9dbd6", 0.7), 0.3)
-    parking(g, 17.5, 1, 26, 5.4, 0.5)
-    yard_edge(g, 3, 3, (12, 18))
+    parking(g, 20.4, 7.6, 28, 12.4, 0.6)
+    yard_edge(g, 3, 3)
 
 
 @item(4, 3)
 def chem(g, k):
     """Zakład tworzyw: kolumny, rury, zbiorniki."""
     lot(g, 4, 3, "concrete")
+    driveway(g, 4, wide=2.1)
     steel, pipe = mat("seam", "#c5cccf", 0.9), mat("flat", "#b8bfc2", 0.35, 0.5)
     hall(g, (2, 15, 20, 33), 8.5, mat("seam", "#c4cdd0", 0.7), None, "flat")
-    b = (2, 6.4, 12, 13)
+    b = (2, 7.4, 12, 13.4)
     walls(g, b, 0, lambda W: W.ribbon(0, 3.5, 3, mat("plaster", "#e6e4dc"), mat("flat", "#3a4046", 0.5), mat("glass", "#26343f", 1)))
     flat_roof(g, b, 10.5, mat("plaster", "#e6e4dc"), 0.7)
     rooftop(g, b, 10.5, 1)
@@ -283,18 +288,16 @@ def chem(g, k):
     for i in range(3):
         tank(g, 27 + i * 7, 14.4, 2.7, 7.5, "#dfe2e1")
     stack(g, 21.6, 33.4, 27, 1.0, "#a7a39a")
-    parking(g, 14, 1, 30, 5.6, 0.7)
-    g.model("delivery-truck", 17, 10.4, 90, 1, 0.03, KEY)
-    heap(g, 40, 6.6, 3.6, 2.2, "#dfe3e6")
-    for x, y in ((1.4, 2), (5, 2), (9, 2), (46.4, 2)):
-        tree(g, x, y, 6)
-    yard_edge(g, 4, 3, (30, 37))
+    parking(g, 13, 7.4, 24, 12.4, 0.7)
+    heap(g, 44.4, 9.6, 2.6, 1.9, "#dfe3e6")
+    yard_edge(g, 4, 3)
 
 
 @item(3, 3)
 def electro(g, k):
     """Fabryka telewizorów."""
     lot(g, 3, 3, "asphalt")
+    driveway(g, 3)
     white, fr = mat("seam", "#e6e7e4", 1.1), mat("flat", "#39434a", 0.4)
     b = (2.4, 14, 33.6, 33.4)
 
@@ -317,18 +320,17 @@ def electro(g, k):
         g.beam((26.4, 28, z), (29.6, 28, z), 0.12, fr)
     g.cyl(24, 29.5, 9, 11.4, 0.25, fr, n=10)
     g.cyl(24, 29.5, 11.4, 12.8, 0.4, mat("flat", "#eef0f0", 0.5), 2.3, 24, mat("flat", "#cfd5d8", 0.6))
-    parking(g, 2, 1.4, 21, 6.4, 0.75)
-    g.model("delivery-truck", 25, 9.4, 0, 1, 0.03, KEY)
-    g.model("delivery-truck", 30, 9.4, 0, 1, 0.03, KEY)
-    for x, y in ((22.6, 2), (34.8, 2), (1.2, 8), (1.2, 12)):
+    parking(g, 22, 7.8, 34.4, 12.8, 0.75)
+    for x, y in ((1.3, 9), (1.3, 12.4)):
         tree(g, x, y, 5.6)
-    yard_edge(g, 3, 3, (24, 33))
+    yard_edge(g, 3, 3)
 
 
 @item(5, 4)
 def carplant(g, k):
     """Fabryka samochodów: długa hala montażu, lakiernia, plac gotowych aut."""
     lot(g, 5, 4, "asphalt")
+    driveway(g, 5)
     wall, blue = mat("brick", "#a05b43"), mat("seam", "#c9d0d3", 0.9)
     hall(g, (2.5, 27, 46, 46), 9.5, wall, None, "saw")
     p = (46, 27, 57.6, 46)
@@ -343,25 +345,24 @@ def carplant(g, k):
     stack(g, 50, 24, 30, 1.2)
     stack(g, 54.4, 24, 30, 1.2)
     paints = ["#b3282d", "#e4e4e2", "#1f3f6b", "#24272b", "#d0a53a", "#4f6f5a", "#b9bcc0"]
-    g.rect(27, 2, 57, 21, 0.02, mat("concrete", "#a9a69e", 5.0, 5.0))
+    g.rect(27, 7.6, 58, 25.6, 0.02, mat("concrete", "#a9a69e", 5.0, 5.0))
     for row in range(3):  # gotowe auta czekające na odbiór
         for i in range(10):
-            if g.r.random() < 0.9:
-                g.model(["town-car", "compact-hatchback", "family-minivan"][row], 29 + i * 2.8, 5.2 + row * 6.2, 180, 1, 0.03, paints[(i + row * 3) % 7])
-    parking(g, 2, 2, 22, 7, 0.75)
-    parking(g, 2, 9, 22, 14, 0.6)
-    g.model("flatbed-delivery-lorry", 25, 12, 0, 1, 0.03, KEY)
+            if g.r.random() < 0.9 and (row < 2 or i < 7):
+                g.model(["town-car", "compact-hatchback", "family-minivan"][row], 29 + i * 2.8, 10.6 + row * 6, 180, 1, 0.03, paints[(i + row * 3) % 7])
+    parking(g, 2, 8.4, 24, 13.4, 0.75)
     for x in (4, 11, 18):
         flag(g, x, 16, 0, 8)
-    for x, y in ((1.2, 16), (24, 1.6), (58.6, 23), (58.8, 1.4)):
+    for x, y in ((1.3, 16), (1.3, 24.5)):
         tree(g, x, y, 6)
-    yard_edge(g, 5, 4, (23, 28))
+    yard_edge(g, 5, 4)
 
 
 @item(3, 2)
 def packer(g, k):
     """Pakowalnia: niska hala z rampami, przy których stoją ciężarówki."""
     lot(g, 3, 2, "asphalt")
+    driveway(g, 3, 4.4)
     wall, base, dark = mat("seam", "#dfe2df", 0.6), mat("concrete", "#a9a59b", 3.0, 3.0), mat("flat", "#2b3033", 0.7)
     b = (2, 10.5, 34, 22.6)
     dock = mat("seam", "#8f989c", 0.35)
@@ -388,10 +389,6 @@ def packer(g, k):
     tank(g, 31, 8.0, 1.1, 5.5, "#dfe4e6")
     white = mat("flat", "#d9d9d4", 0.8)
     for i in range(7):
-        g.rect(1.9 + i * 5.2, 1.6, 2.05 + i * 5.2, 9.6, 0.03, white)
-    g.model("boxy-delivery-van", 11.2, 6.4, 0, 1.15, 0.03, KEY)
-    g.model("delivery-truck", 21.6, 6.2, 0, 1.1, 0.03, KEY)
-    for x, y in ((28.4, 8.7), (29.3, 7.4)):
+        g.rect(1.9 + i * 5.2, 7.2, 2.05 + i * 5.2, 9.6, 0.03, white)
+    for x, y in ((28.4, 8.7), (26.6, 8.9), (13.4, 8.8), (8.4, 8.8)):
         g.model("material-pallet", x, y, 10, 1.1)
-    for x in (1, 35):
-        tree(g, x, 1.2, 5.5)
