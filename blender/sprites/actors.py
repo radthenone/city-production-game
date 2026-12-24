@@ -9,6 +9,7 @@ import math
 import os
 
 import bpy
+import bmesh
 import studio
 from firms import KEY
 from kit import Mesh, lin, mat, walls
@@ -214,6 +215,46 @@ turntable("tram", advert("tram", [("city-tram", None, -4.5, 1.08), ("city-tram",
 turntable("garbage", model("garbage-truck"), 8, height=3.6)
 turntable("truck_small", model("boxy-delivery-van", KEY), 6, height=3.0)
 turntable("truck_big", model("flatbed-delivery-lorry", KEY), 7.5, height=3.2)
+turntable("truck_mid", lambda: [(studio.livery("delivery-truck", KEY, 0.62), Matrix.Translation((0, 0, 0.03)))], 6, height=2.8)
+
+
+def tractor_unit():
+    """Ciągnik siodłowy: szoferka skrzyniowej ciężarówki na skróconej ramie."""
+    me = studio.tinted("flatbed-delivery-lorry", KEY).copy()
+    bm = bmesh.new()
+    bm.from_mesh(me)
+    gone = [f for f in bm.faces if f.calc_center_median().y > -1.75 and f.calc_center_median().z > 0.88]
+    bmesh.ops.delete(bm, geom=gone, context="FACES")
+    for v in bm.verts:
+        if v.co.y > -1.5:
+            v.co.y = -1.5 + (v.co.y + 1.5) * 0.6
+    bm.to_mesh(me)
+    bm.free()
+    return [(me, Matrix.Translation((0, 0.9, 0.03)))]
+
+
+turntable("semi", tractor_unit, 5.4, height=3.2)
+turntable("trailer", lambda: [(studio.livery("box-trailer", KEY, 1.2), Matrix.Translation((0, 0, 0.03)) @ Matrix.Diagonal((1.05, 0.8, 0.92, 1)))], 11.3, height=3.8)
+
+# modele z fabryki samochodów i własne wagony, wszystko w kolorze firmy
+for name, m, L, H in (("mini", "hatchback-80s", 4.2, 1.7), ("sedan", "boxy-sedan-70s", 4.9, 1.6), ("kombi", "station-wagon-70s", 5.1, 1.7), ("suv", "family-crossover-suv", 4.6, 2.4),
+                      ("pickup", "ranger-pickup-truck", 4.9, 2.1), ("van", "kei-van", 3.9, 2.4), ("sport", "wedge-coupe-80s", 4.5, 1.4)):
+    k = 1.2 if name == "van" else 1.0
+    turntable(f"auto_{name}", lambda: [(studio.tinted(m, KEY), Matrix.Translation((0, 0, 0.03)) @ Matrix.Scale(k, 4))], L, height=H)
+for name, m, L, low in (("hopper", "hopper-wagon", 7, 1.15), ("van", "covered-goods-van", 6.5, 1.15), ("open", "open-goods-wagon", 6, 1.25), ("tank", "tank-wagon", 6.2, 1.3)):
+    turntable(f"own_{name}", lambda: [(studio.livery(m, KEY, low), Matrix.Translation((0, 0, 0.08)))], L, height=4.2)
+
+
+def container(g, y0=-3.05, z=0.0):
+    """Kontener 20 stóp w kolorze firmy."""
+    g.box(-1.22, y0, z, 1.22, y0 + 6.1, z + 2.6, mat("seam", KEY, 0.3))
+    for y in (y0 - 0.02, y0 + 5.98):
+        for x in (-1.24, 1.1):
+            g.box(x, y, z, x + 0.14, y + 0.14, z + 2.62, mat("flat", "#f0ece2", 0.6))
+
+
+turntable("own_box", lambda: model("flatbed-wagon", z=0.08)() + [(built(lambda g: container(g))()[0][0], Matrix.Translation((0, 0, 1.75)))], 9, height=4.6)
+turntable("container", built(container), 6.1, height=2.7)
 turntable("tractor", model("compact-tractor"), 2.8, height=2.1)
 turntable("loco_steam", model("tender-steam-locomotive", z=0.08), 12, height=4.6)
 turntable("loco_diesel", model("mainline-diesel-locomotive", z=0.08), 16, height=4.6)

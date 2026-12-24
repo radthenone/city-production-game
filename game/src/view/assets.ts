@@ -92,7 +92,20 @@ export class Thumbs {
       const sp = atlas.sprites[`${s}_0`];
       if (sp) cut(s, 480, 240, sp.box, 0.94);
     }
-    for (const [name, s] of Object.entries(atlas.sheets)) if (/^(truck|loco|bus$|tram$)/.test(name)) cut(name, 180, 90, s.frames[0]!, 0.94);
+    for (const [name, s] of Object.entries(atlas.sheets)) if (/^(truck|semi|auto|own|bus$|tram$)/.test(name)) cut(name, 180, 90, s.frames[0]!, /^auto/.test(name) ? 0.8 : 0.94);
+    // ciągnik razem z naczepą, ustawioną 7,6 m za nim
+    const [cab, trailer] = [atlas.sheets.semi?.frames[0], atlas.sheets.trailer?.frames[0]];
+    const both = this.raw.get('semi')?.getContext('2d');
+    if (!cab || !trailer || !both) return;
+    const [dx, dy] = [(-7.6 / 12) * 96, (-7.6 / 12) * 48];
+    const [x0, y0] = [Math.min(cab[5], trailer[5] + dx), Math.min(cab[6], trailer[6] + dy)];
+    const w = Math.max(cab[5] + cab[3], trailer[5] + dx + trailer[3]) - x0;
+    const h = Math.max(cab[6] + cab[4], trailer[6] + dy + trailer[4]) - y0;
+    const k = Math.min(172 / w, 86 / h);
+    both.clearRect(0, 0, 180, 90);
+    for (const [f, ox, oy] of [[trailer, dx, dy], [cab, 0, 0]] as const) {
+      both.drawImage(images.atlas[f[0]]!, f[1] * q, f[2] * q, f[3] * q, f[4] * q, (180 - w * k) / 2 + (f[5] + ox - x0) * k, (90 - h * k) / 2 + (f[6] + oy - y0) * k, f[3] * k, f[4] * k);
+    }
   }
 
   get(name: string, color = '#8b9298'): string {

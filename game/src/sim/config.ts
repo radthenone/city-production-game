@@ -3,7 +3,8 @@ import type { AdKind, CityKind, SiteType } from '../world/catalog';
 
 export type Product = 'grain' | 'milk' | 'wood' | 'coal' | 'ore' | 'oil' | 'steel' | 'plastic' | 'bread' | 'furniture' | 'tools' | 'tv' | 'car';
 export type Retail = 'bread' | 'milk' | 'furniture' | 'tools' | 'tv' | 'car';
-export type VehicleKind = 'truck_small' | 'truck_big' | 'loco_steam' | 'loco_diesel';
+export type VehicleKind = 'van' | 'truck_small' | 'truck_mid' | 'truck_big' | 'semi' | 'wagon';
+export type CarModel = 'mini' | 'sedan' | 'kombi' | 'van' | 'pickup' | 'suv' | 'sport';
 
 export const PRODUCTS: Record<Product, { name: string; export: number; color: string }> = {
   grain: { name: 'Zboże', export: 210, color: '#d9a93a' },
@@ -120,16 +121,53 @@ export interface VehicleDef {
   capacity: number;
   speed: number; // m/s
   upkeep: number;
+  /** Wagon jeździ w ogólnych pociągach, a nie sam. */
   rail: boolean;
-  wagons: number;
 }
 export const VEHICLES: Record<VehicleKind, VehicleDef> = {
-  truck_small: { name: 'Furgon', price: 18_000, capacity: 20, speed: 27, upkeep: 18, rail: false, wagons: 0 },
-  truck_big: { name: 'Ciężarówka', price: 42_000, capacity: 44, speed: 24, upkeep: 34, rail: false, wagons: 0 },
-  loco_steam: { name: 'Parowóz', price: 120_000, capacity: 110, speed: 34, upkeep: 110, rail: true, wagons: 3 },
-  loco_diesel: { name: 'Lokomotywa spalinowa', price: 290_000, capacity: 200, speed: 46, upkeep: 190, rail: true, wagons: 4 },
+  van: { name: 'Dostawczak', price: 11_000, capacity: 11, speed: 31, upkeep: 11, rail: false },
+  truck_small: { name: 'Furgon', price: 18_000, capacity: 20, speed: 27, upkeep: 18, rail: false },
+  truck_mid: { name: 'Ciężarówka zabudowana', price: 29_000, capacity: 31, speed: 25, upkeep: 26, rail: false },
+  truck_big: { name: 'Ciężarówka', price: 42_000, capacity: 44, speed: 24, upkeep: 34, rail: false },
+  semi: { name: 'Ciągnik z naczepą', price: 76_000, capacity: 80, speed: 23, upkeep: 56, rail: false },
+  wagon: { name: 'Własny wagon', price: 26_000, capacity: 40, speed: 40, upkeep: 9, rail: true },
 };
 export const VEHICLE_KINDS = Object.keys(VEHICLES) as VehicleKind[];
+
+/** Ogólne pociągi: jeżdżą po stałych liniach, a firmy doczepiają do nich swoje wagony. */
+export const TRAIN = { speed: 40, dwell: 5, cars: 9, every: 2600, fee: 8 }; // m/s, s postoju, najwięcej wagonów firm, m między pociągami, zł za tonę i kilometr
+export const WAGONS_MAX = 6; // tyle wagonów można kupić na jedną trasę naraz
+export type WagonType = 'hopper' | 'van' | 'open' | 'tank' | 'box';
+export const WAGON_OF: Record<Product, WagonType> = {
+  grain: 'hopper', coal: 'hopper', ore: 'hopper', wood: 'open', steel: 'open', car: 'open', oil: 'tank', milk: 'tank', bread: 'van', furniture: 'van', tools: 'box', plastic: 'box', tv: 'box',
+};
+export const WAGON_LENGTH: Record<WagonType, number> = { hopper: 7, van: 6.5, open: 6, tank: 6.2, box: 9 };
+
+export interface CarDef {
+  name: string;
+  /** Cena względem zwykłej ceny samochodu. */
+  value: number;
+  /** Ile blachy i plastiku idzie na tonę względem zwykłego auta. */
+  material: number;
+  /** Tempo produkcji. */
+  pace: number;
+  design: number; // zł za projekt
+  taste: Partial<Record<CityKind, number>>; // gdzie klienci chcą go bardziej albo mniej; bez wpisu 1
+  text: string;
+}
+export const CARS: Record<CarModel, CarDef> = {
+  mini: { name: 'Miejskie', value: 0.84, material: 0.8, pace: 1.25, design: 40_000, taste: { capital: 1.1, tech: 1.15, farming: 0.85 }, text: 'Małe i tanie. Najszybciej schodzi z taśmy.' },
+  sedan: { name: 'Sedan', value: 1, material: 1, pace: 1, design: 60_000, taste: { capital: 1.15, port: 1.15, resort: 1.1 }, text: 'Zwykłe auto dla każdego.' },
+  kombi: { name: 'Kombi', value: 1.08, material: 1.08, pace: 0.96, design: 80_000, taste: { mining: 1.4, industry: 1.35, forest: 1.2, capital: 0.95, resort: 0.9 }, text: 'Rodzinne, z dużym bagażnikiem.' },
+  van: { name: 'Bus', value: 1.04, material: 0.98, pace: 1.02, design: 75_000, taste: { industry: 1.4, port: 1.35, farming: 1.1, resort: 0.75, capital: 0.95 }, text: 'Dla rzemieślników i dużych rodzin.' },
+  pickup: { name: 'Pickup', value: 1.14, material: 1.15, pace: 0.94, design: 95_000, taste: { farming: 1.7, forest: 1.6, mining: 1.35, capital: 0.6, tech: 0.75, resort: 0.8 }, text: 'Do pracy w polu, w lesie i na budowie.' },
+  suv: { name: 'Terenowe', value: 1.32, material: 1.28, pace: 0.84, design: 150_000, taste: { resort: 1.35, tech: 1.3, forest: 1.15, capital: 1.1, mining: 0.75 }, text: 'Duże i drogie. Lubią je turyści i inżynierowie.' },
+  sport: { name: 'Sportowe', value: 1.85, material: 1.2, pace: 0.6, design: 260_000, taste: { capital: 1.25, resort: 1.4, tech: 1.15, farming: 0.4, mining: 0.45, industry: 0.6, forest: 0.5, port: 0.8 }, text: 'Najdroższe. Powstaje powoli, ale zarabia najwięcej.' },
+};
+export const CAR_IDS = Object.keys(CARS) as CarModel[];
+export const DESIGN_DAYS = 40;
+/** Odświeżenie modelu kosztuje tę część projektu, a można je zrobić po pół roku. */
+export const FACELIFT = { cost: 0.45, after: 180 };
 
 /** perHead: tony dziennie na mieszkańca w całym mieście, razem z konkurencją. */
 export const RETAIL: Record<Retail, { ref: number; perHead: number; weight: number }> = {

@@ -20,6 +20,8 @@ interface Car {
   /** Pojazd miejskiej linii: miejsce na reklamę i miasto. */
   line?: { spot: string; city: number };
   pause: number;
+  /** Auto z fabryki którejś firmy ma jej kolor. */
+  color?: string;
 }
 interface Walker {
   look: number;
@@ -73,6 +75,8 @@ export class Ambient {
   private readonly ships: Ship[] = [];
   private readonly turns = new Map<string, Path>();
   private emit = 0;
+  /** Losuje samochód firmy sprzedany w mieście; null = zwykłe auto. */
+  brand: (city: number, r: number) => { model: string; color: string } | null = () => null;
 
   constructor(private readonly map: MapData, private readonly atlas: Atlas, private readonly scene: Scene) {
     const n = map.n;
@@ -234,8 +238,9 @@ export class Ambient {
       const dout = this.choose(...t, din);
       if (dout < 0 || this.cars.some((c) => c.x === t[0] && c.y === t[1] && c.din === din)) continue;
       const path = this.tilePath(din, dout);
-      const sheet = map.street[q] ? CARS[Math.floor(Math.random() * CARS.length)]! : CARS[Math.floor(Math.random() * 10)]!;
-      this.cars.push({ sheet, x: t[0], y: t[1], din, dout, s: Math.random() * path.length, speed: 8 + Math.random() * 4, path, wait: 0, pause: 0 });
+      const own = map.street[q] ? this.brand(map.street[q]! - 1, Math.random()) : null;
+      const sheet = own ? `auto_${own.model}` : map.street[q] ? CARS[Math.floor(Math.random() * CARS.length)]! : CARS[Math.floor(Math.random() * 10)]!;
+      this.cars.push({ sheet, x: t[0], y: t[1], din, dout, s: Math.random() * path.length, speed: 8 + Math.random() * 4, path, wait: 0, pause: 0, ...(own && { color: own.color }) });
     }
     for (let k = 0; k < 24 && this.walkers.length < walkMax; k++) {
       const t = pickTile();
@@ -279,7 +284,7 @@ export class Ambient {
     w.t = 0;
   }
 
-  update(dt: number, view: View, working: (site: string) => number, smoke: { x: number; y: number }[]): void {
+  update(dt: number, view: View, working: (site: string) => number, smoke: { x: number; y: number }[], trucks: { x: number; y: number; heading: number; speed: number }[] = []): void {
     if (this.seen !== this.scene.version) {
       this.seen = this.scene.version;
       this.openLines();
@@ -297,7 +302,25 @@ export class Ambient {
       else lanes.set(k, [c]);
     }
     const gone = new Set<Car>();
+    const near = trucks.filter((t) => {
+      const [X, Y] = [px(t.x / TILE, t.y / TILE), py(t.x / TILE, t.y / TILE)];
+      return X > view.x0 - 300 && X < view.x1 + 300 && Y > view.y0 - 300 && Y < view.y1 + 300;
+    });
+    /** Szybsza ciężarówka firmy tuż za autem na tym samym pasie. */
+    const pushed = (c: Car): number => {
+      const p = c.path.at(c.s);
+      const [x, y] = [c.x * TILE + p.x, c.y * TILE + p.y];
+      for (const t of near) {
+        const [dx, dy] = [x - t.x, y - t.y];
+        const [cos, sin] = [Math.cos(t.heading), Math.sin(t.heading)];
+        const along = dx * cos + dy * sin;
+        if (along > -2 && along < 24 && Math.abs(dy * cos - dx * sin) < 1.6 && Math.cos(p.heading - t.heading) > 0.5) return t.speed;
+      }
+      return 0;
+    };
     for (const c of all) {
+      const push = near.length ? pushed(c) : 0;
+      if (push) c.pause = 0;
       if (c.pause > 0) {
         c.pause -= dt;
         continue;
@@ -310,9 +333,9 @@ export class Ambient {
       const ny = c.y + DIRS[c.dout]![1];
       if (c.s > c.path.length - gap) for (const o of lanes.get(lane(nx, ny, c.dout)) ?? []) if (o !== c && o.s + c.path.length - c.s < gap) free = false;
       c.wait = free ? 0 : c.wait + dt;
-      if (!free && c.wait < 5) continue;
+      if (!free && !push && c.wait < 5) continue;
       const s0 = c.s;
-      c.s += c.speed * dt * (c.din === c.dout ? 1 : 0.7);
+      c.s += Math.max(push * 1.05, c.speed * (c.din === c.dout ? 1 : 0.7)) * dt;
       if (c.line && s0 < 6 && c.s >= 6 && this.stops.has(c.y * n + c.x)) c.pause = 1.8;
       if (c.s < c.path.length) continue;
       const out = c.line ? this.follow(nx, ny, { ...c, din: c.dout }) : this.choose(nx, ny, c.dout);
@@ -374,7 +397,7 @@ export class Ambient {
     for (const c of this.cars) {
       const p = c.path.at(c.s);
       const sh = sheets[c.sheet];
-      if (sh) this.scene.frame(sh, list, c.x * TILE + p.x, c.y * TILE + p.y, p.heading, 1, undefined, 0, c.sheet === 'truck_small' ? PLAIN : null);
+      if (sh) this.scene.frame(sh, list, c.x * TILE + p.x, c.y * TILE + p.y, p.heading, 1, undefined, 0, c.color ? tint(c.color) : c.sheet === 'truck_small' ? PLAIN : null);
     }
     const people = sheets.people;
     if (people && view.zoom >= 0.42) for (const w of this.walkers) {

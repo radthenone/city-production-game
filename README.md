@@ -26,7 +26,9 @@ Testy: `npm test`. Wersja do wgrania na serwer: `npm run build` (katalog `game/d
 - Menu firmy: punkty, finanse, ranking konkurencji, udziały w rynku, towary, transport i cele.
 - Miasta mają funkcje (stolica, portowe, przemysłowe, górnicze, rolnicze, leśne, uniwersyteckie, uzdrowisko), które zmieniają wydajność zakładów i popyt.
 - Trzynaście towarów, między innymi mleko, pieczywo, meble, narzędzia, telewizory z plastiku i blachy oraz samochody, które sprzedają tylko salony.
-- Port skupuje towary na eksport i sprowadza surowce. Pociągi kursują między stacjami miast.
+- Port skupuje towary na eksport i sprowadza surowce.
+- Ogólne pociągi jeżdżą po stałych liniach i łączą wszystkie miasta. Firmy doczepiają do nich własne wagony w swoim kolorze. Na drogach do wyboru jest pięć pojazdów, od dostawczaka po ciągnik z naczepą.
+- Siedem modeli samochodów do zaprojektowania. Każdy ma inną cenę, zużycie blachy i miasta, w których się podoba, a z czasem się starzeje. Sprzedane auta jeżdżą po ulicach w kolorze firmy.
 - Małe sklepy, supermarkety, domy handlowe, centra handlowe i salony samochodowe. Klienci wybierają według ceny i wielkości sklepu.
 - Miasta rosną razem z centralami i zaopatrzeniem, aż do największej powierzchni: widać wykopy i rusztowania, przybywa ulic, domów, wieżowców, sklepów i centrów handlowych.
 - Po ulicach jeżdżą auta, autobusy i tramwaje, chodzą ludzie, a w większych miastach są wejścia do metra.
@@ -63,7 +65,7 @@ Pojedynczy budynek: `render_all.py build/obrazki --only tenement1 --force`, a po
 | `blender/sprites/inside.py` | meble, maszyny, ściany, podłogi i ludzie do wnętrz |
 | `blender/sprites/studio.py` | światło, kamera i skala wspólne dla wszystkich obrazków |
 | `game/src/world/` | generator świata |
-| `game/src/sim/` | ekonomia i transport, bez grafiki; liczby gry są w `config.ts`, decyzje konkurentów w `rivals.ts`, wyposażenie wnętrz w `room.ts` |
+| `game/src/sim/` | ekonomia i transport, bez grafiki; liczby gry są w `config.ts`, decyzje konkurentów w `rivals.ts`, wyposażenie wnętrz w `room.ts`, pociągi w `trains.ts` |
 | `game/src/view/` | rysowanie mapy (WebGL 2), ruch uliczny, przechodnie, statki |
 | `game/src/ui/` | interfejs |
 

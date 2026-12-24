@@ -1,5 +1,5 @@
 // Decyzje firm konkurencyjnych. Grają według tych samych zasad co gracz: kupują, wożą i sprzedają za własne pieniądze.
-import { AD_DAYS, HQ, IMPORTS, LOAN_MAX, RETAIL, RETAIL_IDS, SITES, VEHICLES, type Product, type Retail, type VehicleKind } from './config';
+import { AD_DAYS, HQ, CARS, CAR_IDS, IMPORTS, LOAN_MAX, RETAIL, RETAIL_IDS, SITES, VEHICLES, type Product, type Retail, type CarModel, type VehicleKind } from './config';
 import type { Works } from '../world/catalog';
 import { total, type Company, type Route, type Sim, type Vehicle } from './sim';
 
@@ -17,8 +17,9 @@ interface Plan {
 const van = (sim: Sim, c: Company, from: string, to: string): VehicleKind => {
   const far = sim.far(from, to);
   const flow = sim.rate(from);
-  if (c.money > 700_000 && far > 1200 && flow > 3 && sim.place(from).city !== sim.place(to).city) return 'loco_steam';
-  return c.money > 180_000 && (far > 900 || flow > 2.5) ? 'truck_big' : 'truck_small';
+  if (c.money > 260_000 && far > 1000 && flow > 1.7 && sim.place(from).city !== sim.place(to).city) return 'wagon';
+  if (c.money > 500_000 && flow > 4) return 'semi';
+  return c.money > 180_000 && (far > 900 || flow > 2.5) ? 'truck_big' : c.money > 140_000 && flow > 2 ? 'truck_mid' : 'truck_small';
 };
 
 export function think(sim: Sim, c: Company): void {
@@ -28,6 +29,7 @@ export function think(sim: Sim, c: Company): void {
   supply(sim, c);
   office(sim, c);
   adverts(sim, c);
+  cars(sim, c);
   if (!sim.hasRoom(c.id)) return;
   if (c.money > 60_000 && expand(sim, c)) return;
   chain(sim, c);
@@ -45,6 +47,25 @@ function office(sim: Sim, c: Company): void {
   if (c.money < HQ[3]!.price * 1.4) return;
   const spot = sim.map.places.filter((p) => p.type === 'hqbig' && sim.site(p.id).owner < 0).sort((a, b) => sim.far(c.hq!, a.id) - sim.far(c.hq!, b.id))[0];
   if (spot && c.money > sim.hqPrice(spot.id) + RESERVE * 2) sim.buyHq(spot.id, c.id);
+}
+
+/** Firma z fabryką aut projektuje modele, które najlepiej pasują do miast z jej salonami, i odświeża stare. */
+function cars(sim: Sim, c: Company): void {
+  const plants = sim.sitesOf(c.id).filter((p) => p.type === 'carplant');
+  if (!plants.length) return;
+  const cities = sim.sitesOf(c.id).filter((p) => p.type === 'carshop').map((p) => p.city);
+  const gain = (m: CarModel) => CARS[m].value * CARS[m].pace * (cities.length ? cities.reduce((a, q) => a + sim.appeal(m, q, c.id), 0) / cities.length : 1);
+  const best = (list: CarModel[]) => list.sort((a, b) => gain(b) - gain(a));
+  const ready = best(CAR_IDS.filter((m) => sim.carReady(m, c.id)));
+  plants.forEach((p, i) => {
+    const m = ready[i % ready.length];
+    if (m && sim.site(p.id).model !== m) sim.setModel(p.id, m, c.id);
+  });
+  const busy = CAR_IDS.some((m) => c.designs[m] !== undefined && !sim.carReady(m, c.id));
+  if (busy || c.money < 150_000) return;
+  const next = best(CAR_IDS.filter((m) => c.designs[m] === undefined))[0];
+  if (next && ready.length <= plants.length && gain(next) > gain(ready[0]!) && c.money > CARS[next].design * 3) sim.design(next, c.id);
+  else if (ready[0] && sim.carAge(ready[0], c.id)! > 700) sim.design(ready[0], c.id);
 }
 
 /** Reklama tam, gdzie sklepy firmy mają dość duży obrót, żeby się zwróciła. */
@@ -93,15 +114,17 @@ function deliveries(sim: Sim, c: Company): void {
       .filter((q) => q.id !== from && sim.def(q.id).accepts.includes(product) && fill(q.id, product) < 0.45)
       .map((q) => ({ id: q.id, w: (1 + busy.filter((v) => v.to === q.id).length) * (400 + sim.far(from, q.id)) * (0.3 + fill(q.id, product)) }))
       .sort((a, b) => a.w - b.w)[0]?.id;
+  // firma pod kreską nie dokupuje aut bez końca
+  const enough = (more: number) => fleet.length + more >= 3 + mine.length * 3 && total(c.lastMonth) < 0;
   let bought = 0;
   for (const f of mine) {
     const recipe = sim.def(f.id).recipe;
     if (!recipe) continue;
     const mineOut = fleet.filter((v) => v.from === f.id);
-    if (fill(f.id, recipe.out) > (mineOut.length ? 0.55 : 0) && mineOut.length < 5 && bought < 2) {
+    if (fill(f.id, recipe.out) > (mineOut.length ? 0.55 : 0) && mineOut.length < 5 && bought < 2 && !enough(bought)) {
       const to = goal(f.id, recipe.out, mineOut) ?? (mineOut.length ? undefined : 'port');
       const kind = to && van(sim, c, f.id, to);
-      if (to && kind && c.money > VEHICLES[kind].price + RESERVE && sim.buyVehicle(kind, { from: f.id, to, product: recipe.out }, c.id)) bought++;
+      if (to && kind && c.money > VEHICLES[kind].price * (kind === 'wagon' ? 3 : 1) + RESERVE && sim.buyVehicle(kind, { from: f.id, to, product: recipe.out }, c.id, 3)) bought++;
     }
   }
   for (const v of fleet) {
@@ -150,7 +173,7 @@ function expand(sim: Sim, c: Company): boolean {
     if (lying > 0.4 || (st.running > 0.8 && sales < sim.rate(f.id) * 0.6)) {
       const shop = bestShop(sim, c, p, f.id);
       if (shop && sim.def(shop).price + VEHICLES.truck_small.price + RESERVE < c.money && sim.buySite(shop, c.id)) {
-        sim.buyVehicle(van(sim, c, f.id, shop), { from: f.id, to: shop, product: p }, c.id);
+        sim.buyVehicle(van(sim, c, f.id, shop), { from: f.id, to: shop, product: p }, c.id, 2);
         return true;
       }
     } else if (st.running > 0.9 && sales > sim.rate(f.id) * 0.8) {
