@@ -1,19 +1,22 @@
 # Wnętrza i farma z bliska
 
-Do każdego własnego punktu można wejść. Sklepy i zakłady to sala z dwiema ścianami, farma to podwórze i pola na zewnątrz.
+Do każdego własnego punktu można wejść. Sklep to sala z dwiema ścianami, zakład to hale: magazynowa i produkcyjna, a farmy ogląda się od zewnątrz.
 
 ## Układ sali
 
 - Pole wnętrza ma 1 m, a tylny narożnik to (0, 0). Drzwi wejściowe są w lewej ścianie, drzwi zaplecza w tylnej.
 - Startowe układy są ręcznie ułożone w `PLANS` (`sim/room.ts`): lista `[rodzaj, x, y, obrót]`. Wyższy poziom dodaje kolejny odcinek sali.
+- Zakłady buduje `works()`: każdy poziom to para hal tej samej szerokości. Z tyłu, do linii `STORE_DEPTH`, jest magazyn z regałami i paletami, z przodu maszyny jednej linii. `hasHalls` mówi, które punkty tak wyglądają.
+- Farma mleczna to obora ze stanowiskami udojowymi i karmidłami oraz jedno pastwisko na poziom.
 - Obrót 0 to front w stronę +y, dalej 1 to +x, 2 to −y, 3 to −x.
 - Przedmiot działa tylko wtedy, gdy ktoś może do niego dojść (`usable`). Testy pilnują, żeby startowe układy były całe dostępne.
 
 ## Rysowanie
 
-- `view/inside.ts` rysuje salę, `view/yard.ts` farmę. Regały mają obrazki pełne, do połowy i puste, zależnie od zapasu w magazynie punktu.
+- `view/inside.ts` rysuje salę, `view/yard.ts` farmę, `view/pasture.ts` pastwiska z krowami, a `view/lift.ts` prowadzi wózek widłowy między regałami a paletami. Gdy gracz zastawi alejkę, wózka nie ma. Regały mają obrazki pełne, do połowy i puste, zależnie od zapasu w magazynie punktu.
+- To, w czym zakład trzyma towar (kartony, beczki, kręgi blachy, węgiel), wybiera `skin` w `view/art.ts`. Regały i palety też mają obrazki pełne, do połowy i puste.
 - Nie każdy styl ściany ma każdy rodzaj kawałka. Rysuj ściany przez `wallArt` (`view/art.ts`), które w razie braku bierze zwykłą ścianę albo okno.
-- Obrazki są podzielone na grupy (`hall`, `shop`, `cars`, `works`, `farm`), a `view/art.ts` pobiera tylko te, które są potrzebne w danym budynku. Na telefonie oszczędza to pamięć.
+- Obrazki są podzielone na grupy (`hall`, `shop`, `cars`, `works`, `farm`, `cows`), a `view/art.ts` pobiera tylko te, które są potrzebne w danym budynku. Na telefonie oszczędza to pamięć.
 - Farma ma trzy kwadratowe pola 12 na 12 m. Każde ma własny zegar prac: orka, wzrost, zbiór.
 
 ## Ludzie
@@ -24,7 +27,7 @@ Do każdego własnego punktu można wejść. Sklepy i zakłady to sala z dwiema 
 
 ## Nowy przedmiot
 
-1. Model w `blender/sprites/inside.py` albo `shop.py`, potem render i `pack_inside.py`.
+1. Model w `blender/sprites/inside.py`, `shop.py` albo `store.py` (magazyn i obora), potem render i `pack_inside.py`.
 2. Obrazek do okna: `inside.py --icons`, potem `pack_icons.py`.
 3. Wpis w `ITEMS` (`sim/room.ts`) i miejsce w `PLANS`.
 4. Grupa obrazków w `pack_inside.py`, jeśli nazwa nie pasuje do żadnej istniejącej.

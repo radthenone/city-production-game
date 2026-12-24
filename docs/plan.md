@@ -8,10 +8,11 @@ Każda część to osobny PR i nowa wersja do zagrania. Po skończeniu przenieś
 - Farmy z ludźmi i maszynami, mleczarnie, pakowalnie, liczba odbiorców zależna od poziomu.
 - Kwadratowe pola i linie produkcyjne według poziomu, nowe towary, wnętrza i ludzie zrobieni od nowa.
 - Przeładunek: suwnice, rampy z cofającymi ciężarówkami, tragarze, wózki widłowe i palety w kolorach firm.
+- Hale produkcyjne i magazynowe w każdym zakładzie, po parze na poziom; farma mleczna z oborą i pastwiskami.
 
 ## Dalej, w tej kolejności
 
-1. **Farma mleczna** na zewnątrz jak farma: obora z karmidłem i dojarkami obok pastwisk z krowami, rośnie z poziomem. **Fabryka narzędzi**: hala produkcyjna i magazynowa według poziomów, dużo więcej wyrobów (jak w markecie budowlanym).
+1. **Więcej wyrobów** w fabryce narzędzi (jak w markecie budowlanym), w fabryce elektroniki i w zakładzie chemicznym.
 2. **Układ sklepów** bardziej prawdziwy: rząd kas przy wejściu, równe alejki, pełne ściany.
 3. **Branże jak w Capitalism.** Hodowla świń, bydła i owiec, ubojnia, zakłady mięsne, wełna i ubrania, elektronika i inne.
 4. **Handel jak w Capitalism.** Mały sklep wystawia półki. Supermarket może się wyspecjalizować (meble, budowlany, spożywczy, odzież). Centrum handlowe jest od razu duże, a wykupuje się w nim jeden lub kilka lokali. Licytacje punktów wystawionych przez konkurentów i oferty wykupu, na które mogą się zgodzić.

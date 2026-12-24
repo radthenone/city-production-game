@@ -13,7 +13,7 @@ Vite i TypeScript bez frameworka. Mapa to własny renderer WebGL 2, wnętrza to 
 | `game/src/view/scene.ts`, `gl.ts`, `town.ts` | co i w jakiej kolejności narysować na mapie, rosnące miasta |
 | `game/src/view/ambient.ts`, `fleet.ts`, `flight.ts`, `farm.ts` | ruch uliczny, przechodnie, statki, pojazdy firm, samolot, praca na polach |
 | `game/src/view/cranes.ts`, `freight.ts` | przeładunek: suwnice w porcie; ciężarówki pod rampami, tragarze i wózki w porcie, na lotnisku i stacjach |
-| `game/src/view/inside.ts`, `yard.ts`, `crowd.ts`, `art.ts` | wnętrza i farma z bliska: [wnetrza.md](wnetrza.md) |
+| `game/src/view/inside.ts`, `yard.ts`, `pasture.ts`, `lift.ts`, `crowd.ts`, `art.ts` | wnętrza i farma z bliska: [wnetrza.md](wnetrza.md) |
 | `game/src/ui/` | pasek, panele, okna firmy, formularz założenia, mała mapa |
 | `game/tests/` | testy zasad gry, wnętrz i generatora |
 
@@ -24,6 +24,6 @@ Vite i TypeScript bez frameworka. Mapa to własny renderer WebGL 2, wnętrza to 
 
 ## Zapis
 
-- Stan jest w `localStorage` jako JSON, z polem `version`. Obecnie wersja 10.
+- Stan jest w `localStorage` jako JSON, z polem `version`. Obecnie wersja 11.
 - Zmiana kształtu stanu: podnieś wersję i dopisz przejście ze starszych w `upgradeSave` (`sim.ts`) razem z testem.
 - W zapisie jest numer świata, a nie mapa, więc mapa musi dać się odtworzyć bez zmian.

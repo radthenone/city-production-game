@@ -14,6 +14,7 @@ import studio
 from kit import Mesh, lin, mat
 from mathutils import Matrix, Vector
 
+import store
 from shop import PLAIN, SHELVES, clear, trolley
 
 ap = argparse.ArgumentParser()
@@ -82,10 +83,10 @@ def glow(c, power=1.6):
 
 
 FILLS = {"": 1, ".half": 0.5, ".empty": 0}  # końcówka nazwy obrazka: ile towaru leży na półkach
-for _n, (_w, _d, _fn) in SHELVES.items():
+for _n, (_w, _d, _fn) in {**SHELVES, **store.STORE}.items():
     for _k, _q in FILLS.items():
         ITEMS[_n + _k], FRAMES[_n + _k] = (_w, _d, lambda g, fn=_fn, q=_q: fn(g, q)), 1
-for _n, (_w, _d, _fn) in PLAIN.items():
+for _n, (_w, _d, _fn) in {**PLAIN, **store.PLAIN}.items():
     ITEMS[_n], FRAMES[_n] = (_w, _d, _fn), 1
 
 WHITE, DARK, STEEL = "#eceae4", "#2c3136", "#9aa3a8"
@@ -904,6 +905,55 @@ def spot(px, py):
     return (a - b) / 2, (a + b) / 2
 
 
+def sheet(name, obs, cw, ch, foot, cols, walk, work):
+    """Arkusz: kierunki w wierszach, klatki w kolumnach."""
+    ground.is_shadow_catcher, ground.visible_camera, ground.hide_render = True, True, False
+    studio.shoot(f"{args.out}/{name}.png", (0, 0, cols * cw, DIRS * ch), args.samples)
+    json.dump({"sheet": True, "cell": [cw, ch], "foot": [foot[0], ch - foot[1]], "cols": cols, "dirs": DIRS, "walk": walk, "work": work}, open(f"{args.out}/{name}.json", "w"))
+    for o in obs:
+        bpy.data.objects.remove(o)
+
+
+BEASTS = {"cow1": ("cow-base", 1.05, False), "cow2": ("cow-base", 1.05, True)}  # nazwa -> (model, skala, czy ciemna maść)
+
+
+def beast(name):
+    """Zwierzę na pastwisku: sześć kroków, postój i trzy klatki skubania trawy."""
+    from rig import Rig
+    model, scale, dark = BEASTS[name]
+    r = Rig(model)
+    frames = []
+    for k in range(6):
+        r.use("Walk", k / 6)
+        frames.append(r.bake())
+    r.use("Idle", 0.2)
+    r.turn("Tail", 18, "Y")
+    frames.append(r.bake())
+    for k in range(3):
+        r.use("Idle", 0.25 * k)
+        r.aim("Neck", (0.12 * (k - 1), -0.6, -0.8), "Head")
+        r.turn("Head", 30 - 9 * k)
+        frames.append(r.bake())
+    r.drop()
+    if dark:
+        for me in (m for parts in frames for m in parts):
+            for c in me.color_attributes[0].data:
+                if c.color[0] > c.color[2] * 1.6:
+                    c.color = (*lin("#1f1b19")[:3], 1)
+    cw, ch, foot = 272, 232, (128, 84)
+    obs = []
+    for d in range(DIRS):
+        for i, parts in enumerate(frames):
+            x, y = spot(i * cw + foot[0], (DIRS - 1 - d) * ch + foot[1])
+            m = Matrix.Translation((x, y, 0)) @ Matrix.Rotation(-2 * math.pi * d / DIRS + math.pi / 2, 4, "Z") @ Matrix.Scale(scale, 4)
+            for me in parts:
+                ob = bpy.data.objects.new(name, me)
+                ob.matrix_world = m
+                sc.collection.objects.link(ob)
+                obs.append(ob)
+    sheet(name, obs, cw, ch, foot, len(frames), 6, 3)
+
+
 def person(name):
     model, cloth = PEOPLE[name]
     frames = pose(model, cloth, not name.startswith("guest"))
@@ -919,11 +969,22 @@ def person(name):
                 ob.matrix_world = m
                 sc.collection.objects.link(ob)
                 obs.append(ob)
-    ground.is_shadow_catcher, ground.visible_camera, ground.hide_render = True, True, False
-    studio.shoot(f"{args.out}/{name}.png", (0, 0, n * cw, DIRS * ch), args.samples)
-    json.dump({"sheet": True, "cell": [cw, ch], "foot": [foot[0], ch - foot[1]], "cols": n, "dirs": DIRS, "walk": WALK, "work": WORK}, open(f"{args.out}/{name}.json", "w"))
-    for o in obs:
-        bpy.data.objects.remove(o)
+    sheet(name, obs, cw, ch, foot, n, WALK, WORK)
+
+
+def lifts():
+    """Wózek widłowy w ośmiu kierunkach, pusty i z paletą."""
+    cw, ch, foot = 240, 260, (112, 76)
+    obs = []
+    for d in range(DIRS):
+        for i in range(2):
+            g = Kit("lift")
+            store.forklift(g, bool(i))
+            x, y = spot(i * cw + foot[0], (DIRS - 1 - d) * ch + foot[1])
+            ob = g.build("lift", sc.collection)
+            ob.matrix_world = Matrix.Translation((x, y, 0)) @ Matrix.Rotation(-2 * math.pi * d / DIRS + math.pi / 2, 4, "Z")
+            obs.append(ob)
+    sheet("lift_sheet", obs, cw, ch, foot, 2, 1, 0)
 
 
 def carts():
@@ -941,11 +1002,7 @@ def carts():
             for ob in part:
                 ob.matrix_world = m @ ob.matrix_world
             obs += part
-    ground.is_shadow_catcher, ground.visible_camera, ground.hide_render = True, True, False
-    studio.shoot(f"{args.out}/cart_sheet.png", (0, 0, 2 * cw, DIRS * ch), args.samples)
-    json.dump({"sheet": True, "cell": [cw, ch], "foot": [foot[0], ch - foot[1]], "cols": 2, "dirs": DIRS, "walk": 1, "work": 0}, open(f"{args.out}/cart_sheet.json", "w"))
-    for o in obs:
-        bpy.data.objects.remove(o)
+    sheet("cart_sheet", obs, cw, ch, foot, 2, 1, 0)
 
 
 # --- obrazki ---------------------------------------------------------------------------------
@@ -1001,10 +1058,10 @@ def flooring(name):
     bpy.data.objects.remove(ob, do_unlink=True)
 
 
-TURNS = {"yard_barn": 1, "yard_house": 1, "yard_silo": 1, "yard_scarecrow": 1, "yard_bale": 2, "yard_fence": 2, "yard_tree": 1, "yard_crates": 1, "yard_flowers": 2, "yard_hedge": 2, **{f"field_{k}": 2 for k in FIELDS}}  # reszta w czterech obrotach
-jobs = [("item", n, (t, f)) for n in ITEMS for t in range(TURNS.get(n, 4)) for f in range(FRAMES[n])]
+TURNS = {**{n: 1 for n in store.STORE if n.startswith("pallet")}, "yard_trough": 2, "yard_barn": 1, "yard_house": 1, "yard_silo": 1, "yard_scarecrow": 1, "yard_bale": 2, "yard_fence": 2, "yard_tree": 1, "yard_crates": 1, "yard_flowers": 2, "yard_hedge": 2, **{f"field_{k}": 2 for k in FIELDS}}  # reszta w czterech obrotach
+jobs = [("item", n, (t, f)) for n in ITEMS for t in range(TURNS.get(n.partition(".")[0], 4)) for f in range(FRAMES[n])]
 jobs += [("wall", f"wall_{s}_{side}_{k}", (s, side, k)) for s in WALLS for side in (0, 1) for k in ("plain", "window", "door", "back", "clock", "board", "safety", *(("pipes",) if s in ("steel", "brick") else GLASS))]
-jobs += [("floor", f, 0) for f in FLOORS] + [("person", p, 0) for p in PEOPLE] + [("carts", "cart_sheet", 0)]
+jobs += [("floor", f, 0) for f in FLOORS] + [("person", p, 0) for p in PEOPLE] + [("carts", "cart_sheet", 0), ("lifts", "lift_sheet", 0)] + [("beast", b, 0) for b in BEASTS]
 if args.icons:
     from goods import GOODS
     jobs = [("item", n, (0, 0)) for n in ITEMS if "." not in n and not n.startswith(("yard_", "field_", "harvester"))]
@@ -1024,6 +1081,10 @@ for kind, name, extra in jobs[i::n]:
         person(name)
     elif kind == "carts":
         carts()
+    elif kind == "lifts":
+        lifts()
+    elif kind == "beast":
+        beast(name)
     elif kind == "floor":
         flooring(name)
     else:

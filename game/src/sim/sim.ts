@@ -10,7 +10,7 @@ import { Network } from './network';
 import { think } from './rivals';
 import { fill, freeBoxes, hubOf, tradeDay, type Order } from './trade';
 import { nextTrain, partsOf, pathOf, runTrains, startTrains, type Train } from './trains';
-import { extend, fits, FLOORS, hasRoom, isYard, ITEMS, layout, RACK_STORE, standard, statsOf, WAGE, WAGE_RANGE, WALLS, type FloorStyle, type Item, type Room, type RoomStats, type WallStyle } from './room';
+import { extend, fits, FLOORS, hasRoom, isYard, ITEMS, layout, MACHINES, RACK_STORE, rebuild, standard, statsOf, WAGE, WAGE_RANGE, WALLS, type FloorStyle, type Item, type Room, type RoomStats, type WallStyle } from './room';
 
 export const ME = 0; // firma gracza jest zawsze pierwsza
 
@@ -109,7 +109,7 @@ export interface News {
   text: string;
 }
 export interface State {
-  version: 10;
+  version: 11;
   world: number; // numer świata: z niego powstaje cała mapa
   day: number;
   difficulty: Difficulty;
@@ -173,7 +173,7 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
     sites[p.id] = blank(p, owner);
   }
   return {
-    version: 10, world: map.seed, day: 0, difficulty: f.difficulty, companies,
+    version: 11, world: map.seed, day: 0, difficulty: f.difficulty, companies,
     cities: map.cities.map((c) => ({ population: CITIES[c.kind].population, coming: 0, local: perRetail((p) => RETAIL[p].ref), served: perRetail(() => 0) })),
     sites, vehicles: [], trains: [], ads: [], orders: [], abroad: {}, nextId: 1, exportMod: Object.fromEntries(PRODUCT_IDS.map((p) => [p, 1])) as Record<Product, number>,
     goals: [], news: [], seed: map.seed ^ 0x5bd1e995,
@@ -229,7 +229,15 @@ export function upgradeSave(s: State): State {
     const to = new Set(s.vehicles.filter((v) => v.from === id && v.owner === st.owner).map((v) => v.to));
     if (st.owner >= 0 && id !== 'port' && id !== 'airport') st.level = Math.max(st.level, Math.min(LEVELS.length, to.size));
   }
-  return Object.assign(s, { version: 10 });
+  // przed wersją 11 zakład był jedną halą bez magazynu, a mleczarnia nie miała pastwisk
+  if (s.version < 11) for (const [id, st] of Object.entries(s.sites)) {
+    const type = id.replace(/\d+$/, '') as Works;
+    if (!st.room || !(type in MACHINES) || type === 'farm') continue;
+    const { room, refund } = rebuild(type, st.level, st.room);
+    Object.assign(st, { room, staff: null });
+    if (st.owner >= 0) s.companies[st.owner]!.money += refund;
+  }
+  return Object.assign(s, { version: 11 });
 }
 
 export interface Goal {

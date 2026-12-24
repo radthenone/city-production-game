@@ -1,6 +1,8 @@
 // Widok wnętrza punktu: sala z obrazków z Blendera, klienci i obsługa. Rysowany w zwykłym canvasie 2D.
 import type { Product, Retail } from '../sim/config';
-import { doorOf, edge, footprint, isDecor, isShelf, isYard, type Item, type Room } from '../sim/room';
+import { doorOf, edge, footprint, hasHalls, isDecor, isShelf, isStore, isYard, sections, STORE_DEPTH, type Item, type Room } from '../sim/room';
+import type { Works } from '../world/catalog';
+import { Lift } from './lift';
 import type { Sim } from '../sim/sim';
 import { hash } from '../world/rng';
 import { skin, wallArt, type Box, type InsideArt } from './art';
@@ -36,13 +38,17 @@ export class InsideView {
   readonly crowd: Crowd;
   /** Podwórze i pole; null = zwykła sala ze ścianami. */
   private readonly yard: Yard | null;
+  private readonly halls: boolean;
+  private readonly lift = new Lift();
+  private lifting = false;
   private grass: HTMLCanvasElement | null = null;
   private walls: { side: 0 | 1; x: number; y: number; kind: string }[] = [];
   private clock = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly art: InsideArt, private readonly sim: Sim, private readonly id: string) {
     this.crowd = new Crowd(sim, id);
-    this.yard = isYard(sim.type(id)) ? new Yard() : null;
+    this.yard = isYard(sim.type(id)) ? new Yard(sim.type(id) === 'dairy') : null;
+    this.halls = hasHalls(sim.type(id));
     this.load();
     this.fit();
     for (let i = 0; i < 500; i++) this.crowd.update(0.1); // sala od razu żyje
@@ -52,13 +58,15 @@ export class InsideView {
     this.room = this.sim.room(this.id);
     this.crowd.load(this.room);
     this.grass = null;
-    this.walls = this.yard ? [] : this.wallPlan();
+    this.walls = this.yard && !this.yard.barn ? [] : this.wallPlan();
+    this.lifting = this.halls && this.lift.load(this.room);
   }
 
   update(dt: number): void {
     this.clock += dt;
     this.crowd.update(dt);
-    this.yard?.update(dt, this.room.w, this.plots());
+    this.yard?.update(dt, this.room.w, this.room.d, this.plots());
+    if (this.lifting) this.lift.update(dt, this.sim.site(this.id).running > 0.08, (x, y) => this.crowd.people.some((p) => p.act !== 'gone' && Math.hypot(p.x - x, p.y - y) < 0.8));
   }
 
   /** Stan pól farmy: poziom daje kolejne pole, a każde ma własną uprawę i zasiew. */
@@ -99,7 +107,7 @@ export class InsideView {
       return;
     }
     const { clientWidth: cw, clientHeight: ch } = this.canvas;
-    this.zoom = Math.min(1.5, Math.max(0.2, Math.min(cw / ((w + d) * CX + 60), ch / ((w + d) * CY + WALL + 70))));
+    this.zoom = Math.min(1.5, Math.max(this.halls ? 0.27 : 0.2, Math.min(cw / ((w + d) * CX + 60), ch / ((w + d) * CY + WALL + 70))));
     [this.x, this.y] = [((w - d) * CX) / 2, ((w + d) * CY - WALL) / 2];
   }
 
@@ -148,9 +156,51 @@ export class InsideView {
     g.clip();
     const b = this.art.meta.sprites[`floor_${floor}`]!;
     for (let y = 0; y < d; y += 2) for (let x = 0; x < w; x += 2) this.art.draw(g, b, sx(x, y), sy(x, y));
+    if (this.halls) this.zones(g);
     if (!this.yard) this.light(g);
     this.floorKey = key;
     return (this.floor = c);
+  }
+
+  /** Hala magazynowa ma beton i żółte linie, a przed nią każda linia produkcyjna ma swój odcinek. */
+  private zones(g: CanvasRenderingContext2D): void {
+    const { w, d } = this.room;
+    const { sprites } = this.art.meta;
+    g.save();
+    g.beginPath();
+    for (const [x, y] of [[0, 0], [w, 0], [w, STORE_DEPTH], [0, STORE_DEPTH]] as const) g.lineTo(sx(x, y), sy(x, y));
+    g.clip();
+    for (let y = 0; y < STORE_DEPTH; y += 2) for (let x = 0; x < w; x += 2) this.art.draw(g, sprites.floor_concrete!, sx(x, y), sy(x, y));
+    g.fillStyle = '#3f4a5424';
+    g.fillRect(-d * CX, 0, (w + d) * CX, (w + d) * CY);
+    g.restore();
+    const line = (x: number, y: number, a: number, b: number, color: string) => {
+      this.poly(g, x, y, a, b);
+      g.fillStyle = color;
+      g.fill();
+    };
+    const yellow = '#e9b92cd9';
+    line(0, STORE_DEPTH - 0.09, w, 0.18, yellow);
+    line(0, 1.04, w, 0.07, yellow);
+    line(0, 2.9, w, 0.07, yellow);
+    for (let x = 0.5; x < w - 0.6; x += 1.6) line(x, 1.97, 0.8, 0.07, '#f4f1e6b8');
+    const type = this.sim.type(this.id) as Works;
+    const { level } = this.sim.site(this.id);
+    const at = sections(type).slice(0, level);
+    at.forEach((x0, k) => {
+      const x1 = at[k + 1] ?? w;
+      if (k) line(x0 - 0.05, STORE_DEPTH, 0.1, d - STORE_DEPTH, '#f4f1e6b0');
+      g.save();
+      const [x, y] = [x0 + (x1 - x0) * 0.4, d - 0.55];
+      g.transform(1, 0.5, -1, 0.5, sx(x, y), sy(x, y));
+      g.textAlign = 'center';
+      g.font = "700 46px 'Barlow Condensed', Barlow, sans-serif";
+      g.fillStyle = '#20191a40';
+      g.fillText(`LINIA ${k + 1}`, 2, 18);
+      g.fillStyle = '#f4f1e6d9';
+      g.fillText(`LINIA ${k + 1}`, 0, 16);
+      g.restore();
+    });
   }
 
   /** Światło na podłodze: cień pod ścianami, plamy pod lampami i słońce wpadające przez witrynę. */
@@ -200,6 +250,38 @@ export class InsideView {
   }
 
   /** Jak pełna jest dana półka: towar rozkłada się na wszystkie półki tego rodzaju. */
+  /** Tablice pod dachem między magazynem a produkcją. */
+  private boards(g: CanvasRenderingContext2D): void {
+    const at = sections(this.sim.type(this.id) as Works).slice(0, this.sim.site(this.id).level);
+    at.forEach((x0, k) => {
+      const x = (x0 + (at[k + 1] ?? this.room.w)) / 2;
+      g.save();
+      g.transform(1, 0.5, 0, 1, sx(x, STORE_DEPTH - 0.6), sy(x, STORE_DEPTH - 0.6) - 2.75 * UP);
+      g.fillStyle = '#2c3136';
+      for (const q of [-46, 44]) g.fillRect(q, -44, 2, 30);
+      g.fillStyle = this.sim.me.color;
+      g.fillRect(-62, -15, 124, 30);
+      g.fillStyle = '#ffffff';
+      g.textAlign = 'center';
+      g.font = "600 22px 'Barlow Condensed', Barlow, sans-serif";
+      g.fillText(`MAGAZYN ${k + 1}`, 0, 8);
+      g.restore();
+    });
+  }
+
+  /** Zapełnienie regałów i palet: 0, 0,5 albo 1, zależnie od tego, ile towaru jest w całym magazynie. */
+  private stored(i: Item): number {
+    const { sim, id, room } = this;
+    const def = sim.def(id);
+    const goods = [...new Set([...def.accepts, ...(def.makes ?? [])])];
+    const part = goods.reduce((a, p) => a + (sim.site(id).stock[p] ?? 0) / Math.max(1, sim.capacity(id, p)), 0) / Math.max(1, goods.length);
+    const all = room.items.filter((q) => isStore(q.kind));
+    // zapełniają się po kolei, ale nie od rogu, tylko rozrzucone po całej hali
+    const n = (all.indexOf(i) * 5) % all.length;
+    const steps = Math.ceil(Math.min(1, part * 1.25) * 2 * all.length);
+    return Math.min(2, Math.floor(steps / all.length) + (n < steps % all.length ? 1 : 0)) / 2;
+  }
+
   private stocked(i: Item): number {
     const { sim, id, room } = this;
     const p = i.kind as Retail;
@@ -219,6 +301,11 @@ export class InsideView {
       const nth = this.room.items.filter((q) => q.kind === 'car').indexOf(i);
       return (cars.length && sprites[`car_${cars[Math.max(0, nth) % cars.length]![0]}_${i.turn}`]) || sprites[`car_${i.turn}`]!;
     }
+    if (isStore(i.kind) && !this.sim.def(this.id).pull) {
+      const [name, part] = [skin(i.kind, type), n < 0 ? 1 : this.stored(i)];
+      const tail = part >= 1 ? '' : part > 0 ? '.half' : '.empty';
+      return sprites[`${name}_${i.turn}${tail}`] ?? sprites[`${name}_0${tail}`] ?? sprites[`${name}_${i.turn}`]!;
+    }
     const base = `${skin(i.kind, type)}_${i.turn}`;
     if (isShelf(i.kind)) {
       const part = this.stocked(i);
@@ -231,7 +318,7 @@ export class InsideView {
   /** Trawa dookoła podwórza i pola, z plamami, żeby nie było widać powtórzeń. */
   private meadow(g: CanvasRenderingContext2D, yard: Yard): void {
     const { w } = this.room;
-    const [x0, y0, x1, y1] = [-14, -14, w + Yard.reach + 8, Yard.deep + 8];
+    const [x0, y0, x1, y1] = [-16, -20, w + Yard.reach + 16, Yard.deep + 14];
     const [ox, oy] = [sx(x0, y1), sy(x0, y0)];
     if (!this.grass) {
       const c = document.createElement('canvas');
@@ -268,6 +355,24 @@ export class InsideView {
     // ziemia dookoła zagonów, a zamknięte pola to łąka z napisem
     yard.fields.forEach((f, k) => {
       const [x, y] = f.at(w);
+      if (f.plot && yard.barn) {
+        this.poly(g, x, y, SIDE, SIDE);
+        g.fillStyle = '#7fa53a4d';
+        g.fill();
+        // wydeptane przy bramie i poidle
+        for (const [a, b, r] of [[9, 1.4, 1.7], [1.2, 6, 1.5]] as const) {
+          const f0 = g.createRadialGradient(0, 0, 0, 0, 0, r * CX);
+          f0.addColorStop(0, '#8a6b41a6');
+          f0.addColorStop(1, '#8a6b4100');
+          g.save();
+          g.translate(sx(x + a, y + b), sy(x + a, y + b));
+          g.scale(1, 0.5);
+          g.fillStyle = f0;
+          g.fillRect(-r * CX, -r * CX, 2 * r * CX, 2 * r * CX);
+          g.restore();
+        }
+        return;
+      }
       if (f.plot) {
         this.poly(g, x - 0.2, y - 0.2, SIDE + 0.4, SIDE + 0.4);
         g.fillStyle = '#5e4a31';
@@ -282,7 +387,7 @@ export class InsideView {
       g.textAlign = 'center';
       g.fillStyle = '#f4f0dcd9';
       g.font = "600 62px 'Barlow Condensed', Barlow, sans-serif";
-      g.fillText(`Pole ${k + 1}`, 0, -6);
+      g.fillText(`${yard.barn ? 'Pastwisko' : 'Pole'} ${k + 1}`, 0, -6);
       g.font = '500 34px Barlow, sans-serif';
       g.fillText(`od poziomu ${k + 1}`, 0, 40);
       g.restore();
@@ -386,8 +491,15 @@ export class InsideView {
       this.yard.buildings(w, d, door, at, things);
       for (const f of this.yard.fields) f.draw(w, at, things, (p) => {
         const m = art.meta.people[p.sheet]!;
-        things.push({ x0: p.x - 0.15, y0: p.y - 0.15, x1: p.x + 0.15, y1: p.y + 0.15, draw: () => art.draw(g, m.frames[p.dir * m.cols + frameOf(m, p)]!, sx(p.x, p.y), sy(p.x, p.y)) });
+        const q = p.size ?? 0.15;
+        things.push({ x0: p.x - q, y0: p.y - q, x1: p.x + q, y1: p.y + q, draw: () => art.draw(g, m.frames[p.dir * m.cols + frameOf(m, p)]!, sx(p.x, p.y), sy(p.x, p.y)) });
       });
+    }
+    const cab = art.meta.people.lift_sheet;
+    if (this.lifting && cab) {
+      const { x, y, turn, loaded } = this.lift;
+      const dir = eighth(turn);
+      things.push({ x0: x - 0.6, y0: y - 0.6, x1: x + 0.6, y1: y + 0.6, draw: () => art.draw(g, cab.frames[dir * cab.cols + (loaded ? 1 : 0)]!, sx(x, y), sy(x, y)) });
     }
     const carts = art.meta.people.cart_sheet;
     for (const p of this.crowd.people) {
@@ -405,6 +517,7 @@ export class InsideView {
       things.push({ x0: cx - 0.2 - Math.abs(ax) * 0.2, y0: cy - 0.2 - Math.abs(ay) * 0.2, x1: cx + 0.2 + Math.abs(ax) * 0.2, y1: cy + 0.2 + Math.abs(ay) * 0.2, draw: () => art.draw(g, carts.frames[c * carts.cols + load]!, sx(cx, cy), sy(cx, cy)) });
     }
     for (const t of this.sorted(things)) t.draw();
+    if (this.halls) this.boards(g);
     this.tags(g, o.blocked, o.ghost);
   }
 

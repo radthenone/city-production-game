@@ -1,6 +1,6 @@
 // Ludzie we wnętrzach: klienci z wózkami, kasjerzy i załoga, która nosi kartony z zaplecza na półki.
 // Ich liczba wynika z prawdziwej sprzedaży i załogi, ale sami nie zmieniają stanu gry.
-import { backDoor, doorOf, edge, footprint, isDecor, isShelf, ITEMS, occupied, reach, usable, type Item, type Room, type Turn } from '../sim/room';
+import { backDoor, doorOf, edge, footprint, isMachine, isShelf, isStore, ITEMS, occupied, reach, usable, type Item, type Room, type Turn } from '../sim/room';
 import type { Product } from '../sim/config';
 import type { Sim } from '../sim/sim';
 
@@ -43,7 +43,7 @@ export interface Person {
 
 /** Kierunek patrzenia na przedmiot, gdy stoi się przed jego przodem. */
 const FACE: Record<Turn, number> = { 0: 6, 1: 4, 2: 2, 3: 0 };
-const RURAL = ['farm', 'dairy', 'sawmill'];
+const RURAL = ['farm', 'dairy'];
 const GUESTS = 8;
 const STRIDE = 1.5; // metrów na pełny cykl kroków
 const rnd = (a: number, b: number) => a + Math.random() * (b - a);
@@ -207,7 +207,7 @@ export class Crowd {
       this.people.push(p);
     }
     for (const p of crew.slice(staff)) p.leaving = true;
-    const posts = def.pull ? tills.map((k) => [k, 0] as const) : this.kinds((i) => !isShelf(i.kind) && !isDecor(i.kind) && i.kind !== 'rack').flatMap((k) => Array.from({ length: ITEMS[room.items[k]!.kind].crew }, (_, n) => [k, n] as const));
+    const posts = def.pull ? tills.map((k) => [k, 0] as const) : this.kinds((i) => isMachine(i.kind)).flatMap((k) => Array.from({ length: ITEMS[room.items[k]!.kind].crew }, (_, n) => [k, n] as const));
     crew.slice(0, staff).forEach((p, n) => {
       const [post, slot] = posts[n] ?? [-1, 0];
       if (post === p.post && slot === p.slot) return;
@@ -408,7 +408,7 @@ export class Crowd {
     if (!cell) return [];
     const stay: Stop = { x: cell[0] + 0.5, y: cell[1] + 0.5, dir: (FACE[i.turn] + (side < 0 ? 4 : 0)) % 8, time: rnd(6, 13), act: 'work' };
     if (till) return [stay];
-    const racks = this.kinds((q) => q.kind === 'rack');
+    const racks = this.kinds((q) => isStore(q.kind));
     const rack = racks.length && this.sim.site(this.id).running > 0.08 ? this.front(pickOne(racks)!, p, rnd(1.2, 2), 'work') : null;
     return rack ? [{ ...stay, then: 'load' }, { ...rack, then: 'drop' }] : [stay];
   }
@@ -437,7 +437,7 @@ export class Crowd {
     }
     const to = this.front(full[0]!, p, rnd(3, 5.5), 'work');
     if (!to) return [];
-    const racks = this.kinds((q) => q.kind === 'rack');
+    const racks = this.kinds((q) => isStore(q.kind));
     const rack = racks.length && (this.back < 0 || Math.random() < 0.35) ? this.front(pickOne(racks)!, p, rnd(1.2, 2.2), 'work') : null;
     const from: Stop | null = rack ?? (this.back < 0 ? null : { x: this.back + 0.5, y: 0.16, dir: 6, time: rnd(1.5, 4), act: 'gone' });
     return from ? [{ ...from, then: 'load' }, { ...to, then: 'drop' }] : [to];

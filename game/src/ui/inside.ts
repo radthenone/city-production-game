@@ -1,6 +1,6 @@
 // Ekran wnętrza: panel z wyposażeniem, towarem, załogą i wynikami oraz tryb budowy na podłodze sali.
 import { DAYS_PER_MONTH, PRODUCTS, SELL_BACK, type Product, type Retail } from '../sim/config';
-import { catalogue, findPlace, fits, FLOORS, floorsOf, isYard, footprint, hasRoom, isDecor, isShelf, ITEMS, WAGE, WAGE_RANGE, WALLS, type FloorStyle, type Item, type ItemKind, type Room, type Turn, type WallStyle } from '../sim/room';
+import { catalogue, findPlace, fits, FLOORS, floorsOf, hasHalls, isYard, STORE_DEPTH, footprint, hasRoom, isDecor, isShelf, ITEMS, WAGE, WAGE_RANGE, WALLS, type FloorStyle, type Item, type ItemKind, type Room, type Turn, type WallStyle } from '../sim/room';
 import { ME, type Sim } from '../sim/sim';
 import { small } from '../view/assets';
 import { groupsOf, InsideArt, skin } from '../view/art';
@@ -136,7 +136,7 @@ export class Inside {
         const { w, d } = sim.room(id);
         this.selected = -1;
         this.trial = {};
-        this.ghost = { item: findPlace(sim.room(id), kind) ?? { kind, x: w >> 1, y: d >> 1, turn: 0 }, moving: -1, ok: false };
+        this.ghost = { item: findPlace(sim.room(id), kind, 0, hasHalls(sim.type(id)) ? STORE_DEPTH + 1 : 0) ?? { kind, x: w >> 1, y: d >> 1, turn: 0 }, moving: -1, ok: false };
         this.check(this.ghost.item);
         break;
       }
@@ -350,6 +350,7 @@ export class Inside {
       const { charm, crew } = ITEMS[k];
       if (charm) return `${shop ? 'klienci' : 'zapał załogi'} +${pct1(shop ? charm : charm * 0.4)}`;
       if (k === 'rack') return 'magazyn +20 t';
+      if (k === 'pallet') return 'magazyn +5 t';
       if (isShelf(k)) return 'więcej towaru i klientów';
       return k === 'checkout' ? 'krótsza kolejka' : `${many(crew, 'pracownik', 'pracowników', 'pracowników')}`;
     };
@@ -357,12 +358,13 @@ export class Inside {
     const room = sim.room(id);
     const swatches = (what: 'floor' | 'wall') => `<div class="styles">${this.styles().filter((s) => s.what === what).map((s) => `<button data-in="${what}" data-a="${s.style}" aria-pressed="${(this.trial[what] ?? room[what]) === s.style}"><b>${s.name}</b><small>${room[what] === s.style ? 'teraz' : zl(s.price)}</small></button>`).join('')}</div>`;
     const bad = st.blocked.filter(Boolean).length;
-    const yard = isYard(sim.type(id));
-    return `${shop ? '' : this.on.lines(id)}<p class="hint">Wybierz przedmiot i wskaż mu miejsce. To, co już stoi, możesz przestawić, obrócić albo sprzedać: kliknij je ${yard ? 'na podwórzu. Z każdym ciągnikiem praca na polach idzie szybciej' : shop ? 'w sali' : 'w hali. Maszyna pracuje na tej linii, na której odcinku stoi'}.</p>
+    const farm = sim.type(id) === 'farm';
+    const hint = farm ? 'na podwórzu. Z każdym ciągnikiem praca na polach idzie szybciej' : isYard(sim.type(id)) ? 'w oborze. Z każdym stanowiskiem udojowym jest więcej mleka' : shop ? 'w sali' : 'w hali. Maszyna pracuje na tej linii, na której odcinku stoi, a z tyłu jest magazyn';
+    return `${shop ? '' : this.on.lines(id)}<p class="hint">Wybierz przedmiot i wskaż mu miejsce. To, co już stoi, możesz przestawić, obrócić albo sprzedać: kliknij je ${hint}.</p>
       ${bad ? `<p class="warn">${many(bad, 'przedmiot jest zastawiony', 'przedmioty są zastawione', 'przedmiotów jest zastawionych')} i nie działa. Zostaw przejście od wejścia.</p>` : ''}
       <div class="items">${list.filter((k) => !isDecor(k)).map(card).join('')}</div>
       <h3>Wygoda i wystrój <span>+${pct1(shop ? st.charm : st.charm * 0.4)}</span></h3><div class="items">${list.filter(isDecor).map(card).join('')}</div>
-      <h3>${yard ? 'Nawierzchnia podwórza' : 'Podłoga'}</h3><p class="hint">Dotknij, żeby zobaczyć podgląd${yard ? '' : ' w sali'}. Płacisz dopiero po zatwierdzeniu.</p>${swatches('floor')}${yard ? '' : `<h3>Ściany</h3>${swatches('wall')}`}`;
+      <h3>${farm ? 'Nawierzchnia podwórza' : 'Podłoga'}</h3><p class="hint">Dotknij, żeby zobaczyć podgląd${farm ? '' : ' w sali'}. Płacisz dopiero po zatwierdzeniu.</p>${swatches('floor')}${farm ? '' : `<h3>Ściany</h3>${swatches('wall')}`}`;
   }
 
   private crew(): string {
