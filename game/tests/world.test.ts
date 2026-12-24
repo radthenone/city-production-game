@@ -1,0 +1,98 @@
+import { describe, expect, it } from 'vitest';
+import { FOOT, KINDS } from '../src/world/catalog';
+import { generate, type MapData } from '../src/world/gen';
+import { DIRS, follow } from '../src/world/route';
+import { buildingsOn } from '../src/view/scene';
+
+const SEEDS = [1, 2, 3, 77, 4242, 999_999];
+const maps = SEEDS.map(generate);
+const reach = (m: MapData, mask: Uint8Array, from: number) => {
+  const seen = new Set<number>();
+  const stack = [from];
+  while (stack.length) {
+    const q = stack.pop()!;
+    if (seen.has(q)) continue;
+    seen.add(q);
+    DIRS.forEach(([dx, dy], d) => mask[q]! & (1 << d) && stack.push(q + dx + dy * m.n));
+  }
+  return seen;
+};
+
+describe('generator świata', () => {
+  it('ten sam numer daje ten sam świat, inny numer inny', () => {
+    const again = generate(77);
+    expect(again.places).toEqual(maps[3]!.places);
+    expect(again.road).toEqual(maps[3]!.road);
+    expect(maps[0]!.places).not.toEqual(maps[1]!.places);
+  });
+
+  it('ma sześć miast o różnych funkcjach, każde ze stacją i miejscem na dom handlowy', () => {
+    for (const m of maps) {
+      expect(new Set(m.cities.map((c) => c.kind)).size).toBe(6);
+      expect(m.stations).toHaveLength(6);
+      expect(m.places.filter((p) => p.type === 'store')).toHaveLength(6);
+      expect(m.places.filter((p) => p.type === 'port')).toHaveLength(1);
+      for (const c of m.cities) expect(c.lots.length).toBeGreaterThan(20);
+    }
+  });
+
+  it('z każdego zakładu da się dojechać drogą do każdego innego, a pociągiem do każdego miasta', () => {
+    for (const m of maps) {
+      const first = m.places[0]!.gate;
+      const roads = reach(m, m.road, first[1] * m.n + first[0]);
+      for (const p of [...m.places, ...m.stations]) expect(roads.has(p.gate[1] * m.n + p.gate[0]), `${m.seed} ${p.id}`).toBe(true);
+      for (const a of m.stops) for (const b of m.stops) if (a !== b) expect(follow(m.rail, m.n, a, b), `tor ${m.seed}`).not.toBeNull();
+    }
+  });
+
+  it('połączenia dróg i torów są obustronne', () => {
+    for (const m of maps) for (const mask of [m.road, m.rail]) for (let q = 0; q < m.n * m.n; q++) {
+      DIRS.forEach(([dx, dy], d) => {
+        if (mask[q]! & (1 << d)) expect(mask[q + dx + dy * m.n]! & (1 << (d ^ 2))).toBeTruthy();
+      });
+    }
+  });
+
+  it('nic nie stoi na drodze, w wodzie ani na innym budynku', () => {
+    for (const m of maps) {
+      const taken = new Set<number>();
+      const boxes = [...m.places, ...m.stations, ...m.cities.flatMap((c) => c.lots)];
+      for (const b of boxes) for (let j = b.y; j < b.y + b.d; j++) for (let i = b.x; i < b.x + b.w; i++) {
+        const q = j * m.n + i;
+        expect(taken.has(q)).toBe(false);
+        expect(m.road[q]! + m.rail[q]!).toBe(0);
+        expect(m.land[q]!).toBeGreaterThan(0);
+        taken.add(q);
+      }
+    }
+  });
+});
+
+describe('zabudowa miasta', () => {
+  const m = maps[0]!;
+  const c = m.cities.find((q) => q.kind === 'capital')!;
+  const at = (pop: number) => c.lots.flatMap((l) => buildingsOn(c, l, pop, m.seed).map((b) => b.sprite));
+
+  it('gęstnieje razem z liczbą mieszkańców', () => {
+    const sky = (list: string[]) => list.filter((s) => KINDS.sky.some((k) => s.startsWith(k))).length;
+    expect(sky(at(90_000))).toBeGreaterThan(sky(at(42_000)));
+    expect(at(90_000).filter((s) => s.startsWith('house')).length).toBeLessThan(at(20_000).filter((s) => s.startsWith('house')).length + 1);
+  });
+
+  it('budynek zawsze mieści się na działce', () => {
+    const size = (s: string): [number, number] => {
+      const [, name, turn] = /^(.*)_(\d)$/.exec(s)!;
+      const flip = ([w, d]: [number, number]): [number, number] => (turn === '1' ? [d, w] : [w, d]);
+      if (name! in FOOT) return flip(FOOT[name as keyof typeof FOOT]);
+      if (/^(slab_block|gas_station|warehouse)/.test(name!)) return flip([2, 1]);
+      if (name === 'hospital') return flip([3, 2]);
+      if (name === 'stadium') return [3, 3];
+      return /^(apartments|tower|office\d|skyscraper|deco|plant|big_park|church|town_hall|school|supermarket)/.test(name!) ? [2, 2] : [1, 1];
+    };
+    for (const l of c.lots) for (const b of buildingsOn(c, l, 70_000, m.seed)) {
+      if (!b.sprite) continue;
+      const [w, d] = size(b.sprite);
+      expect(b.x + w <= l.x + l.w && b.y + d <= l.y + l.d, `${b.sprite} ${l.w}x${l.d}`).toBe(true);
+    }
+  });
+});

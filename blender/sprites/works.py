@@ -1,0 +1,875 @@
+"""Zakłady gracza, przemysł, port i kolej, pola, lasy oraz kafle dróg, torów i mostów."""
+import math
+
+from kit import (T, Wall, bush, car, chimney, cornice, fence, flat_roof, gable, hip, lot, mat, parking, rooftop, tree, walls)
+
+ITEMS = {}
+FRAME = "#f0ede6"
+
+
+def item(zone, w=1, d=1, n=1, turns=2):
+    def deco(fn):
+        for k in range(n):
+            ITEMS[fn.__name__ + (str(k + 1) if n > 1 else "")] = (w, d, zone, fn, k, turns)
+        return fn
+    return deco
+
+
+# --- klocki przemysłowe -------------------------------------------------------------
+def hall(g, b, h, wall, roof=None, kind="saw", bay=6.0, doors=True):
+    """Hala: ściany z bramami i pasem okien; dach szedowy, dwuspadowy albo płaski."""
+    fr, dark = mat("flat", "#3a4046", 0.5), mat("seam", "#6f7f86", 0.4)
+
+    def side(W):
+        W.quad(0, 0, W.w, h * 0.62, wall)
+        W.hole(0, h * 0.62, W.w, h, 0.5, h * 0.66, W.w - 0.5, h * 0.9, wall, 0.15)
+        n = max(1, round((W.w - 1) / 1.6))
+        for i in range(n):
+            a = 0.5 + (W.w - 1) * i / n
+            W.pane(a, h * 0.66, a + (W.w - 1) / n, h * 0.9, 0.15, fr, 1, 2)
+        if doors and W.side in "SE":
+            m = max(1, int(W.w / bay))
+            for i in range(m):
+                c = W.w * (i + 0.5) / m
+                W.slab(c - 1.8, 0, c + 1.8, min(4.2, h * 0.6), 0.08, dark)
+                W.slab(c - 2.0, min(4.2, h * 0.6), c + 2.0, min(4.5, h * 0.62), 0.5, fr)
+    walls(g, b, 0, side)
+    x0, y0, x1, y1 = b
+    roof = roof or mat("seam", "#8b979d", 0.5)
+    if kind == "saw":
+        n = max(2, round((x1 - x0) / 6))
+        s = (x1 - x0) / n
+        gl = mat("glass", "#4a6676", 2)
+        for i in range(n):
+            a = x0 + i * s
+            g.quad([(a + s, y0, h), (a + s, y1, h), (a + s * 0.3, y1, h + 2.4), (a + s * 0.3, y0, h + 2.4)], roof)
+            g.quad([(a, y1, h), (a, y0, h), (a + s * 0.3, y0, h + 2.4), (a + s * 0.3, y1, h + 2.4)], gl)
+            for y in (y0, y1):
+                g.quad([(a, y, h), (a + s, y, h), (a + s * 0.3, y, h + 2.4)], wall)
+            for q in range(int((y1 - y0) / 2)):
+                yy = y0 + q * 2
+                g.beam((a - 0.02, yy, h), (a + s * 0.3 - 0.02, yy, h + 2.4), 0.12, fr)
+    elif kind == "gable":
+        gable(g, b, h, 2.6, roof, wall, "x" if x1 - x0 > y1 - y0 else "y", 0.3)
+        c = (y0 + y1) / 2
+        if x1 - x0 > y1 - y0:
+            g.box(x0 + 2, c - 0.8, h + 2.2, x1 - 2, c + 0.8, h + 3.2, roof)
+    else:
+        flat_roof(g, b, h, wall, 0.6)
+        rooftop(g, b, h, 1.0)
+
+
+def stack(g, x, y, h, r=1.1, color="#9a4f3c", bands=True):
+    m = mat("brick", color)
+    g.cyl(x, y, 0, h, r, m, r * 0.68, 24, mat("flat", "#1c1a19", 1.0))
+    if bands:
+        for z in (h - 1.6, h - 4.4):
+            rr = r * (1 - 0.32 * z / h) + 0.03
+            g.cyl(x, y, z, z + 1.2, rr, mat("flat", "#ddd8cc", 0.8), rr * 0.98, 24)
+    g.cyl(x, y, 0, 1.2, r * 1.35, mat("concrete", "#a09b90", 9.0, 9.0), r * 1.3, 24)
+
+
+def tank(g, x, y, r, h, color="#c9cdcd"):
+    m = mat("seam", color, 1.2)
+    g.cyl(x, y, 0, h, r, m, n=28)
+    g.cyl(x, y, h, h + r * 0.25, r, m, r * 0.1, 28)
+    k = mat("flat", "#5a6166", 0.5)
+    for i in range(14):  # schody spiralne
+        a = i / 14 * 2.2 - 1.9
+        g.beam((x + math.cos(a) * (r + 0.4), y + math.sin(a) * (r + 0.4), h * i / 14), (x + math.cos(a + 0.16) * (r + 0.4), y + math.sin(a + 0.16) * (r + 0.4), h * (i + 1) / 14), 0.35, k)
+
+
+def heap(g, x, y, r, h, color):
+    """Hałda: nieregularny stożek."""
+    n, m, R = 22, mat("soil", color), g.r
+    rings = [(1.0, 0.0), (0.72, 0.38), (0.42, 0.76), (0.14, 0.98)]
+    pts = [[(x + math.cos(2 * math.pi * i / n) * r * q * R.uniform(0.9, 1.1), y + math.sin(2 * math.pi * i / n) * r * q * R.uniform(0.9, 1.1), h * z * R.uniform(0.92, 1.05)) for i in range(n)] for q, z in rings]
+    for a, b in zip(pts, pts[1:]):
+        for i in range(n):
+            j = (i + 1) % n
+            q = [a[i], a[j], b[j], b[i]]
+            g.quad(q, m, [(p[0], p[1]) for p in q])
+    g.quad(pts[-1], m, [(p[0], p[1]) for p in pts[-1]])
+
+
+def conveyor(g, p, q, w=1.6, color="#7f8a8f"):
+    m = mat("seam", color, 0.6)
+    g.beam(p, q, w, m)
+    leg = mat("flat", "#4a5054", 0.5)
+    L = math.dist(p, q)
+    for i in range(1, max(2, int(L / 7))):
+        t = i / max(2, int(L / 7))
+        c = [p[k] + (q[k] - p[k]) * t for k in range(3)]
+        if c[2] > 2:
+            for s in (-0.7, 0.7):
+                g.beam((c[0] + s, c[1] + s, 0), (c[0] + s * 0.4, c[1] + s * 0.4, c[2] - 0.6), 0.22, leg)
+
+
+def headframe(g, x, y, h=24):
+    """Wieża szybowa z kołami."""
+    m = mat("flat", "#7d3428", 0.55)
+    for sx in (-2.4, 2.4):
+        for sy in (-2.4, 2.4):
+            g.beam((x + sx, y + sy, 0), (x + sx * 0.55, y + sy * 0.55, h), 0.42, m)
+    for i in range(6):
+        z0, z1 = h * i / 6, h * (i + 1) / 6
+        a, b = 2.4 * (1 - 0.45 * i / 6), 2.4 * (1 - 0.45 * (i + 1) / 6)
+        for sx, sy, tx, ty in ((-1, -1, 1, -1), (1, -1, 1, 1), (-1, 1, 1, 1), (-1, -1, -1, 1)):
+            g.beam((x + sx * a, y + sy * a, z0), (x + tx * b, y + ty * b, z1), 0.18, m)
+            g.beam((x + sx * b, y + sy * b, z1), (x + tx * b, y + ty * b, z1), 0.2, m)
+    g.beam((x + 1.2, y + 9, 0), (x + 0.7, y + 1.4, h), 0.45, m)
+    g.beam((x - 1.2, y + 9, 0), (x - 0.7, y + 1.4, h), 0.45, m)
+    g.box(x - 2, y - 2, h, x + 2, y + 2, h + 0.3, mat("flat", "#55595c", 0.6))
+    n = 18
+    for cx in (-0.7, 0.7):
+        for i in range(n):
+            a, b = 2 * math.pi * i / n, 2 * math.pi * (i + 1) / n
+            g.beam((x + cx, y + 2 * math.cos(a), h + 2.4 + 2 * math.sin(a)), (x + cx, y + 2 * math.cos(b), h + 2.4 + 2 * math.sin(b)), 0.25, mat("flat", "#2c2f31", 0.5))
+            if i % 3 == 0:
+                g.beam((x + cx, y, h + 2.4), (x + cx, y + 2 * math.cos(a), h + 2.4 + 2 * math.sin(a)), 0.1, mat("flat", "#2c2f31", 0.5))
+
+
+def yard_edge(g, w, d, gap=None):
+    """Ogrodzenie zakładu z przerwą na bramę od frontu."""
+    c = "#6f757a"
+    a, b = gap or (w * T / 2 - 4, w * T / 2 + 4)
+    e = 0.4
+    for x0, y0, x1, y1 in ((e, e, a, e), (b, e, w * T - e, e), (e, d * T - e, w * T - e, d * T - e), (e, e, e, d * T - e), (w * T - e, e, w * T - e, d * T - e)):
+        fence(g, x0, y0, x1, y1, 1.8, c, 1.5)
+
+
+# --- przemysł miejski ------------------------------------------------------------------
+@item("industry", 2, 2, n=4)
+def plant(g, k):
+    lot(g, 2, 2, ["concrete", "asphalt", "concrete", "gravel"][k])
+    wall = mat(*[("brick", "#8f4f3c"), ("seam", "#c3c8c8", 0.6), ("concrete", "#b9b5aa", 4.0, 3.0), ("brick", "#a5684b")][k])
+    if k == 0:
+        hall(g, (2, 7, 22, 22), 7, wall)
+        stack(g, 20, 4.4, 24, 1.0)
+        g.model("material-pallet", 5, 3.5, 20)
+        g.model("timber-crate", 8, 4, 0)
+        g.model("delivery-truck", 12, 4.4, 90, 1, 0.03)
+    elif k == 1:
+        hall(g, (2, 8.5, 22, 22.4), 8, wall, kind="flat")
+        parking(g, 1, 1, 14, 6, 0.6)
+        g.model("flatbed-delivery-lorry", 18, 4, 90, 1, 0.03)
+    elif k == 2:
+        for x, y, r, h in ((6, 6, 4, 9), (16, 6.4, 4.6, 7), (6.6, 17, 4.6, 11), (17, 17.4, 4, 12)):
+            tank(g, x, y, r, h, g.r.choice(["#d5d8d6", "#c3c9ca", "#b8a98a"]))
+        for y in (11, 11.8):
+            g.beam((1, y, 1.2), (23, y, 1.2), 0.4, mat("flat", "#a9382c", 0.5))
+        for x in (3, 9, 15, 21):
+            g.beam((x, 11.4, 0), (x, 11.4, 1.2), 0.25, mat("flat", "#5a6166", 0.5))
+    else:
+        hall(g, (2, 12, 22, 22), 6, wall, kind="gable")
+        hall(g, (2, 2.4, 9, 10), 5, wall, kind="flat", doors=False)
+        for x, y in ((12, 4), (13, 7), (17, 5), (20, 8)):
+            g.model(g.r.choice(["timber-crate", "material-pallet", "freight-crate-and-sack"]), x, y, g.r.uniform(0, 90))
+        g.model("tracked-excavator", 17, 8.4, 40)
+    yard_edge(g, 2, 2)
+
+
+@item("industry", 2, 1, n=2)
+def warehouse(g, k):
+    lot(g, 2, 1, "asphalt")
+    wall = mat("seam", ["#8fa3ad", "#b7a88c"][k], 0.6)
+    hall(g, (1, 4.2, 23, 11.4), 6.4, wall, kind=["flat", "gable"][k], bay=5.5)
+    g.model("delivery-truck", 7, 2.1, 90, 1, 0.03)
+    g.model("boxy-delivery-van", 17, 2.0, 90, 1, 0.03)
+
+
+# --- zakłady gracza ------------------------------------------------------------------------
+@item("site", 3, 3)
+def farm(g, k):
+    lot(g, 3, 3)
+    dirt = mat("soil", "#8f7650")
+    g.rect(14, 0, 19, 16, 0.02, dirt)
+    g.rect(5, 12, 30, 17, 0.025, dirt)
+    red, white = mat("siding", "#8c2f26"), mat("flat", "#eeeae0", 0.7)
+    b = (3, 18.5, 15, 33)
+
+    def barn(W):
+        W.quad(0, 0, W.w, 6, red)
+        W.slab(0, 0, 0.3, 6, 0.06, white)
+        W.slab(W.w - 0.3, 0, W.w, 6, 0.06, white)
+        if W.side == "S":
+            W.slab(W.w / 2 - 2.2, 0, W.w / 2 + 2.2, 4.4, 0.1, white)
+            W.slab(W.w / 2 - 2.0, 0.1, W.w / 2 - 0.05, 4.2, 0.14, red)
+            W.slab(W.w / 2 + 0.05, 0.1, W.w / 2 + 2.0, 4.2, 0.14, red)
+        else:
+            for i in range(4):
+                u = W.w * (i + 0.5) / 4
+                W.slab(u - 0.6, 2.2, u + 0.6, 3.4, 0.08, white)
+                W.slab(u - 0.45, 2.35, u + 0.45, 3.25, 0.1, mat("glass", "#222d36", 1))
+    walls(g, b, 0, barn)
+    gable(g, b, 6, 5.2, mat("seam", "#8b979d", 0.5), red, "y", 0.6)
+    h = (22, 20, 32, 28)
+    wall = mat("plaster", "#ece4d2")
+    walls(g, h, 0.3, lambda W: W.windows(0.3, 2.9, 2, 2.6, wall, mat("flat", FRAME, 0.6), (1.2, 1.4), 0.9, trim=mat("flat", "#5f7a5a", 0.7)))
+    gable(g, h, 6.1, 3.4, mat("tiles", "#7d4330"), wall, "x")
+    chimney(g, 29, 24.5, 7, 10.6)
+    for x in (18.0, 20.6):
+        tank(g, x, 31.5, 1.25, 11, "#c9cfd0")
+    s = (2.5, 3, 12.5, 10)
+    wood = mat("wood", "#8a6844")
+    walls(g, s, 0, lambda W: W.quad(0, 0, W.w, 3.4 if W.side != "S" else 0.9, wood))
+    gable(g, s, 3.4, 1.8, mat("seam", "#a05a42", 0.5), wood, "x", 0.5)
+    for i in range(5):
+        g.cyl(22 + i * 1.7, 5.2, 0, 1.4, 0.75, mat("soil", "#c6a653"), n=14)
+    g.model("compact-tractor", 16.5, 7, 15)
+    g.model("compact-tractor", 24, 14, 100)
+    for x, y in ((34, 3), (34.4, 10), (34, 18), (20, 34.6), (27, 34.4), (33.6, 33), (1, 14), (30, 1.4)):
+        tree(g, x, y, g.r.uniform(6, 9))
+    fence(g, 20.5, 1, 33, 1, 1.1, "#a5876a", 1.4)
+    fence(g, 20.5, 1, 20.5, 11, 1.1, "#a5876a", 1.4)
+
+
+@item("site", 2, 2)
+def mill(g, k):
+    """Młyn przemysłowy z piekarnią."""
+    lot(g, 2, 2, "concrete")
+    wall, fr, trim = mat("brick", "#9c5a42"), mat("flat", FRAME, 0.6), mat("stone", "#d8ccb4")
+    b = (11, 9, 22, 21)
+    walls(g, b, 0, lambda W: W.windows(0, 3.6, 5, 2.6, wall, fr, (1.3, 1.9), 0.9, 0.25, trim=trim, lintel=True))
+    hip(g, b, 18, 4, mat("tiles", "#4f5358"), 0.5)
+    c = (2, 12, 11, 21)
+    walls(g, c, 0, lambda W: W.windows(0, 3.6, 2, 3, wall, fr, (1.6, 1.9), 0.9, 0.25, trim=trim))
+    flat_roof(g, c, 7.2, wall, 0.6)
+    for x, y in ((4, 14.2), (8.4, 14.2), (4, 18.4), (8.4, 18.4)):
+        g.cyl(x, y, 7.2, 20, 2.0, mat("concrete", "#d9d4c8", 6.0, 2.0), n=24)
+        g.cyl(x, y, 20, 21, 2.05, mat("seam", "#8b979d", 0.4), 0.3, 24)
+    g.box(2.4, 15, 20.6, 10, 17.4, 23.4, mat("seam", "#a9b0b2", 0.5))
+    conveyor(g, (9.6, 16.2, 22.4), (12.4, 15.5, 19.4), 1.2)
+    p = (2, 3.4, 9, 9.4)
+    walls(g, p, 0, lambda W: W.shop(0, 4.2, ["#b9782f"], bay=3.5, wall=mat("plaster", "#ecdcb9"), awning=1))
+    hip(g, p, 4.2, 2, mat("tiles", "#8a4630"), 0.4)
+    stack(g, 9.8, 10.4, 15, 0.6, "#8f4a35", False)
+    g.model("boxy-delivery-van", 14, 5, 90, 1, 0.03)
+    g.model("freight-crate-and-sack", 19, 6, 20)
+    g.model("material-pallet", 21, 4, 0)
+    yard_edge(g, 2, 2)
+
+
+@item("site", 3, 3)
+def sawmill(g, k):
+    lot(g, 3, 3, "soil")
+    wood = mat("wood", "#94693f")
+    hall(g, (3, 16, 24, 30), 5.5, wood, mat("seam", "#6b7a72", 0.5), "gable")
+    hall(g, (26, 20, 34, 31), 4.5, mat("siding", "#7f8f86"), None, "gable", doors=False)
+    logc, cut = mat("wood", "#6a4a30"), mat("wood", "#c9a26c")
+    r = g.r
+    for px, py, L in ((4, 3, 7), (13, 3, 7), (4, 9.5, 7)):
+        for row in range(4):
+            for i in range(6 - row):
+                y = py + (i + row / 2) * 0.86
+                z = 0.42 + row * 0.74
+                q = r.uniform(-0.3, 0.3)
+                n = 10
+                c = [(math.cos(2 * math.pi * a / n) * 0.42, math.sin(2 * math.pi * a / n) * 0.42) for a in range(n)]
+                for a in range(n):
+                    A, B = c[a], c[(a + 1) % n]
+                    g.quad([(px + q, y + A[0], z + A[1]), (px + L + q, y + A[0], z + A[1]), (px + L + q, y + B[0], z + B[1]), (px + q, y + B[0], z + B[1])], logc)
+                g.quad([(px + L + q, y + a, z + b) for a, b in c], cut)
+    for x in (23, 27.5, 32):
+        for y in (4, 9):
+            for i in range(5):
+                g.box(x - 1.8, y - 1.0, 0.15 + i * 0.5, x + 1.8, y + 1.0, 0.55 + i * 0.5, cut)
+    heap(g, 14, 12.4, 3, 2, "#c4a06a")
+    conveyor(g, (14, 16.5, 4.6), (14, 12.6, 3.4), 0.8)
+    g.model("flatbed-delivery-lorry", 20, 13, 90, 1, 0.03)
+    for x, y in ((1.5, 34), (12, 34), (24.6, 34), (34.6, 34), (34.8, 14)):
+        tree(g, x, y, r.uniform(8, 11), "spruce")
+
+
+@item("site", 3, 3)
+def furniture(g, k):
+    """Fabryka mebli."""
+    lot(g, 3, 3, "asphalt")
+    wall = mat("brick", "#b5764f")
+    hall(g, (3, 13, 33, 32), 7.5, wall)
+    o = (20, 5, 33, 13)
+    walls(g, o, 0, lambda W: W.windows(0, 3.5, 3, 2.6, mat("plaster", "#e8e0cf"), mat("flat", "#3a4046", 0.5), (1.9, 1.9), 0.8, 0.2))
+    flat_roof(g, o, 10.5, mat("plaster", "#e8e0cf"), 0.7)
+    rooftop(g, o, 10.5, 1.2)
+    g.box(22, 4.6, 7.4, 31, 5, 9.6, mat("flat", "#2f5f50", 0.5))
+    g.box(23, 4.55, 7.9, 30, 4.62, 9.1, mat("flat", "#f3eee2", 0.5))
+    parking(g, 2, 2, 17, 7, 0.65)
+    g.model("delivery-truck", 8, 10.4, 90, 1, 0.03)
+    g.model("delivery-truck", 15, 10.4, 90, 1, 0.03)
+    tank(g, 5, 33, 1.6, 9)
+    for x, y in ((1.4, 1.2), (19, 2), (26, 2), (34.6, 3)):
+        tree(g, x, y, 6)
+    yard_edge(g, 3, 3, (17, 25))
+
+
+def mine(g, ore, wall):
+    lot(g, 4, 4, "gravel")
+    r = g.r
+    headframe(g, 15, 27, 26)
+    b = (9, 36, 21, 45)
+    walls(g, b, 0, lambda W: W.windows(0, 5, 2, 3, wall, mat("flat", FRAME, 0.6), (1.5, 3), 1, 0.3, 2, 3, mat("stone", "#cfc4ae"), True))
+    gable(g, b, 10, 3, mat("tiles", "#5a4a42"), wall, "x", 0.4)
+    s = (26, 26, 38, 38)
+    walls(g, s, 0, lambda W: W.windows(0, 4, 4, 3, wall, mat("flat", "#3a4046", 0.5), (1.6, 2), 1.2, 0.25))
+    flat_roof(g, s, 16, wall, 0.8)
+    rooftop(g, s, 16, 0.8)
+    conveyor(g, (16.6, 27, 13), (27, 31, 15))
+    conveyor(g, (34, 27, 12), (34, 13, 9.4))
+    conveyor(g, (25, 13, 7.6), (34, 13, 9.4))
+    heap(g, 24, 11, 7, 6.2, ore)
+    heap(g, 34.5, 8, 5, 4.4, ore)
+    heap(g, 11, 9, 6, 4.2, "#7b7266" if ore == "#26272a" else "#8a7a68")
+    stack(g, 42, 42, 28, 1.3)
+    hall(g, (33, 40, 40, 46), 6, wall, None, "gable", doors=False)
+    a = (3, 16, 9, 30)
+    walls(g, a, 0, lambda W: W.windows(0, 3.4, 2, 2.6, mat("plaster", "#d9ceb6"), mat("flat", FRAME, 0.6), (1.3, 1.6)))
+    gable(g, a, 6.8, 2.4, mat("tiles", "#7d4330"), mat("plaster", "#d9ceb6"), "y")
+    g.model("articulated-dump-truck", 17, 14, 70, 1, 0.03)
+    g.model("tracked-excavator", 30, 15.4, 210, 1, 0.03)
+    parking(g, 40.5, 14, 46, 30, 0.7, "y")
+    for x, y in ((2, 34), (2.4, 41), (5, 46), (24, 46.4), (46, 34), (46, 4), (2, 2)):
+        tree(g, x, y, r.uniform(6, 9), "birch")
+    yard_edge(g, 4, 4)
+
+
+@item("site", 4, 4)
+def coal(g, k):
+    mine(g, "#26272a", mat("brick", "#8f4a36"))
+
+
+@item("site", 4, 4)
+def iron(g, k):
+    mine(g, "#8a4a30", mat("brick", "#a87a58"))
+
+
+@item("site", 5, 4)
+def steel(g, k):
+    """Huta: wielki piec, nagrzewnice, hala walcowni i kominy."""
+    lot(g, 5, 4, "gravel")
+    wall = mat("brick", "#7f4535")
+    hall(g, (3, 25, 40, 45), 12, wall, mat("seam", "#6d7478", 0.6))
+    hall(g, (3, 14, 22, 23), 8, wall, None, "gable")
+    dark, rust = mat("seam", "#4a4440", 0.7), mat("seam", "#7a4a36", 0.7)
+    x, y = 48, 34
+    g.cyl(x, y, 0, 7, 5, mat("concrete", "#8f8b83", 5.0, 3.0), 4.6, 28)
+    g.cyl(x, y, 7, 19, 4.4, rust, 3.2, 28)
+    g.cyl(x, y, 19, 26, 3.2, rust, 1.8, 28)
+    g.cyl(x, y, 26, 29, 1.8, dark, 1.8, 20)
+    for z in (9, 14, 19, 24):
+        for a in range(16):
+            p, q = 2 * math.pi * a / 16, 2 * math.pi * (a + 1) / 16
+            g.beam((x + 5.4 * math.cos(p), y + 5.4 * math.sin(p), z), (x + 5.4 * math.cos(q), y + 5.4 * math.sin(q), z), 0.4, dark)
+    for sx in (-1, 1):
+        for sy in (-1, 1):
+            g.beam((x + sx * 4.4, y + sy * 4.4, 0), (x + sx * 4, y + sy * 4, 30), 0.5, dark)
+    g.box(x - 4.2, y - 4.2, 29.6, x + 4.2, y + 4.2, 30, dark)
+    conveyor(g, (30, 11, 1), (46, 31, 29), 2.0, "#5d5a56")
+    for i in range(3):
+        g.cyl(56, 28 + i * 5.4, 0, 20, 2.1, mat("seam", "#8a8f90", 0.8), n=24)
+        g.cyl(56, 28 + i * 5.4, 20, 22, 2.1, dark, 0.4, 24)
+    g.beam((56, 28, 21.5), (56, 39, 21.5), 1.0, rust)
+    g.beam((56, 33, 21.5), (50, 34, 25), 1.0, rust)
+    for sx in (8, 16, 24):
+        stack(g, sx, 46.4, 34, 1.4)
+    heap(g, 29, 8, 6, 5, "#26272a")
+    heap(g, 41, 9, 6, 5, "#8a4a30")
+    heap(g, 53, 10, 5, 4, "#a59d8e")
+    g.model("yard-crane", 50, 18, 0)
+    tank(g, 7, 7, 4, 8)
+    for i in range(4):
+        g.box(14 + i * 1.6, 4, 0, 15 + i * 1.6, 11, 0.9, mat("flat", "#7c8488", 0.35, 0.8))
+    g.model("articulated-dump-truck", 35, 16, 20, 1, 0.03)
+    yard_edge(g, 5, 4)
+
+
+@item("site", 3, 3)
+def tools(g, k):
+    """Fabryka narzędzi."""
+    lot(g, 3, 3, "concrete")
+    wall = mat("brick", "#8a4636")
+    hall(g, (2.5, 14, 24, 33), 8, wall)
+    b = (24, 14, 34, 33)
+    walls(g, b, 0, lambda W: W.windows(0, 3.8, 4, 2.7, wall, mat("flat", "#2f3539", 0.5), (1.9, 2.5), 0.8, 0.3, 3, 3, mat("stone", "#cbbfa8")))
+    flat_roof(g, b, 15.2, wall, 1.0)
+    rooftop(g, b, 15.2, 1)
+    g.model("rooftop-water-tower", 29, 27, 0, 1, 15.2)
+    stack(g, 21, 11, 26, 1.1)
+    parking(g, 2, 2, 15, 7, 0.6)
+    g.model("delivery-truck", 7, 11, 90, 1, 0.03)
+    for x, y in ((28, 5), (31, 5), (28, 8.4), (31, 8.4)):
+        g.model("timber-crate", x, y, 0, 1.3)
+    tree(g, 34.6, 2, 6)
+    tree(g, 18, 1.6, 6)
+    yard_edge(g, 3, 3, (16, 26))
+
+
+@item("site", 2, 2)
+def store(g, k):
+    """Dom handlowy gracza."""
+    lot(g, 2, 2, "pave")
+    b = (1.4, 2.6, 22.6, 22)
+    wall, gold = mat("stone", "#ddd0b6"), mat("flat", "#a07c3a", 0.35, 0.6)
+    walls(g, b, 0, lambda W: W.shop(0, 5.4, ["#8e1f2c"], bay=4.4, awning=1, wall=wall))
+    gl = mat("glass", "#35505f", 2)
+
+    def side(W):
+        W.windows(5.4, 4.0, 3, 4.4, wall, gold, (3.2, 3.0), 0.5, 0.35, 4, 2, wall)
+        n = max(1, round(W.w / 4.4))
+        for i in range(n + 1):
+            u = i * (W.w - 0.7) / n
+            W.slab(u, 5.4, u + 0.7, 18, 0.35, wall)
+        W.slab(W.w * 0.22, 15.6, W.w * 0.78, 17.3, 0.5, mat("flat", "#8e1f2c", 0.5))
+        W.slab(W.w * 0.27, 16.0, W.w * 0.73, 16.9, 0.56, mat("flat", "#f6eedd", 0.4))
+    walls(g, b, 5.4, side)
+    cornice(g, b, 17.8, wall, 0.6, 0.9)
+    flat_roof(g, b, 18, wall, 1.0)
+    g.box(8, 9, 18, 16, 16, 18.6, wall)
+    hip(g, (8.4, 9.4, 15.6, 15.6), 18.8, 2.4, gl, 0)
+    rooftop(g, (1.4, 16, 22.6, 22), 18, 1.5)
+    for x in (3, 21):
+        g.beam((x, 3.2, 18.8), (x, 3.2, 24), 0.12, gold)
+        g.quad([(x, 3.2, 22.4), (x + 2, 3.2, 22.4), (x + 2, 3.2, 23.8), (x, 3.2, 23.8)], mat("flat", "#8e1f2c", 0.7))
+    for x in (2, 9, 15, 22):
+        tree(g, x, 1.1, 4.6, "linden")
+
+
+@item("site", 2, 2)
+def depot(g, k):
+    """Baza transportowa."""
+    lot(g, 2, 2, "asphalt")
+    wall = mat("plaster", "#d9d2c2")
+    b = (2, 13, 22, 22.4)
+    dark = mat("seam", "#3f6f78", 0.4)
+
+    def side(W):
+        W.quad(0, 0, W.w, 6, wall)
+        W.slab(0, 5.0, W.w, 5.8, 0.08, dark)
+        if W.side == "S":
+            for i in range(4):
+                W.slab(0.7 + i * 4.8, 0, 4.7 + i * 4.8, 4.4, 0.07, dark if i != 1 else mat("flat", "#22272a", 0.9))
+    walls(g, b, 0, side)
+    flat_roof(g, b, 6, wall, 0.6)
+    rooftop(g, b, 6, 0.8)
+    for i, m in enumerate(("delivery-truck", "flatbed-delivery-lorry", "delivery-truck", "boxy-delivery-van")):
+        g.model(m, 3.6 + i * 4.4, 6.6, 0 if i % 2 else 180, 1, 0.03)
+    tank(g, 21.4, 4, 1.4, 3.4, "#c23a2b")
+    yard_edge(g, 2, 2)
+
+
+@item("site", 4, 2)
+def station(g, k):
+    """Stacja towarowa: budynek, rampa i plac."""
+    lot(g, 4, 2, "pave")
+    wall, trim, fr = mat("brick", "#a3563d"), mat("stone", "#ddd1b8"), mat("flat", FRAME, 0.6)
+    b = (12, 6, 30, 15)
+    walls(g, b, 0, lambda W: W.windows(0, 4.4, 2, 3, wall, fr, (1.5, 2.7), 0.8, 0.3, 2, 2, trim, True))
+    hip(g, b, 8.8, 4, mat("tiles", "#50565b"), 0.7)
+    t = (18.6, 4.6, 23.4, 9)
+    walls(g, t, 0, lambda W: W.windows(0, 4.4, 3, 4.8, wall, fr, (1.6, 2.7), 0.8, 0.3, 2, 2, trim, True))
+    hip(g, t, 13.4, 3.6, mat("tiles", "#50565b"), 0.4)
+    g.box(20.3, 4.5, 10.4, 21.7, 4.62, 11.8, mat("flat", "#f6f2e6", 0.4))
+    s = (33, 8, 46, 17)
+    hall(g, s, 5.4, mat("wood", "#7f5a3a"), None, "gable", 4.3)
+    g.box(1, 19.4, 0, 47, 23.6, 1.0, mat("concrete", "#bdb8ac", 3.0, 3.0))  # peron od strony torów
+    post, roof = mat("flat", "#3f5a50", 0.5), mat("seam", "#6f7f78", 0.5)
+    for x in range(4, 31, 5):
+        g.beam((x, 21.6, 1), (x, 21.6, 4.6), 0.22, post)
+    g.quad([(2, 19.8, 4.9), (31, 19.8, 4.9), (31, 21.6, 4.5), (2, 21.6, 4.5)], roof)
+    g.quad([(31, 23.4, 4.9), (2, 23.4, 4.9), (2, 21.6, 4.5), (31, 21.6, 4.5)], roof)
+    for x, y in ((3, 8), (5, 8), (3, 10.5), (36, 21), (39, 21.4), (43, 21)):
+        g.model(g.r.choice(["timber-crate", "freight-crate-and-sack", "material-pallet"]), x, y, g.r.uniform(0, 60), 1, 1.0 if y > 19 else 0)
+    parking(g, 1, 0.6, 14, 5.4, 0.6)
+    g.model("delivery-truck", 38, 4, 90, 1, 0.03)
+    for x, y in ((16, 2), (26, 2), (31, 3), (9, 13), (2, 15)):
+        tree(g, x, y, 6)
+
+
+@item("site", 5, 4)
+def port(g, k):
+    """Terminal portowy: nabrzeże, suwnice, kontenery. Strona wody to -Y i +X."""
+    lot(g, 5, 4, "concrete")
+    r = g.r
+    quay = mat("concrete", "#8f8b82", 3.0, 2.0)
+    g.box(-0.05, -0.05, -3, 60.05, 1.6, 0.35, quay)
+    for x in range(3, 60, 5):
+        g.cyl(x, 0.8, 0.35, 0.9, 0.28, mat("flat", "#2c2f31", 0.6), n=10)
+    rail = mat("flat", "#4a4e50", 0.4, 0.7)
+    for y in (3.2, 14.4):
+        g.rect(0, y, 60, y + 0.25, 0.05, rail)
+    paints = ["#a63a2c", "#2f5f8f", "#d0872f", "#3f7a5a", "#7d8488", "#c9c4b6", "#5b3f6f"]
+    for cx in (9, 32):  # suwnice nabrzeżowe
+        m = mat("flat", "#c9a13a" if cx < 20 else "#b33a2c", 0.5)
+        for sx in (-4, 4):
+            for y in (3.3, 14.5):
+                g.beam((cx + sx, y, 0), (cx + sx, y, 26), 0.8, m)
+            g.beam((cx + sx, 3.3, 12), (cx + sx, 14.5, 12), 0.7, m)
+            g.beam((cx + sx, 3.3, 12), (cx + sx, 14.5, 25), 0.4, m)
+            g.beam((cx + sx * 0.5, -13, 26), (cx + sx * 0.5, 22, 26), 0.8, m)
+            g.beam((cx + sx * 0.5, -11, 26.4), (cx, 3.3, 36), 0.25, m)
+            g.beam((cx + sx * 0.5, 20, 26.4), (cx, 3.3, 36), 0.25, m)
+            g.beam((cx + sx, 3.3, 26), (cx, 3.3, 36), 0.6, m)
+        for y in (3.3, 14.5):
+            g.beam((cx - 4, y, 25), (cx + 4, y, 25), 0.7, m)
+            g.beam((cx - 4, y, 12), (cx + 4, y, 12), 0.6, m)
+        for y in range(-12, 22, 3):
+            g.beam((cx - 2, y, 26), (cx + 2, y, 26), 0.3, m)
+        g.box(cx - 2.2, 15, 26.4, cx + 2.2, 20, 29.4, mat("seam", "#dfe1e0", 0.5))
+        g.box(cx - 1.2, -6, 23.4, cx + 1.2, -3.6, 25.6, mat("flat", "#e8e6e0", 0.5))
+        for sx in (-0.8, 0.8):
+            g.beam((cx + sx, -5, 23.4), (cx + sx, -5, 14), 0.08, mat("flat", "#222222", 0.5))
+        g.box(cx - 1.3, -11, 11.6, cx + 1.3, 1, 14, mat("seam", paints[cx % 7], 0.3))
+    for bx in range(3):  # place składowe
+        for row in range(2):
+            for i in range(3):
+                x, y = 2.5 + bx * 14, 19 + row * 10 + i * 2.7
+                for z in range(r.choice([1, 2, 3, 3])):
+                    g.box(x, y, z * 2.6, x + 12, y + 2.45, z * 2.6 + 2.55, mat("seam", r.choice(paints), 0.3))
+    hall(g, (45, 18, 58, 45), 8.5, mat("seam", "#8fa3ad", 0.6), None, "gable")
+    o = (3, 40, 17, 46.6)
+    walls(g, o, 0, lambda W: W.ribbon(0, 3.4, 3, mat("plaster", "#e4e0d6"), mat("flat", "#3a4046", 0.5), mat("glass", "#26343f", 1)))
+    flat_roof(g, o, 10.2, mat("plaster", "#e4e0d6"), 0.7)
+    rooftop(g, o, 10.2, 1)
+    g.model("flatbed-delivery-lorry", 24, 42.5, 90, 1, 0.03)
+    g.model("delivery-truck", 34, 42.5, 90, 1, 0.03)
+    g.model("flatbed-delivery-lorry", 20, 10, 90, 1, 0.03)
+
+
+# --- pola, sady i lasy ------------------------------------------------------------------------
+def rows(g, soil, colors, step, w, h, gap=0.0, jitter=0.12):
+    """Łan z kępek ustawionych w rzędy."""
+    r = g.r
+    e = 0.05
+    g.rect(-e, -e, T + e, T + e, 0.0, mat("soil", soil))
+    ms = [mat("flat", c, 0.95) for c in colors]
+    y = step / 2
+    while y < T:
+        x = 0.0
+        while x < T - 0.05:
+            if r.random() > gap:
+                a, hh = r.uniform(-0.5, 0.5), h * r.uniform(0.75, 1.15)
+                cx, cy = x + r.uniform(0, 0.25), y + r.uniform(-jitter, jitter)
+                m = r.choice(ms)
+                for t in (a, a + 1.57):
+                    dx, dy = math.cos(t) * w / 2, math.sin(t) * w / 2
+                    g.quad([(cx - dx * 0.6, cy - dy * 0.6, 0), (cx + dx * 0.6, cy + dy * 0.6, 0), (cx + dx * 1.2, cy + dy * 1.2, hh), (cx - dx * 1.2, cy - dy * 1.2, hh)], m)
+            x += w * 0.8
+        y += step
+
+
+@item("field", n=2, turns=2)
+def wheat(g, k):
+    rows(g, "#a08146", ["#c9a550", "#d6b55e", "#b8923f", "#dcc070"], 0.42, 0.42, 0.8)
+
+
+@item("field", n=1, turns=2)
+def corn(g, k):
+    rows(g, "#6f5638", ["#4f7a2c", "#5f8a35", "#426a26", "#7a9440"], 0.8, 0.6, 1.7)
+
+
+@item("field", n=1, turns=2)
+def cabbage(g, k):
+    rows(g, "#6b4f34", ["#5f8f45", "#74a354", "#4f7f3c"], 1.0, 0.55, 0.35, 0.05, 0.05)
+
+
+@item("field", n=1, turns=2)
+def plowed(g, k):
+    e = 0.05
+    m = mat("soil", "#6b5036")
+    n = 16
+    for i in range(n):
+        y0, y1 = -e + (T + 2 * e) * i / n, -e + (T + 2 * e) * (i + 1) / n
+        c = (y0 + y1) / 2
+        g.quad([(-e, y0, 0), (T + e, y0, 0), (T + e, c, 0.28), (-e, c, 0.28)], m, [(0, y0), (T, y0), (T, c), (0, c)])
+        g.quad([(-e, c, 0.28), (T + e, c, 0.28), (T + e, y1, 0), (-e, y1, 0)], m, [(0, c), (T, c), (T, y1), (0, y1)])
+
+
+@item("field", n=1, turns=1)
+def hay(g, k):
+    e = 0.05
+    g.rect(-e, -e, T + e, T + e, 0, mat("soil", "#a88f4c"))
+    hayc = mat("soil", "#cfae5a")
+    for x, y in ((2.6, 3), (8.8, 4.6), (4.6, 9.2)):
+        n, rr = 16, 0.8
+        c = [(math.cos(2 * math.pi * i / n) * rr, rr + math.sin(2 * math.pi * i / n) * rr) for i in range(n)]
+        for i in range(n):
+            a, b = c[i], c[(i + 1) % n]
+            g.quad([(x, y + a[0], a[1]), (x + 1.4, y + a[0], a[1]), (x + 1.4, y + b[0], b[1]), (x, y + b[0], b[1])], hayc)
+        g.quad([(x + 1.4, y + a, z) for a, z in c], mat("soil", "#e0c67c"))
+
+
+@item("field", n=1, turns=1)
+def orchard(g, k):
+    lot(g, 1, 1)
+    for x in (2, 6, 10):
+        for y in (2, 6, 10):
+            tree(g, x, y, g.r.uniform(3.8, 4.6), "maple")
+
+
+def _wood(g, kinds, hs, n):
+    r = g.r
+    pts = []
+    for _ in range(400):
+        x, y = r.uniform(0.6, 11.4), r.uniform(0.6, 11.4)
+        if all(math.hypot(x - a, y - b) > 2.5 for a, b in pts):
+            pts.append((x, y))
+        if len(pts) >= n:
+            break
+    for x, y in pts:
+        tree(g, x, y, r.uniform(*hs), r.choice(kinds))
+    for _ in range(4):
+        bush(g, r.uniform(0.5, 11.5), r.uniform(0.5, 11.5), r.uniform(0.7, 1.4))
+
+
+@item("forest", n=4, turns=1)
+def leafy(g, k):
+    _wood(g, ["oak", "maple", "linden", "oak", "birch"] + (["autumn"] if k == 3 else []), (8, 13), 9 + k % 2)
+
+
+@item("forest", n=4, turns=1)
+def conifer(g, k):
+    _wood(g, ["spruce", "spruce", "spruce", "pine"], (10, 16), 10 + k % 2)
+
+
+@item("forest", n=3, turns=1)
+def mixed(g, k):
+    _wood(g, ["spruce", "oak", "birch", "pine", "maple"], (8, 14), 9)
+
+
+@item("forest", n=3, turns=1)
+def copse(g, k):
+    """Luźne drzewa na skraju lasu."""
+    _wood(g, ["oak", "birch", "maple", "spruce"], (6, 11), 3 + k)
+
+
+@item("forest", n=2, turns=1)
+def rocks(g, k):
+    r = g.r
+    m = mat("soil", "#8b8680")
+    for _ in range(5 + 3 * k):
+        x, y, s = r.uniform(2, 10), r.uniform(2, 10), r.uniform(0.6, 1.9)
+        n = 9
+        rings = []
+        for q, z in ((1, 0), (0.95, 0.5), (0.55, 0.95)):
+            rings.append([(x + math.cos(2 * math.pi * i / n) * s * q * r.uniform(0.75, 1.15), y + math.sin(2 * math.pi * i / n) * s * q * r.uniform(0.75, 1.15), s * z * r.uniform(0.8, 1.1)) for i in range(n)])
+        for a, b in zip(rings, rings[1:]):
+            for i in range(n):
+                j = (i + 1) % n
+                g.quad([a[i], a[j], b[j], b[i]], m)
+        g.quad(rings[-1], m)
+    for _ in range(4):
+        bush(g, r.uniform(1, 11), r.uniform(1, 11), 1)
+
+
+@item("prop", n=6, turns=1)
+def single(g, k):
+    """Pojedyncze drzewa uliczne i polne; środek pola."""
+    tree(g, 6, 6, [5.2, 5.8, 9.5, 11, 8, 12][k], ["linden", "maple", "oak", "birch", "autumn", "spruce"][k])
+
+
+@item("prop", turns=2)
+def lamp(g, k):
+    m = mat("flat", "#33383b", 0.45)
+    g.beam((6, 6, 0), (6, 6, 5.4), 0.16, m)
+    g.beam((6, 6, 5.4), (6, 7.6, 5.7), 0.12, m)
+    g.box(5.8, 7.2, 5.55, 6.2, 8.1, 5.75, mat("flat", "#e8e2c8", 0.4))
+    g.cyl(6, 6, 0, 0.5, 0.2, m, n=10)
+
+
+# --- drogi, tory, mosty: maska sąsiadów 1=N(-y) 2=E(+x) 4=S(+y) 8=W(-x) w układzie gry ------------
+def arms(mask):
+    return [d for b, d in ((1, (0, 1)), (2, (1, 0)), (4, (0, -1)), (8, (-1, 0))) if mask & b]
+
+
+def road(g, mask, city):
+    e, C, HALF = 0.05, T / 2, 3.6
+    asp, line = mat("asphalt", "#4b4c4f" if city else "#5d5c59"), mat("flat", "#d5d3c8", 0.8)
+    A = arms(mask)
+    side = mat("pave", "#a9a296") if city else mat("soil", "#9a8c6a")
+    kerb = mat("flat", "#c4bfb4", 0.8)
+    m = C - HALF
+    # tło: chodnik w mieście na całym polu, za miastem tylko wąskie pobocze
+    if city:
+        g.rect(-e, -e, T + e, T + e, 0.12, side)
+        z = 0.13
+    else:
+        z = 0.02
+        sh = 0.8
+        pads = [(C - HALF - sh, C - HALF - sh, C + HALF + sh, C + HALF + sh)] + [
+            (C - HALF - sh, C, C + HALF + sh, T + e) if d == (0, 1) else (C - HALF - sh, -e, C + HALF + sh, C) if d == (0, -1) else
+            (C, C - HALF - sh, T + e, C + HALF + sh) if d == (1, 0) else (-e, C - HALF - sh, C, C + HALF + sh) for d in A]
+        for i, p in enumerate(pads):
+            g.rect(*p, 0.004 + i * 0.002, side)
+    straight = len(A) == 2 and A[0][0] == -A[1][0] and A[0][1] == -A[1][1]
+    curve = len(A) == 2 and not straight
+    if curve:
+        ox, oy = C + (A[0][0] + A[1][0]) * C, C + (A[0][1] + A[1][1]) * C
+        a0 = math.atan2(-(A[0][1] + A[1][1]), -(A[0][0] + A[1][0])) - math.pi / 4
+        n = 14
+
+        def ring(r0, r1, zz, mt, dash=False):
+            for i in range(n):
+                if dash and i % 3 == 2:
+                    continue
+                a, b = a0 + math.pi / 2 * i / n, a0 + math.pi / 2 * (i + 1) / n
+                q = [(ox + math.cos(a) * r0, oy + math.sin(a) * r0, zz), (ox + math.cos(a) * r1, oy + math.sin(a) * r1, zz), (ox + math.cos(b) * r1, oy + math.sin(b) * r1, zz), (ox + math.cos(b) * r0, oy + math.sin(b) * r0, zz)]
+                g.quad(q, mt, [(p[0], p[1]) for p in q])
+        if not city:
+            g.v, g.f, g.uv, g.mi = [], [], [], []  # prostokątne pobocze zastępujemy łukiem
+            ring(C - HALF - 0.8, C + HALF + 0.8, 0.01, side)
+        else:
+            ring(C - HALF - 0.2, C + HALF + 0.2, z, kerb)
+        ring(C - HALF, C + HALF, z + 0.01, asp)
+        ring(C - 0.07, C + 0.07, z + 0.02, line, True)
+        if not city:
+            ring(C - HALF + 0.25, C - HALF + 0.38, z + 0.02, line)
+            ring(C + HALF - 0.38, C + HALF - 0.25, z + 0.02, line)
+        return
+    core = (C - HALF, C - HALF, C + HALF, C + HALF)
+    spans = []
+    for dx, dy in A:
+        spans.append((C + HALF, C - HALF, T + e, C + HALF) if dx > 0 else (-e, C - HALF, C - HALF, C + HALF) if dx < 0 else
+                     (C - HALF, C + HALF, C + HALF, T + e) if dy > 0 else (C - HALF, -e, C + HALF, C - HALF))
+    if city:
+        for p in [core] + spans:
+            g.rect(p[0] - (0.2 if p[0] > 0 else 0), p[1] - (0.2 if p[1] > 0 else 0), p[2] + (0.2 if p[2] < T else 0), p[3] + (0.2 if p[3] < T else 0), z, kerb)
+    for p in [core] + spans:
+        g.rect(*p, z + 0.01, asp)
+    zz = z + 0.02
+    if straight:
+        n = 4
+        for i in range(n):
+            a = T * (i + 0.2) / n
+            b = T * (i + 0.8) / n
+            g.rect(*((a, C - 0.07, b, C + 0.07) if A[0][0] else (C - 0.07, a, C + 0.07, b)), zz, line)
+        if not city:
+            for s in (C - HALF + 0.25, C + HALF - 0.38):
+                g.rect(*((-e, s, T + e, s + 0.13) if A[0][0] else (s, -e, s + 0.13, T + e)), zz, line)
+    elif len(A) > 2 and city:  # zebry i linie zatrzymania
+        for dx, dy in A:
+            for i in range(7):
+                s = C - HALF + 0.35 + i * 1.0
+                u0, u1 = C + HALF + 0.35, C + HALF + 2.0
+                if dx:
+                    x0, x1 = (u0, u1) if dx > 0 else (T - u1, T - u0)
+                    g.rect(x0, s, x1, s + 0.5, zz, line)
+                else:
+                    y0, y1 = (u0, u1) if dy > 0 else (T - u1, T - u0)
+                    g.rect(s, y0, s + 0.5, y1, zz, line)
+    if city and len(A) > 2 or mask in (5, 10) and city:
+        dark = mat("flat", "#2f3032", 0.6)
+        g.cyl(C + 1.6, C - 1.4, zz - 0.01, zz, 0.42, dark, n=12)
+
+
+def rail(g, mask):
+    e, C = 0.05, T / 2
+    bal, wood, iron = mat("soil", "#8a8278"), mat("wood", "#54402f"), mat("flat", "#a9a39a", 0.3, 0.8)
+    A = arms(mask)
+    OFF, W = 2.3, 0.75
+    pairs = [(a, b) for i, a in enumerate(A) for b in A[i + 1:]]
+    if len(A) == 1:
+        pairs = [(A[0], (-A[0][0], -A[0][1]))]
+    if len(A) > 2:
+        st = [p for p in pairs if p[0][0] == -p[1][0]]
+        pairs = st + [p for p in pairs if p not in st][: 2 if len(A) == 3 else 0]
+    for level, (a, b) in enumerate(pairs):
+        z = level * 0.004
+        if a[0] == -b[0] and a[1] == -b[1]:
+            L0, L1 = (-e, T + e) if len(A) > 1 else ((C - 2, T + e) if a[0] + a[1] > 0 else (-e, C + 2))
+
+            def P(u, v, zz):
+                return (u, C + v, zz) if a[0] else (C + v, u, zz)
+
+            def strip(u0, u1, v0, v1, z0, z1, mt):
+                p, q = P(u0, v0, z0), P(u1, v1, z1)
+                g.box(min(p[0], q[0]), min(p[1], q[1]), z0, max(p[0], q[0]), max(p[1], q[1]), z1, mt)
+            strip(L0, L1, -OFF - 1.7, OFF + 1.7, 0, 0.12 + z, bal)
+            u = 0.3
+            while u < T:
+                if L0 <= u <= L1:
+                    for s in (-OFF, OFF):
+                        strip(u - 0.13, u + 0.13, s - 1.3, s + 1.3, 0.1, 0.2 + z, wood)
+                u += 0.6
+            for s in (-OFF, OFF):
+                for r in (-W, W):
+                    strip(L0, L1, s + r - 0.06, s + r + 0.06, 0.2, 0.34, iron)
+        else:
+            ox, oy = C + (a[0] + b[0]) * C, C + (a[1] + b[1]) * C
+            a0 = math.atan2(-(a[1] + b[1]), -(a[0] + b[0])) - math.pi / 4
+            n = 18
+
+            def ring(r0, r1, zz, mt, t0=0.0, t1=1.0, k=n):
+                for i in range(k):
+                    p, q = a0 + math.pi / 2 * (t0 + (t1 - t0) * i / k), a0 + math.pi / 2 * (t0 + (t1 - t0) * (i + 1) / k)
+                    v = [(ox + math.cos(p) * r0, oy + math.sin(p) * r0, zz), (ox + math.cos(p) * r1, oy + math.sin(p) * r1, zz), (ox + math.cos(q) * r1, oy + math.sin(q) * r1, zz), (ox + math.cos(q) * r0, oy + math.sin(q) * r0, zz)]
+                    g.quad(v, mt, [(c[0], c[1]) for c in v])
+            ring(C - OFF - 1.7, C + OFF + 1.7, 0.12 + z, bal)
+            for s in (-OFF, OFF):
+                R = C + s
+                m = max(6, int(R * math.pi / 2 / 0.62))
+                for i in range(m):
+                    t = (i + 0.5) / m
+                    h = 0.13 / (R * math.pi / 2)
+                    ring(R - 1.3, R + 1.3, 0.2 + z, wood, t - h, t + h, 1)
+                for r in (-W, W):
+                    ring(R + r - 0.06, R + r + 0.06, 0.34, iron)
+
+
+MASKS = [3, 5, 6, 7, 9, 10, 11, 12, 13, 14, 15, 1, 2, 4, 8]
+
+
+def _tiles():
+    for m in MASKS:
+        ITEMS[f"street{m}"] = (1, 1, "ground", lambda g, k: road(g, k, True), m, 1)
+        ITEMS[f"road{m}"] = (1, 1, "ground", lambda g, k: road(g, k, False), m, 1)
+        ITEMS[f"rail{m}"] = (1, 1, "ground", lambda g, k: rail(g, k), m, 1)
+
+
+_tiles()
+
+
+@item("ground", turns=1, n=2)
+def crossing(g, k):
+    """Przejazd kolejowy: droga wzdłuż x (1) albo y (2)."""
+    m, r = (10, 5) if k == 0 else (5, 10)
+    rail(g, r)
+    asp, line = mat("asphalt", "#5d5c59"), mat("flat", "#d5d3c8", 0.8)
+    C, h = T / 2, 3.6
+    g.rect(*((-0.05, C - h, T + 0.05, C + h) if k == 0 else (C - h, -0.05, C + h, T + 0.05)), 0.3, asp)
+    iron = mat("flat", "#8d877e", 0.3, 0.8)
+    for s in (-2.3, 2.3):
+        for q in (-0.75, 0.75):
+            c = C + s + q
+            g.rect(*((c - 0.08, C - h, c + 0.08, C + h) if k == 0 else (C - h, c - 0.08, C + h, c + 0.08)), 0.31, iron)
+    for a in (0.8, T - 1.2):
+        g.rect(*((a, C - h, a + 0.4, C + h) if k == 0 else (C - h, a, C + h, a + 0.4)), 0.31, line)
+
+
+@item("bridge", turns=2)
+def road_bridge(g, k):
+    """Przęsło mostu drogowego wzdłuż x (tylko nad wodą); obrót daje drugi kierunek."""
+    e, C = 0.05, T / 2
+    conc, asp, line = mat("concrete", "#b5afa2", 3.0, 2.0), mat("asphalt", "#5d5c59"), mat("flat", "#d5d3c8", 0.8)
+    g.box(-e, 1.0, -0.6, T + e, T - 1.0, 0.25, conc)
+    g.rect(-e, C - 3.6, T + e, C + 3.6, 0.27, asp)
+    for i in range(4):
+        g.rect(T * (i + 0.2) / 4, C - 0.07, T * (i + 0.8) / 4, C + 0.07, 0.29, line)
+    for y in (1.0, T - 1.4):
+        g.box(-e, y, 0.25, T + e, y + 0.4, 0.55, conc)
+        g.rail(0, y + 0.2, T, y + 0.2, 0.5, 0.9, mat("flat", "#5a6a70", 0.5), 1.5)
+    for x in (3, 9):
+        g.box(x - 0.6, 1.6, -4, x + 0.6, T - 1.6, -0.6, conc)
+
+
+@item("bridge", turns=2)
+def rail_bridge(g, k):
+    """Stalowe przęsło kolejowe wzdłuż x."""
+    e, C = 0.05, T / 2
+    st = mat("flat", "#7a3f33", 0.5)
+    rail(g, 10)
+    g.box(-e, 1.2, -0.8, T + e, T - 1.2, -0.02, st)
+    for y in (1.2, T - 1.6):  # niskie blachownice, żeby nie zasłaniały składów
+        g.box(-e, y, -0.8, T + e, y + 0.4, 1.0, st)
+        for x in range(0, 12, 2):
+            g.box(x + 0.9, y - 0.12, -0.7, x + 1.1, y + 0.52, 1.1, st)
+    for x in (3, 9):
+        g.box(x - 0.7, 1.8, -4, x + 0.7, T - 1.8, -0.8, mat("concrete", "#a39d91", 3.0, 2.0))

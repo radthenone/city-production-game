@@ -1,0 +1,57 @@
+"""Renderuje wszystkie duszki budynków do katalogu roboczego; pomija gotowe, więc można wznawiać.
+
+python render_all.py <katalog> [--only nazwa,nazwa] [--shard 0/2] [--samples 72] [--force]
+"""
+import argparse
+import json
+import math
+import os
+import time
+
+import bpy
+import studio
+from kit import T, Mesh
+
+ap = argparse.ArgumentParser()
+ap.add_argument("out")
+ap.add_argument("--only", default="")
+ap.add_argument("--shard", default="0/1")
+ap.add_argument("--samples", type=int, default=72)
+ap.add_argument("--force", action="store_true")
+args = ap.parse_args()
+
+import city  # noqa: E402
+import works  # noqa: E402
+
+ITEMS = {**city.ITEMS, **works.ITEMS}
+
+os.makedirs(args.out, exist_ok=True)
+sc = studio.reset()
+i, n = map(int, args.shard.split("/"))
+names = [k for k in ITEMS if not args.only or any(k.startswith(p) for p in args.only.split(","))]
+jobs = [(name, turn) for name in names for turn in range(ITEMS[name][5])]
+for name, turn in jobs[i::n]:
+    w, d, zone, fn, k, _ = ITEMS[name]
+    label = f"{name}_{turn}"
+    meta = f"{args.out}/{label}.json"
+    if os.path.exists(meta) and not args.force:
+        continue
+    t = time.time()
+    g = Mesh(f"{name}")
+    fn(g, k)
+    obs = [g.build(label, sc.collection)] + studio.spawn(g, sc.collection)
+    from mathutils import Matrix
+    # układ gry: x w prawo-dół ekranu, y w lewo-dół; narożnik (0, 0) pola to tylny róg działki
+    m = Matrix.Translation((0, -d * T, 0))
+    if turn:
+        m = Matrix.Translation((0, -w * T, 0)) @ Matrix.Translation((d * T, 0, 0)) @ Matrix.Rotation(math.pi / 2, 4, "Z")
+    bpy.context.view_layer.update()
+    for o in obs:
+        o.matrix_world = m @ o.matrix_world
+    fw, fd = (d, w) if turn else (w, d)
+    rect, sh = studio.sprite(args.out, label, obs, fw + fd, args.samples)
+    json.dump({"w": fw, "d": fd, "zone": zone, "rect": rect, "shadow": sh}, open(meta, "w"))
+    for o in obs:
+        bpy.data.objects.remove(o, do_unlink=True)
+    bpy.data.meshes.remove(bpy.data.meshes[label])
+    print(f"@ {label} {time.time() - t:.1f}s {rect[2] - rect[0]}x{rect[3] - rect[1]}", flush=True)
