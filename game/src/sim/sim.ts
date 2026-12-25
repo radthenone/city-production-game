@@ -32,6 +32,8 @@ export interface Vehicle {
   count: number;
   /** Pociąg, który ciągnie wagony; -1 = stoją na stacji. */
   train: number;
+  /** Miasto przesiadki: w pociągu to, w którym wagony wysiądą, a na stacji to, w którym czekają; -1 = jadą prosto do celu. */
+  halt: number;
   /** Jaki model wiezie, gdy towar ma projekty. */
   model: string | null;
   cargo: number;
@@ -116,7 +118,7 @@ export interface News {
   text: string;
 }
 export interface State {
-  version: 16;
+  version: 17;
   world: number; // numer świata: z niego powstaje cała mapa
   layout: number; // układ świata z chwili założenia gry (LAYOUT w gen.ts)
   day: number;
@@ -193,7 +195,7 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
     sites[p.id] = blank(p, owner);
   }
   return {
-    version: 16, world: map.seed, layout: map.layout, day: 0, difficulty: f.difficulty, companies,
+    version: 17, world: map.seed, layout: map.layout, day: 0, difficulty: f.difficulty, companies,
     cities: map.cities.map((c) => ({ population: CITIES[c.kind].population, coming: 0, local: perRetail((p) => RETAIL[p].ref), served: perRetail(() => 0) })),
     sites, vehicles: [], trains: [], ads: [], orders: [], abroad: {}, nextId: 1, exportMod: Object.fromEntries(PRODUCT_IDS.map((p) => [p, 1])) as Record<Product, number>,
     goals: f.rich || f.lesson ? ['worth'] : [], lesson: f.lesson ? 0 : null, news: [], seed: map.seed ^ 0x5bd1e995,
@@ -288,7 +290,8 @@ export function upgradeSave(s: State): State {
     st.room = room;
     if (st.owner >= 0) s.companies[st.owner]!.money += refund;
   }
-  return Object.assign(s, { version: 16, layout: s.layout ?? 1, lesson: s.lesson ?? null });
+  if (s.version < 17) for (const v of s.vehicles) v.halt ??= -1;
+  return Object.assign(s, { version: 17, layout: s.layout ?? 1, lesson: s.lesson ?? null });
 }
 
 export interface Goal {
@@ -547,7 +550,10 @@ export class Sim {
   }
 
   /** Punkty firmy bez centrali. */
+  /** Spis punktów firm na czas sprawdzania celów, żeby każdy cel nie przeglądał całej mapy od nowa. */
+  private owned: Place[][] | null = null;
   sitesOf(who: number): Place[] {
+    if (this.owned) return this.owned[who] ?? [];
     return this.map.places.filter((p) => !isHq(p.type) && this.state.sites[p.id]!.owner === who);
   }
 
@@ -875,6 +881,7 @@ export class Sim {
     if (!VEHICLES[v.kind].rail) return this.path(v).at(v.s - back);
     const t = this.state.trains[v.train];
     if (t) return pathOf(this.net, t).at(t.s - back - (partsOf(this, t).find((q) => q.set === v)?.back ?? 0));
+    if (v.halt >= 0) return this.net.platform(v.halt, this.place(v.phase === 'toDropoff' ? v.to : v.from).city);
     const waits = v.phase === 'toDropoff' || v.phase === 'toPickup';
     return this.path(v).at(waits ? 0 : Infinity);
   }
@@ -1219,7 +1226,7 @@ export class Sim {
     const r = this.fits(kind, h, who);
     const n = VEHICLES[kind].rail ? Math.min(WAGONS_MAX, Math.max(1, Math.round(count))) : 1;
     if (!r || !this.spend(who, VEHICLES[kind].price * n, 'invest')) return null;
-    const v: Vehicle = { id: this.state.nextId++, owner: who, kind, ...r, want: h.product, leg: [r.to, r.from], count: n, train: -1, model: null, cargo: 0, phase: 'loading', s: 0, wait: 0, blocked: 0, moving: false };
+    const v: Vehicle = { id: this.state.nextId++, owner: who, kind, ...r, want: h.product, leg: [r.to, r.from], count: n, train: -1, halt: -1, model: null, cargo: 0, phase: 'loading', s: 0, wait: 0, blocked: 0, moving: false };
     v.s = this.path(v).length; // nowy pojazd stoi od razu przy załadunku
     this.state.vehicles.push(v);
     return v;
@@ -1285,7 +1292,7 @@ export class Sim {
   private detach(v: Vehicle): void {
     const t = this.state.trains[v.train];
     if (t) t.sets = t.sets.filter((id) => id !== v.id);
-    v.train = -1;
+    v.train = v.halt = -1;
   }
 
   sellVehicle(id: number): void {
@@ -1315,6 +1322,7 @@ export class Sim {
     for (let left = dt; left > 1e-9; left -= 0.1) this.substep(Math.min(left, 0.1));
   }
 
+  private turn = 0;
   private substep(dt: number): void {
     const s = this.state;
     const days = dt / DAY_SECONDS;
@@ -1331,7 +1339,10 @@ export class Sim {
       this.book(st.owner, 'wages', -pay);
       st.month -= cost + pay;
     }
-    for (let i = 0; i < s.cities.length; i++) this.sell(i, days);
+    // przy wielu miastach każde handluje co kilka kroków, ale za cały ten czas naraz
+    const turns = Math.ceil(s.cities.length / 12);
+    this.turn = (this.turn + 1) % turns;
+    for (let i = this.turn; i < s.cities.length; i += turns) this.sell(i, days * turns);
     this.moveVehicles(dt);
     runTrains(this, dt);
     for (const v of s.vehicles) this.book(v.owner, 'vehicles', -VEHICLES[v.kind].upkeep * v.count * days);
@@ -1343,12 +1354,16 @@ export class Sim {
     }
     if (Math.floor(s.day) > today) this.cityWorks();
     if (Math.floor(s.day / DAYS_PER_MONTH) > month) this.closeMonth();
+    if (s.goals.length === GOALS.length) return;
+    this.owned = s.companies.map(() => []);
+    for (const p of this.map.places) if (!isHq(p.type) && s.sites[p.id]!.owner >= 0) this.owned[s.sites[p.id]!.owner]!.push(p);
     for (const g of GOALS) {
       if (s.goals.includes(g.id) || !g.done(this)) continue;
       s.goals.push(g.id);
       this.me.money += g.reward;
       this.notices.push({ text: `Cel osiągnięty: ${g.text}${g.reward ? ` (+${g.reward.toLocaleString('pl-PL')} zł)` : ''}`, tone: 'good' });
     }
+    this.owned = null;
   }
 
   private finish(id: string): void {

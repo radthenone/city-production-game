@@ -89,7 +89,7 @@ export const GRADES: Record<Grade, { name: string; value: number; material: numb
   premium: { name: 'Premium', value: 1.3, material: 1.2, pace: 0.85, cost: 1.6, text: 'Drogie materiały. Dla stolicy i uzdrowisk.' },
 };
 export const GRADE_IDS = Object.keys(GRADES) as Grade[];
-const WEALTH: Record<CityKind, number> = { capital: 1, resort: 1, tech: 0.85, port: 0.65, industry: 0.45, forest: 0.4, mining: 0.35, farming: 0.3 };
+const WEALTH: Record<CityKind, number> = { capital: 1, resort: 1, metro: 0.85, tech: 0.85, port: 0.65, industry: 0.45, forest: 0.4, mining: 0.35, farming: 0.3, town: 0.25 };
 
 export interface PartDef {
   name: string;

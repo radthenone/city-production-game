@@ -1,6 +1,7 @@
 // Cienka warstwa WebGL 2: teren w shaderze, obrazki jako instancje, cienie w osobnym buforze.
 import type { MapData } from '../world/gen';
 import type { Atlas, Images } from './assets';
+import type { Part } from './scene';
 
 /** Rozmiar pola na ekranie przy skali 1. */
 export const HW = 96;
@@ -165,6 +166,16 @@ export interface Camera {
   zoom: number; // piksele płótna na piksel świata
 }
 
+/** Co widać na ekranie. */
+export const viewOf = (cam: Camera, w: number, h: number): Box => ({ x0: cam.x - w / 2 / cam.zoom, x1: cam.x + w / 2 / cam.zoom, y0: cam.y - h / 2 / cam.zoom, y1: cam.y + h / 2 / cam.zoom });
+/** Prostokąt w pikselach świata. */
+export interface Box {
+  x0: number;
+  y0: number;
+  x1: number;
+  y1: number;
+}
+
 class Batch {
   readonly vao: WebGLVertexArrayObject;
   private readonly buf: WebGLBuffer;
@@ -178,12 +189,18 @@ class Batch {
     gl.enableVertexAttribArray(0);
     gl.vertexAttribPointer(0, 2, gl.FLOAT, false, 0, 0);
     gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
-    for (const [loc, size, off] of [[1, 4, 0], [2, 4, 4], [3, 3, 8], [4, 4, 11]] as const) {
+    for (const loc of [1, 2, 3, 4]) {
       gl.enableVertexAttribArray(loc);
-      gl.vertexAttribPointer(loc, size, gl.FLOAT, false, STRIDE * 4, off * 4);
       gl.vertexAttribDivisor(loc, 1);
     }
+    this.point(0);
     gl.bindVertexArray(null);
+  }
+
+  /** Od którego obrazka zaczyna się rysowanie. */
+  private point(first: number): void {
+    const { gl } = this;
+    for (const [loc, size, off] of [[1, 4, 0], [2, 4, 4], [3, 3, 8], [4, 4, 11]] as const) gl.vertexAttribPointer(loc, size, gl.FLOAT, false, STRIDE * 4, (first * STRIDE + off) * 4);
   }
 
   set(data: Float32Array, count: number): void {
@@ -193,17 +210,27 @@ class Batch {
     gl.bufferData(gl.ARRAY_BUFFER, data.subarray(0, count * STRIDE), this.usage);
   }
 
-  draw(): void {
-    if (!this.count) return;
-    this.gl.bindVertexArray(this.vao);
-    this.gl.drawArraysInstanced(this.gl.TRIANGLE_STRIP, 0, 4, this.count);
+  drop(): void {
+    this.gl.deleteBuffer(this.buf);
+    this.gl.deleteVertexArray(this.vao);
+  }
+
+  draw([from, to]: [number, number] = [0, this.count]): void {
+    const { gl } = this;
+    const many = Math.min(to, this.count) - from;
+    if (many <= 0) return;
+    gl.bindVertexArray(this.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.buf);
+    this.point(from);
+    gl.drawArraysInstanced(gl.TRIANGLE_STRIP, 0, 4, many);
   }
 }
 
 export class Renderer {
   readonly gl: WebGL2RenderingContext;
-  readonly ground: Batch;
-  readonly shadows: Batch;
+  /** Osobny bufor na każdą część świata (patrz `Part` w scene.ts). */
+  private parts: { ground: Batch; shadows: Batch }[] = [];
+  private readonly quad: WebGLBuffer;
   readonly objects: Batch;
   private readonly full: WebGLVertexArrayObject;
   private readonly programs: Record<'sprite' | 'shadow' | 'ground' | 'shade' | 'cloud', { p: WebGLProgram; u: (n: string) => WebGLUniformLocation | null }>;
@@ -237,8 +264,7 @@ export class Renderer {
     const quad = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
-    this.ground = new Batch(gl, quad, gl.STATIC_DRAW);
-    this.shadows = new Batch(gl, quad, gl.STATIC_DRAW);
+    this.quad = quad;
     this.objects = new Batch(gl, quad, gl.DYNAMIC_DRAW);
     this.full = gl.createVertexArray()!;
     gl.bindVertexArray(this.full);
@@ -314,7 +340,26 @@ export class Renderer {
     this.gl.bindTexture(target, t);
   }
 
-  render(cam: Camera, time: number): void {
+  /** Wysyła do karty graficznej tylko te listy, które się zmieniły. */
+  load(parts: Part[]): void {
+    const { gl } = this;
+    while (this.parts.length > parts.length) {
+      const old = this.parts.pop()!;
+      old.ground.drop();
+      old.shadows.drop();
+    }
+    while (this.parts.length < parts.length) this.parts.push({ ground: new Batch(gl, this.quad, gl.STATIC_DRAW), shadows: new Batch(gl, this.quad, gl.STATIC_DRAW) });
+    parts.forEach(({ fresh, ground, shadows }, i) => {
+      if (fresh.ground) this.parts[i]!.ground.set(ground.data, ground.n);
+      if (fresh.objects) this.parts[i]!.shadows.set(shadows.data, shadows.n);
+      fresh.ground = fresh.objects = false;
+    });
+  }
+
+  /** Z każdej części rysuje się tylko pas, który może być na ekranie. */
+  render(cam: Camera, time: number, parts: Part[]): void {
+    const view = viewOf(cam, this.canvas.width, this.canvas.height);
+    const strip = (what: 'ground' | 'shadows') => parts.forEach((p, i) => p[what].meets(view) && this.parts[i]![what].draw(p[what].band(view)));
     const { gl, canvas } = this;
     const w = canvas.width;
     const h = canvas.height;
@@ -344,7 +389,7 @@ export class Renderer {
     let u = this.use('shadow', cam, mw, mh, mw / w);
     gl.uniform1f(u('uSize'), this.atlas.size);
     this.bind(0, A, this.tex.shadow);
-    this.shadows.draw();
+    strip('shadows');
     gl.blendEquation(gl.FUNC_ADD);
     // 2. teren
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
@@ -364,7 +409,7 @@ export class Renderer {
     u = this.use('sprite', cam, w, h);
     gl.uniform1f(u('uSize'), this.atlas.size);
     this.bind(0, A, this.tex.atlas);
-    this.ground.draw();
+    strip('ground');
     // 4. cień na ziemi
     gl.blendFunc(gl.DST_COLOR, gl.ZERO);
     this.use('shade', cam, w, h);
