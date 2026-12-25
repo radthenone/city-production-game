@@ -6,6 +6,7 @@ Z `--add` katalog ma tylko nowe obrazki: ich grupy pakowane są od nowa, a pozos
 """
 import json
 import os
+import re
 import sys
 
 import numpy as np
@@ -29,8 +30,9 @@ def clean(img, low=26):
 
 
 COWS = ("milking", "feeder", "rack_milk", "cow", "yard_trough")
+STOCK = re.compile(r"(rack|pallet)_\d")  # zwykłe regały i palety stoją też na zapleczu sklepów
 WORKS = ("rack_", "pallet", "lift_sheet")
-FARM = ("yard_", "field_", "harvester", "tractor", "farmer", "floor_grass", "floor_dirt", "floor_cobble")
+FARM = ("slab", "load_", "yard_", "field_", "harvester", "tractor", "farmer", "floor_grass", "floor_dirt", "floor_cobble")
 SHOP = ("bread", "milk_", "greens", "spuds", "soap", "toys", "tools", "bikes", "tv", "agd", "furniture", "checkout", "desk", "trolleys", "cart_sheet", "guest", "clerk", "seller")
 MALL = ("mall_",)
 HALL = ("wall", "floor", "rack", "plant", "vending", "poster", "lounge")
@@ -45,6 +47,8 @@ GROUPS = ("hall", "shop", "cars", "works", "farm", "cows", "leisure", "homes", "
 
 def group(name):
     """Do czego należy obrazek: gra pobiera i trzyma w pamięci tylko grupy potrzebne w danym budynku."""
+    if STOCK.match(name):
+        return "hall"
     for g, heads in (*NEW, ("mall", MALL), ("cows", COWS), ("works", WORKS), ("farm", FARM), ("cars", ("car_",)), ("shop", SHOP), ("hall", HALL)):
         if name.startswith(heads):
             return g
@@ -86,7 +90,7 @@ if ADD:
     at = {i: k for k, i in enumerate(keep)}
     meta["layers"] = [old["layers"][i] for i in keep]
     meta["sprites"] = {n: [at[b[0]], *b[1:]] for n, b in old["sprites"].items() if b[0] in at}
-    meta["people"] = {n: {**p, "frames": [[at[b[0]], *b[1:]] for b in p["frames"]]} for n, p in old["people"].items()}
+    meta["people"] = {n: {**p, "frames": [[at[b[0]], *b[1:]] for b in p["frames"]]} for n, p in old["people"].items() if group(n) not in fresh} | meta["people"]
 for f in os.listdir(OUT):
     if f.startswith("inside"):
         os.remove(f"{OUT}/{f}")

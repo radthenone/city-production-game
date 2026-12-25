@@ -4,6 +4,7 @@ import {
   type Product, type Retail, type Trade, type VehicleKind,
 } from '../sim/config';
 import { baseOf, designDays, formIcon, isDesigned, type Designed, type Draft } from '../sim/projects';
+import { LESSONS, lesson } from '../sim/tutorial';
 import { GOALS, ME, total, type Notice, type Haul, type Sim, type Vehicle } from '../sim/sim';
 import type { Thumbs } from '../view/assets';
 import type { MapCamera } from '../view/camera';
@@ -179,6 +180,7 @@ export class Hud {
       case 'site': this.target = this.cargo = ''; this.choice = null; return this.on.select({ kind: 'site', id: a });
       case 'city': this.choice = null; return this.on.select({ kind: 'city', id: Number(a) });
       case 'vehicle': this.choice = null; return this.on.select({ kind: 'vehicle', id: Number(a) });
+      case 'endLesson': sim.state.lesson = null; this.goalKey = ''; break;
       case 'show': {
         const id = this.find(a as SiteType);
         return id ? this.act('site', id) : this.toast({ text: 'Wszystkie takie punkty są już zajęte. Możesz odkupić punkt od konkurencji.', tone: 'info' });
@@ -699,7 +701,7 @@ export class Hud {
       const models = !isDesigned(out) ? '' : `<p class="models">Model <button class="link" data-do="projects" data-a="${out}">Zaprojektuj własny</button></p>${ready.length ? `<div class="picks">${plain}${ready.map((d) => `<button data-do="model" data-a="${id}>${k}>${d.id}" aria-pressed="${now === d.id}"><img src="${this.thumbs.get(formIcon(out, d.form), d.color || sim.me.color)}" alt="" width="180" height="90"><span>${esc(d.name)}</span></button>`).join('')}</div>` : ''}`;
       const busy = () => (st.sown[k]! > sim.state.day ? `Nowy zasiew rośnie, ${left(st.sown[k]! - sim.state.day)} do zbiorów` : st.runs[k]! < 0.9 ? cap(this.why(id, k)) : 'Pełna moc');
       return `<div class="unit"><div class="top"><b>${unit} ${k + 1}: ${(set?.list[line]?.name ?? PRODUCTS[out].name).toLowerCase()}${now ? `, ${esc(sim.design(ME, now)!.name)}` : ''}</b>${live(() => `${sim.unitRate(id, k).toFixed(1).replace('.', ',')} t dziennie`, 'num')}</div>
-        ${bar(() => st.runs[k]!, 'work')}<small>${live(busy)}. ${farm ? (k ? '' : `Pola obrabia ${many(n, 'ciągnik', 'ciągniki', 'ciągników')}.`) : barn && k ? '' : n ? `${cap(barn ? many(n, 'stanowisko udojowe', 'stanowiska udojowe', 'stanowisk udojowych') : many(n, 'maszyna', 'maszyny', 'maszyn'))}${gear < 1.79 ? ', dokupienie następnej przyspieszy pracę' : ', więcej już nie przyspieszy'}.` : 'Nie ma tu maszyny, więc linia stoi. Dokup ją w środku.'}</small>
+        ${bar(() => st.runs[k]!, 'work')}<small>${live(busy)}. ${farm ? 'Pole ma swój ciągnik.' : barn && k ? '' : n ? `${cap(barn ? many(n, 'stanowisko udojowe', 'stanowiska udojowe', 'stanowisk udojowych') : many(n, 'maszyna', 'maszyny', 'maszyn'))}${gear < 1.79 ? ', dokupienie następnej przyspieszy pracę' : ', więcej już nie przyspieszy'}.` : 'Nie ma tu maszyny, więc linia stoi. Dokup ją w środku.'}</small>
         ${pick}${cost && set ? `<small>Zmiana kosztuje ${zl(cost)}${farm ? ` i ${SOW_DAYS} dni czekania na plony` : ''}.</small>` : ''}${models}</div>`;
     }).join('');
     return `<h3>${barn ? 'Stada krów' : farm ? 'Pola i uprawy' : 'Linie produkcyjne'}</h3><div class="units">${cards}</div>`;
@@ -912,9 +914,19 @@ export class Hud {
   private goalKey = '';
   private renderGoals(): void {
     const { goals } = this.sim.state;
-    const key = goals.join();
+    const now = lesson(this.sim);
+    const step = this.sim.state.lesson;
+    const at = now?.where?.(this.sim);
+    const key = `${step}|${at ?? ''}|${goals.join()}`;
     if (key === this.goalKey && $('goals').innerHTML) return;
     this.goalKey = key;
+    $('goals').classList.toggle('lesson', step !== null);
+    if (step !== null) {
+      $('goals').innerHTML = now
+        ? `<h2>${now.title} <small>${step + 1} z ${LESSONS.length}</small></h2><p>${now.text}</p><div class="links">${at ? `<button class="link" data-do="site" data-a="${at}">Pokaż na mapie</button>` : ''}<button class="link" data-do="endLesson">Zakończ samouczek</button></div>`
+        : `<h2>Samouczek ukończony</h2><p>Pieniądze zostają, więc możesz grać dalej bez limitu. Spróbuj piekarni, fabryk, wagonów i zamówień z zagranicy.</p><button class="go" data-do="endLesson">Gram dalej</button>`;
+      return;
+    }
     const next = GOALS.find((g) => !goals.includes(g.id));
     $('goals').innerHTML = next
       ? `<h2>Cel <small>${goals.length + 1} z ${GOALS.length}</small></h2><p>${next.text}${next.reward ? `<small>nagroda ${zl(next.reward)}</small>` : ''}</p>${next.show ? `<button class="link" data-do="show" data-a="${next.show}">Pokaż na mapie</button>` : ''}`

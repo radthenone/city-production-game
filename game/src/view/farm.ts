@@ -45,6 +45,15 @@ export function season(at: number, crop: string): Work {
   return { before: 'stubble', after: 'stubble', part: 0, machine: null };
 }
 
+/** Ciągnik bez pracy: brzegiem pola wraca na jego początek i tam czeka. `q` to przejechana część drogi. */
+export function homeward(q: number, long: number, wide: number): { u: number; v: number; heading: number } {
+  const end = serpentine(route(long, wide), long, wide);
+  const across = end.v - LANE / 2;
+  const s = Math.min(1, q) * (end.u + across);
+  if (s < end.u) return { u: end.u - s, v: end.v, heading: Math.PI };
+  return { u: 0, v: end.v - (s - end.u), heading: s < end.u + across - 0.5 ? -Math.PI / 2 : 0 };
+}
+
 export class Farms {
   private readonly pastures: Plot[];
   private readonly fields: Plot[][];
@@ -66,8 +75,8 @@ export class Farms {
       // każde pole jest o ćwierć roku za poprzednim, więc na większej farmie zawsze ktoś pracuje
       const now = (((day / YEAR + this.shift(p.site) - k * 0.25) % 1) + 1) % 1;
       const look = LOOK[crop] ?? 'wheat';
-      if (sown > day) this.field(list, p, sown - day > 8 ? { before: 'stubble', after: 'soil', part: 1 - (sown - day - 8) / 17, machine: 'sow' } : { before: 'soil', after: 'sprout', part: 1 - (sown - day) / 8, machine: null }, look, day, view, sown - day < 8);
-      else this.field(list, p, season(now, look), look, day, view, now >= 0.25 && now < (look === 'potato' || look === 'veg' ? 0.5 : 0.4));
+      if (sown > day) this.field(list, p, sown - day > 8 ? { before: 'stubble', after: 'soil', part: 1 - (sown - day - 8) / 17, machine: 'sow' } : { before: 'soil', after: 'sprout', part: 1 - (sown - day) / 8, machine: null }, look, day, view, 0.4, sown - day < 8);
+      else this.field(list, p, season(now, look), look, day, view, now, now >= 0.25 && now < (look === 'potato' || look === 'veg' ? 0.5 : 0.4));
     });
     if (view.zoom < 0.16) return;
     const cow = this.atlas.sheets.cow;
@@ -86,7 +95,7 @@ export class Farms {
     return hash(this.map.seed + 96, Number(id.slice(4)), 0);
   }
 
-  private field(list: List, p: Plot, work: Work, crop: string, day: number, view: View, care: boolean): void {
+  private field(list: List, p: Plot, work: Work, crop: string, day: number, view: View, now: number, care: boolean): void {
     const { scene } = this;
     const along = p.w >= p.d; // pasy biegną wzdłuż dłuższego boku
     const [long, wide] = (along ? [p.w, p.d] : [p.d, p.w]).map((q) => q * TILE) as [number, number];
@@ -119,8 +128,13 @@ export class Farms {
     if (view.zoom < 0.16) return;
     const face = (h: number) => (along ? h : Math.PI / 2 - h);
     const { sheets } = this.atlas;
+    const grain = crop === 'wheat' || crop === 'rye';
+    // ciągnik jest przypisany do pola: gdy nie pracuje, stoi na jego brzegu
+    if (sheets.tractor_seed && (!work.machine || (work.machine === 'reap' && grain))) {
+      const h = homeward(work.machine ? 1 : ((now % 0.5) - 0.25) / 0.03, long, wide);
+      scene.frame(sheets.tractor_seed, list, ...spot(h.u, h.v), face(h.heading), 1, undefined, 0.02);
+    }
     if (work.machine) {
-      const grain = crop === 'wheat' || crop === 'rye';
       const sheet = work.machine === 'sow' ? sheets.tractor_seed : grain ? sheets.combine : sheets.tractor_cart;
       const [x, y] = spot(at.u, at.v);
       if (sheet) scene.frame(sheet, list, x, y, face(at.heading), 1, undefined, 0.02, LOAD[crop] ?? null);

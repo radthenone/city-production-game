@@ -7,6 +7,8 @@ Do każdego własnego punktu można wejść. Sklep to sala z dwiema ścianami, z
 - Pole wnętrza ma 1 m, a tylny narożnik to (0, 0). Drzwi wejściowe są w lewej ścianie, drzwi zaplecza w tylnej.
 - Startowe układy są ręcznie ułożone w `PLANS` (`sim/room.ts`): lista `[rodzaj, x, y, obrót]`. Wyższy poziom dodaje kolejny odcinek sali.
 - Zakłady buduje `works()`: każdy poziom to para hal tej samej szerokości. Z tyłu, do linii `STORE_DEPTH`, jest magazyn z regałami i paletami, z przodu maszyny jednej linii. `hasHalls` mówi, które punkty tak wyglądają.
+- Sklep ma zaplecze głębokie na `BACK` rzędów za salą: regały, przejście, palety i ściankę działową. `Room.gap` to kolumna przejścia na salę. Położenia w `PLANS` liczy się bez zaplecza, dodaje je `fill`. Zasad ustawiania pilnuje `fits`.
+- Płyta magazynowa (`slab`) na farmie leży na ziemi i można po niej chodzić. Skrzynie i snopki na niej to prawdziwy zapas farmy.
 - Farma mleczna to obora ze stanowiskami udojowymi i karmidłami oraz jedno pastwisko na poziom.
 - Obrót 0 to front w stronę +y, dalej 1 to +x, 2 to −y, 3 to −x.
 - Przedmiot działa tylko wtedy, gdy ktoś może do niego dojść (`usable`). Testy pilnują, żeby startowe układy były całe dostępne.
@@ -18,7 +20,7 @@ Do każdego własnego punktu można wejść. Sklep to sala z dwiema ścianami, z
 - Półki sklepu prowadzi `view/shelves.ts`. Każda ma poziom od 0 do 2, a ich suma wynika z zapasu. Klient zdejmuje towar, a obsługa go dokłada, i wtedy na pustej półce może stanąć inny zestaw (`books~b`, `furniture~beds`). Gdy sklep ma meble z projektów, stoją te formy, które są w zapasie.
 - Nie każdy styl ściany ma każdy rodzaj kawałka. Rysuj ściany przez `wallArt` (`view/art.ts`), które w razie braku bierze zwykłą ścianę albo okno.
 - Obrazki są podzielone na grupy (`hall`, `shop`, `cars`, `works`, `farm`, `cows`, `leisure`, `homes`, `depot`, `service`, `press`, `mall`), a `view/art.ts` pobiera tylko te, które są potrzebne w danym budynku. Na telefonie oszczędza to pamięć.
-- Farma ma trzy kwadratowe pola 12 na 12 m. Każde ma własny zegar prac: orka, wzrost, zbiór.
+- Farma ma trzy kwadratowe pola 12 na 12 m. Każde ma własny zegar prac: orka, wzrost, zbiór. Ciągnik pola nigdy nie znika: pracuje albo stoi na drodze przy polu. Kombajn przyjeżdża tylko na żniwa. Zbiory z pól nosi `Carrier` w `view/yard.ts`, a `view/crowd.ts` farmy nie dotyczy.
 
 ## Ludzie
 

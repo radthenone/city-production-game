@@ -3,7 +3,7 @@ import {
   ADS, AD_DAYS, BOX, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, COLORS, DAY_SECONDS, DAYS_PER_MONTH, IMPORT_MARKUP, IMPORTS, LEVELS, LEVELS_AI, LOAD_SPEED, LOAN_MAX, LOAN_RATE, LOAN_STEP, LOCAL_PULL,
   FACELIFT, WAGONS_MAX, CARGO, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SELL_BACK, SITES, isService, START_MONEY, TEST_MONEY, LINES, REACH, UNITS, SOW_DAYS, defOf, VEHICLES, WORKS_STORE, type Difficulty, type Product, type Recipe, type Retail, type SiteDef, type VehicleKind, UNIT_TRADES, tradesOf, type Trade,
 } from './config';
-import { CITIES, isHq, isHub, spread, type Hub, type SiteType, type Works } from '../world/catalog';
+import { CITIES, isHq, isHub, MALL_UNITS, spread, type Hub, type SiteType, type Works } from '../world/catalog';
 import type { City, MapData, Place, Spot } from '../world/gen';
 import { TILE, type Path, type Pose } from '../world/route';
 import { Network } from './network';
@@ -11,7 +11,7 @@ import { baseOf, designDays, DESIGNS_MAX, draftPrice, firstDesigns, FORMS, isDes
 import { think } from './rivals';
 import { fill, freeBoxes, hubOf, tradeDay, type Order } from './trade';
 import { nextTrain, partsOf, pathOf, runTrains, startTrains, type Train } from './trains';
-import { extend, fits, FLOORS, hasRoom, isYard, ITEMS, layout, MACHINES, RACK_STORE, rebuild, standard, statsOf, WAGE, WAGE_RANGE, WALLS, type Fit, type FloorStyle, type Item, type Room, type RoomStats, type WallStyle } from './room';
+import { crewOf, extend, fits, FITS, FLOORS, hasRoom, isYard, ITEMS, layout, MACHINES, RACK_STORE, rebuild, renew, standard, statsOf, WAGE, WAGE_RANGE, WALLS, type Fit, type FloorStyle, type Item, type Room, type RoomStats, type WallStyle } from './room';
 
 export const ME = 0; // firma gracza jest zawsze pierwsza
 
@@ -116,7 +116,7 @@ export interface News {
   text: string;
 }
 export interface State {
-  version: 14;
+  version: 16;
   world: number; // numer świata: z niego powstaje cała mapa
   layout: number; // układ świata z chwili założenia gry (LAYOUT w gen.ts)
   day: number;
@@ -133,6 +133,8 @@ export interface State {
   nextId: number;
   exportMod: Record<Product, number>;
   goals: string[];
+  /** Numer kroku samouczka; null = zwykła gra albo samouczek zakończony. */
+  lesson: number | null;
   news: News[];
   seed: number;
 }
@@ -156,6 +158,8 @@ export interface Founding {
   difficulty: Difficulty;
   /** Gra testowa: gracz zaczyna z ogromną gotówką, konkurenci ze zwykłą. */
   rich?: boolean;
+  /** Samouczek: prowadzi krok po kroku, a po nim gra toczy się dalej z tą samą gotówką. */
+  lesson?: boolean;
 }
 export const DEFAULT_FOUNDING: Founding = { name: 'Moja Firma', color: COLORS[0]!, logo: 'gwiazda', rivals: 4, difficulty: 'normal' };
 
@@ -174,7 +178,7 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
   const homes = map.cities.map((c) => c.id).sort((a, b) => map.cities[b]!.radius - map.cities[a]!.radius);
   const office = (city: number) => map.places.filter((p) => p.type === 'hq' && p.city === city)[1]!.id;
   const company = (id: number, name: string, color: string, logo: string, home: number, focus: Retail[] | null): Company => ({
-    id, name, color, logo, home, hq: home < 0 ? null : office(home), ai: focus ? { focus: [...focus], next: 1 + id * 2 } : null, money: focus ? cash : f.rich ? TEST_MONEY : START_MONEY, loan: 0,
+    id, name, color, logo, home, hq: home < 0 ? null : office(home), ai: focus ? { focus: [...focus], next: 1 + id * 2 } : null, money: focus ? cash : f.rich || f.lesson ? TEST_MONEY : START_MONEY, loan: 0,
     month: emptyLedger(), lastMonth: emptyLedger(), history: [], redMonths: 0, bankrupt: false, sold: { ...perRetail(() => 0), export: 0 }, designs: firstDesigns(), boxes: 0, yard: { port: {}, airport: {} }, deals: 0,
   });
   const first = Math.floor(map.seed % RIVALS.length);
@@ -189,10 +193,10 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
     sites[p.id] = blank(p, owner);
   }
   return {
-    version: 14, world: map.seed, layout: map.layout, day: 0, difficulty: f.difficulty, companies,
+    version: 16, world: map.seed, layout: map.layout, day: 0, difficulty: f.difficulty, companies,
     cities: map.cities.map((c) => ({ population: CITIES[c.kind].population, coming: 0, local: perRetail((p) => RETAIL[p].ref), served: perRetail(() => 0) })),
     sites, vehicles: [], trains: [], ads: [], orders: [], abroad: {}, nextId: 1, exportMod: Object.fromEntries(PRODUCT_IDS.map((p) => [p, 1])) as Record<Product, number>,
-    goals: [], news: [], seed: map.seed ^ 0x5bd1e995,
+    goals: f.rich || f.lesson ? ['worth'] : [], lesson: f.lesson ? 0 : null, news: [], seed: map.seed ^ 0x5bd1e995,
   };
 }
 
@@ -254,8 +258,8 @@ export function upgradeSave(s: State): State {
   }
   // przed wersją 11 zakład był jedną halą bez magazynu, a mleczarnia nie miała pastwisk
   if (s.version < 11) for (const [id, st] of Object.entries(s.sites)) {
-    const type = id.replace(/\d+$/, '') as Works;
-    if (!st.room || !(type in MACHINES) || type === 'farm') continue;
+    const type = id.replace(/\d+$/, '') as Exclude<Works, 'farm'>;
+    if (!st.room || !(type in MACHINES)) continue;
     const { room, refund } = rebuild(type, st.level, st.room);
     Object.assign(st, { room, staff: null });
     if (st.owner >= 0) s.companies[st.owner]!.money += refund;
@@ -274,7 +278,17 @@ export function upgradeSave(s: State): State {
     v.leg ??= v.phase === 'toPickup' || v.phase === 'loading' ? [v.to, v.from] : [v.from, v.to];
     if (v.want === undefined) v.want = v.from === 'port' || v.from === 'airport' ? v.product : null;
   }
-  return Object.assign(s, { version: 14, layout: s.layout ?? 1 });
+  // przed wersją 15 sklepy nie miały zaplecza, a na farmie kupowało się ciągniki i półki
+  if (s.version < 15) for (const [id, st] of Object.entries(s.sites)) {
+    if (!st.room) continue;
+    const unit = /^mall\d+\.(\d+)$/.exec(id);
+    const type = unit ? `${MALL_UNITS[+unit[1]! - 1]!}:${st.trade ?? 'all'}` : id.replace(/\d+$/, '');
+    if (type !== 'farm' && (type in MACHINES || type === 'carshop' || !FITS.includes(type as Fit))) continue;
+    const { room, refund } = renew(type as Fit, st.level, st.room);
+    st.room = room;
+    if (st.owner >= 0) s.companies[st.owner]!.money += refund;
+  }
+  return Object.assign(s, { version: 16, layout: s.layout ?? 1, lesson: s.lesson ?? null });
 }
 
 export interface Goal {
@@ -570,7 +584,7 @@ export class Sim {
   }
 
   crew(id: string): number {
-    return this.stats(id).crew;
+    return crewOf(this.fit(id), this.site(id).level, this.stats(id));
   }
 
   staff(id: string): number {
@@ -675,9 +689,9 @@ export class Sim {
     return (this.def(id).recipes ?? []).reduce((a, r, k) => a + (r.out === p ? this.unitRate(id, k) * this.site(id).runs[k]! : 0), 0);
   }
 
-  /** Wyposażenie linii: 1 = tyle maszyn co fabrycznie. Ciągniki pracują po kolei na wszystkich polach. */
+  /** Wyposażenie linii: 1 = tyle maszyn co fabrycznie. Na farmie każde pole ma swój ciągnik. */
   gear(id: string, k: number): number {
-    if (k >= this.site(id).level) return 1;
+    if (k >= this.site(id).level || this.type(id) === 'farm') return 1;
     const [now, norm] = [this.stats(id), this.norm(id)];
     return Math.min(1.8, isYard(this.type(id)) ? now.machines / norm.machines : now.lines[k]! / norm.lines[k]!);
   }

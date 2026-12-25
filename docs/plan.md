@@ -10,6 +10,7 @@ Każda część to osobny PR i nowa wersja do zagrania. Po skończeniu przenieś
 - Dojazdy: ulica dochodzi do bramy, ciężarówki wjeżdżają na plac zakładu lub sklepu, stają do rozładunku, cofają i wyjeżdżają; reszta czeka w kolejce na drodze.
 - Przeładunek: suwnice, rampy z cofającymi ciężarówkami, tragarze, wózki widłowe i palety w kolorach firm.
 - Hale produkcyjne i magazynowe w każdym zakładzie, po parze na poziom; farma mleczna z oborą i pastwiskami.
+- Zaplecza sklepów, farma z płytą magazynową i ciągnikiem przy każdym polu, samouczek jako rodzaj gry.
 - Centra handlowe przy rynku, z lokalami do kupienia i wyborem branży.
 - Projekty modeli dla 13 towarów, papiernia, drukarnia i księgarnia, sklep z zabawkami, sport, hotel i restauracja, półki i kartony dopasowane do towaru.
 
