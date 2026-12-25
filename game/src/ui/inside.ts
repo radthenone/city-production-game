@@ -75,7 +75,7 @@ export class Inside {
         this.art = await InsideArt.load(sim.me.color, small());
         this.artColor = sim.me.color;
       }
-      await this.art.need(groupsOf(sim.type(id), !!sim.def(id).pull));
+      await this.art.need(groupsOf(sim.type(id), !!sim.def(id).pull, sim.site(id).trade));
     } catch {
       if (run === this.loading) $('roomWait').textContent = 'Nie udało się pobrać obrazków wnętrza. Sprawdź połączenie i wejdź jeszcze raz.';
       return;

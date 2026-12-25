@@ -743,6 +743,9 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     // papiernie, drukarnie i fabryki sprzętu sportowego dopiero po polach, żeby żadne pole się nie przesunęło
     const NEAR: Partial<Record<CityKind, Works[]>> = { forest: ['papermill'], tech: ['printer'], industry: ['sportworks'], capital: ['printer'], port: ['sportworks', 'papermill'] };
     cities.flatMap((c) => (NEAR[c.kind] ?? []).map((t): [Works, City] => [t, c])).forEach((e, k) => outside(e, extra.length + k));
+    // zakłady spożywcze i hale budowlane doszły później, więc stają po tamtych
+    const LATER: Partial<Record<CityKind, Works[]>> = { farming: ['snackworks'], capital: ['snackworks'], tech: ['snackworks'], industry: ['buildhall'], mining: ['buildhall'], port: ['buildhall'] };
+    cities.flatMap((c) => (LATER[c.kind] ?? []).map((t): [Works, City] => [t, c])).forEach((e, k) => outside(e, 100 + k));
     for (const f of plots) for (let j = f.y; j <= f.y + f.d; j++) for (let i = f.x; i <= f.x + f.w; i++) cleared.add(at(i, j));
     // drzewa tuż przed zakładem zasłoniłyby go
     for (const p of places) if (p.type in FOOT && !isHub(p.type) && !street[at(...p.gate)]) for (let j = p.y; j < p.y + p.d + 3; j++) for (let i = p.x; i < p.x + p.w + 3; i++) if (inside(i, j)) cleared.add(at(i, j));

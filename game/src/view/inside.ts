@@ -349,7 +349,7 @@ export class InsideView {
     const def = sim.def(id);
     const type = sim.type(id) as Works;
     const pool = (q: Item): Product[] => {
-      if (def.pull) return def.accepts;
+      if (def.pull && !this.halls) return def.accepts;
       const recipe = def.recipes![Math.min(sectionOf(type, q), sim.site(id).level - 1)]!;
       return this.halls && q.y >= STORE_DEPTH ? [recipe.out] : [...(Object.keys(recipe.in) as Product[]), recipe.out];
     };

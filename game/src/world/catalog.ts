@@ -17,13 +17,13 @@ export const KINDS = {
 
 export const RETAILERS = ['kiosk', 'supermarket', 'store', 'carshop', 'unit', 'anchor'] as const;
 /** Sklepy i usługi, które miasto otwiera na zwykłych działkach; `gen.ts` dokłada je na końcu, żeby nie ruszyć starych map. */
-export const NEWCOMERS = ['bookshop', 'toyshop', 'sportshop', 'restaurant', 'hotel'] as const;
+export const NEWCOMERS = ['bookshop', 'toyshop', 'sportshop', 'restaurant', 'hotel', 'buildstore'] as const;
 export type Newcomer = (typeof NEWCOMERS)[number];
 /** Usługi: mają załogę i linie jak zakład, a klientów jak sklep. */
 export type Service = 'restaurant' | 'hotel';
 export const isService = (t: string): t is Service => t === 'restaurant' || t === 'hotel';
-export type Retailer = (typeof RETAILERS)[number] | 'bookshop' | 'toyshop' | 'sportshop';
-export type Works = 'farm' | 'dairy' | 'mill' | 'packer' | 'sawmill' | 'furniture' | 'coal' | 'iron' | 'steel' | 'tools' | 'oil' | 'chem' | 'electro' | 'carplant' | 'papermill' | 'printer' | 'sportworks' | Service;
+export type Retailer = (typeof RETAILERS)[number] | 'bookshop' | 'toyshop' | 'sportshop' | 'buildstore';
+export type Works = 'farm' | 'dairy' | 'mill' | 'packer' | 'sawmill' | 'furniture' | 'coal' | 'iron' | 'steel' | 'tools' | 'oil' | 'chem' | 'electro' | 'carplant' | 'papermill' | 'printer' | 'sportworks' | 'snackworks' | 'buildhall' | Service;
 /** Wspólne punkty, przez które towar jedzie za granicę i z powrotem. */
 export type Hub = 'port' | 'airport';
 export const isHub = (t: string): t is Hub => t === 'port' || t === 'airport';
@@ -36,8 +36,8 @@ export const isHq = (t: string): boolean => t === 'hq' || t === 'hqbig';
 /** Obrys zakładu w polach przy ustawieniu frontem na +y; po obrocie boki się zamieniają. */
 export const FOOT: Record<SiteType | 'station', [number, number]> = {
   farm: [3, 3], dairy: [3, 3], mill: [2, 2], packer: [3, 2], sawmill: [3, 3], furniture: [3, 3], coal: [4, 4], iron: [4, 4], steel: [5, 4], tools: [3, 3],
-  oil: [3, 3], chem: [4, 3], electro: [3, 3], carplant: [5, 4], papermill: [3, 3], printer: [3, 3], sportworks: [3, 3],
-  kiosk: [1, 1], supermarket: [2, 2], store: [2, 2], mall: [4, 3], unit: [4, 3], anchor: [4, 3], carshop: [2, 2], bookshop: [2, 2], toyshop: [2, 2], sportshop: [2, 2], restaurant: [2, 2], hotel: [2, 2], hq: [2, 2], hqbig: [3, 3], port: [5, 4], airport: [12, 7], station: [4, 2],
+  oil: [3, 3], chem: [4, 3], electro: [3, 3], carplant: [5, 4], papermill: [3, 3], printer: [3, 3], sportworks: [3, 3], snackworks: [3, 3], buildhall: [3, 3],
+  kiosk: [1, 1], supermarket: [2, 2], store: [2, 2], mall: [4, 3], unit: [4, 3], anchor: [4, 3], carshop: [2, 2], bookshop: [2, 2], toyshop: [2, 2], sportshop: [2, 2], restaurant: [2, 2], hotel: [2, 2], buildstore: [2, 2], hq: [2, 2], hqbig: [3, 3], port: [5, 4], airport: [12, 7], station: [4, 2],
 };
 export const KIOSKS = 3; // tyle jest wyglądów małego sklepu
 
@@ -67,49 +67,49 @@ export const CITIES: Record<CityKind, CityProfile> = {
   capital: {
     title: 'stolica', radius: 19, population: 42_000, full: 230_000, works: 0.06, rise: 1,
     shops: { kiosk: 7, supermarket: 3, store: 2, mall: 1, carshop: 2 }, later: { kiosk: 3, supermarket: 1, mall: 2 },
-    sites: ['mill', 'dairy', 'farm', 'tools', 'electro'], extra: { bookshop: [2, 1], toyshop: [1, 1], sportshop: [1, 1], restaurant: [2, 2], hotel: [2, 1] },
+    sites: ['mill', 'dairy', 'farm', 'tools', 'electro'], extra: { bookshop: [2, 1], toyshop: [1, 1], sportshop: [1, 1], restaurant: [2, 2], hotel: [2, 1], buildstore: [1, 1] },
     ads: { bus: 4, tram: 2, stop: 6, metro: 5, billboard: 8 },
   },
   port: {
     title: 'miasto portowe', radius: 15, population: 21_000, full: 120_000, works: 0.3, rise: 0.82,
     shops: { kiosk: 4, supermarket: 2, store: 1, mall: 1, carshop: 1 }, later: { kiosk: 2, supermarket: 1, mall: 1 },
-    sites: ['furniture', 'oil', 'chem', 'mill'], extra: { bookshop: [1, 0], toyshop: [1, 0], sportshop: [1, 0], restaurant: [2, 1], hotel: [1, 1] },
+    sites: ['furniture', 'oil', 'chem', 'mill'], extra: { bookshop: [1, 0], toyshop: [1, 0], sportshop: [1, 0], restaurant: [2, 1], hotel: [1, 1], buildstore: [1, 0] },
     ads: { bus: 3, tram: 1, stop: 4, metro: 2, billboard: 5 },
   },
   industry: {
     title: 'miasto przemysłowe', radius: 14, population: 18_000, full: 100_000, works: 0.45, rise: 0.7,
     shops: { kiosk: 4, supermarket: 1, store: 1, carshop: 1 }, later: { kiosk: 2, supermarket: 1, mall: 1 },
-    sites: ['steel', 'tools', 'coal', 'carplant'], extra: { bookshop: [0, 1], toyshop: [1, 0], sportshop: [1, 0], restaurant: [1, 1] },
+    sites: ['steel', 'tools', 'coal', 'carplant'], extra: { bookshop: [0, 1], toyshop: [1, 0], sportshop: [1, 0], restaurant: [1, 1], buildstore: [1, 1] },
     ads: { bus: 2, tram: 1, stop: 3, metro: 1, billboard: 4 },
   },
   tech: {
     title: 'miasto uniwersyteckie', radius: 14, population: 19_000, full: 110_000, works: 0.14, rise: 0.8,
     shops: { kiosk: 4, supermarket: 1, store: 1, carshop: 1 }, later: { kiosk: 2, supermarket: 1, mall: 1 },
-    sites: ['electro', 'chem', 'oil', 'dairy'], extra: { bookshop: [2, 0], toyshop: [0, 1], sportshop: [1, 0], restaurant: [1, 1], hotel: [0, 1] },
+    sites: ['electro', 'chem', 'oil', 'dairy'], extra: { bookshop: [2, 0], toyshop: [0, 1], sportshop: [1, 0], restaurant: [1, 1], hotel: [0, 1], buildstore: [0, 1] },
     ads: { bus: 2, tram: 1, stop: 4, metro: 2, billboard: 4 },
   },
   mining: {
     title: 'miasto górnicze', radius: 11, population: 10_000, full: 55_000, works: 0.22, rise: 0.55,
     shops: { kiosk: 3, supermarket: 1, store: 1 }, later: { kiosk: 1, carshop: 1, mall: 1 },
-    sites: ['coal', 'iron', 'coal', 'iron'], extra: { toyshop: [1, 0], restaurant: [1, 0] },
+    sites: ['coal', 'iron', 'coal', 'iron'], extra: { toyshop: [1, 0], restaurant: [1, 0], buildstore: [1, 0] },
     ads: { bus: 1, stop: 2, billboard: 3 },
   },
   farming: {
     title: 'miasto rolnicze', radius: 10, population: 7_000, full: 42_000, works: 0.05, rise: 0.42,
     shops: { kiosk: 3, supermarket: 1, store: 1 }, later: { kiosk: 1, carshop: 1 },
-    sites: ['farm', 'mill', 'dairy', 'farm'], extra: { toyshop: [0, 1], restaurant: [1, 0] },
+    sites: ['farm', 'mill', 'dairy', 'farm'], extra: { toyshop: [0, 1], restaurant: [1, 0], buildstore: [1, 0] },
     ads: { bus: 1, stop: 2, billboard: 2 },
   },
   forest: {
     title: 'miasto leśne', radius: 10, population: 6_000, full: 38_000, works: 0.1, rise: 0.42,
     shops: { kiosk: 3, supermarket: 1, store: 1 }, later: { kiosk: 1, carshop: 1 },
-    sites: ['sawmill', 'furniture', 'sawmill', 'farm'], extra: { sportshop: [1, 0], restaurant: [1, 0], hotel: [0, 1] },
+    sites: ['sawmill', 'furniture', 'sawmill', 'farm'], extra: { sportshop: [1, 0], restaurant: [1, 0], hotel: [0, 1], buildstore: [0, 1] },
     ads: { bus: 1, stop: 2, billboard: 2 },
   },
   resort: {
     title: 'uzdrowisko', radius: 12, population: 11_000, full: 60_000, works: 0, rise: 0.6,
     shops: { kiosk: 4, supermarket: 1, store: 1, carshop: 1 }, later: { kiosk: 1, supermarket: 1, mall: 1 },
-    sites: ['dairy', 'farm', 'mill', 'sawmill'], extra: { bookshop: [1, 0], toyshop: [0, 1], sportshop: [1, 0], restaurant: [2, 1], hotel: [2, 1] },
+    sites: ['dairy', 'farm', 'mill', 'sawmill'], extra: { bookshop: [1, 0], toyshop: [0, 1], sportshop: [1, 0], restaurant: [2, 1], hotel: [2, 1], buildstore: [0, 1] },
     ads: { bus: 1, stop: 3, billboard: 3 },
   },
 };

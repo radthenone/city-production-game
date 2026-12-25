@@ -1,5 +1,5 @@
 // Co w punkcie nie działa i czego brakuje. Mapa pokazuje z tego tylko wykrzyknik, a panel pełne zdania.
-import { isHub, isHq } from '../world/catalog';
+import { isHub, isHq, isService } from '../world/catalog';
 import { PRODUCTS, RETAIL, type Product, type Retail } from './config';
 import { hasRoom } from './room';
 import type { Sim } from './sim';
@@ -40,8 +40,8 @@ export function troubles(sim: Sim, id: string): string[] {
       if (none.length) out.push(`Brakuje surowca i nikt go nie wozi: ${list(none)}.`);
       if (late.length && st.running < 0.12) out.push(`Czeka na dostawę: ${list(late)}.`);
     }
-    if (pull && !Object.values(sim.stats(id).shelves).some((n) => n! > 0)) out.push('Goście nie mają gdzie usiąść ani spać: dokup stoliki albo pokoje.');
-    if (recipes && type !== 'packer' && !pull) for (const p of makes!) if ((st.stock[p] ?? 0) >= sim.capacity(id, p) - 0.5) out.push(`${leaving.length ? 'Magazyn pełny, pojazdy nie nadążają' : 'Magazyn pełny, nikt nie odbiera towaru'}: ${list([p])}.`);
+    if (pull && !Object.values(sim.stats(id).shelves).some((n) => n! > 0)) out.push(isService(type) ? 'Goście nie mają gdzie usiąść ani spać: dokup stoliki albo pokoje.' : 'Klienci nie mają czego oglądać: dokup ekspozycję do tego, co tu powstaje.');
+    if (recipes && type !== 'packer' && !isService(type)) for (const p of makes!) if ((st.stock[p] ?? 0) >= sim.capacity(id, p) - 0.5) out.push(`${leaving.length ? 'Magazyn pełny, pojazdy nie nadążają' : 'Magazyn pełny, nikt nie odbiera towaru'}: ${list([p])}.`);
     const raw = accepts.filter((p) => type === 'packer' && (st.stock[p] ?? 0) >= sim.capacity(id, p) - 0.5);
     if (raw.length) out.push(`Magazyn pełny: ${list(raw)}. Wyślij stąd więcej aut albo rozbuduj punkt.`);
   }

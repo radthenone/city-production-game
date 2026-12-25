@@ -1,6 +1,6 @@
 // Interfejs mapy: pasek górny, menu firmy, etykiety nad budynkami i panel zaznaczonego miejsca. Zwykły DOM, bez bibliotek.
 import {
-  ADS, AD_DAYS, REACH, defOf, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, DAYS_PER_MONTH, IMPORTS, LINES, MAKERS, SOW_DAYS, PRODUCTS, RETAIL, RETAIL_IDS, SELL_BACK, SITES, TRAIN, WAGON_OF, WAGONS_MAX, VEHICLES, VEHICLE_KINDS, TRADES, tradesOf,
+  ADS, AD_DAYS, REACH, defOf, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, DAYS_PER_MONTH, IMPORTS, LINES, MAKERS, SOW_DAYS, PRODUCTS, RETAIL, RETAIL_IDS, SELL_BACK, SITES, TRAIN, WAGON_OF, WAGONS_MAX, VEHICLES, VEHICLE_KINDS, TRADES, tradesOf, topLevel,
   type Product, type Retail, type Trade, type VehicleKind,
 } from '../sim/config';
 import { baseOf, designDays, formIcon, isDesigned, type Designed, type Draft } from '../sim/projects';
@@ -8,7 +8,7 @@ import { GOALS, ME, total, type Notice, type Haul, type Sim, type Vehicle } from
 import type { Thumbs } from '../view/assets';
 import type { MapCamera } from '../view/camera';
 import { px, py } from '../view/scene';
-import { CITIES, isHq, isHub, type SiteType, type Works } from '../world/catalog';
+import { CITIES, isHq, isHub, isService, type SiteType, type Works } from '../world/catalog';
 import { hasRoom, isYard, WAGE } from '../sim/room';
 import { troubles } from '../sim/trouble';
 import { giveUp, hubOf, place as sign, wayOf, type Deal, type Way } from '../sim/trade';
@@ -30,6 +30,8 @@ interface Mark {
 }
 const LOW = 0.24; // poniżej tej skali punkty firm to same znaki
 
+/** Która linia przychodzi z kolejnym poziomem. */
+const NTH = ['', 'druga', 'trzecia', 'czwarta', 'piąta', 'szósta'];
 export class Hud {
   selection: Selection = null;
   /** Otwarte okno menu; null = widać mapę. */
@@ -631,9 +633,9 @@ export class Hud {
       h += this.wares(id);
       h += this.takeover(id);
       if (here.length) h += `<h3>Pojazdy na trasach</h3>${this.vehicleList(here)}`;
-      h += `<h3>Poziom ${st.level} z 3</h3><p class="hint">Utrzymanie ${zl(sim.upkeep(id) * DAYS_PER_MONTH)}, pensje ${zl(sim.wages(id) * DAYS_PER_MONTH)} miesięcznie.</p>`;
+      h += `<h3>Poziom ${st.level} z ${topLevel(type)}</h3><p class="hint">Utrzymanie ${zl(sim.upkeep(id) * DAYS_PER_MONTH)}, pensje ${zl(sim.wages(id) * DAYS_PER_MONTH)} miesięcznie.</p>`;
       if (st.build) h += `<h3>Rozbudowa ${live(() => pct(1 - (st.build ? st.build.until - sim.state.day : 0) / UPGRADE_DAYS), 'num')}</h3>${bar(() => 1 - (st.build ? st.build.until - sim.state.day : 0) / UPGRADE_DAYS, 'work')}`;
-      else if (up !== null) h += `<button class="second" data-do="upgrade" data-a="${id}" ${afford(up) ? '' : 'disabled'}>${def.recipe ? `Rozbuduj: ${sim.rate(id, st.level + 1).toFixed(1).replace('.', ',')} t dziennie ${type === 'farm' ? `, ${st.level === 1 ? 'drugie' : 'trzecie'} pole` : type === 'packer' ? '' : `, ${st.level === 1 ? 'druga' : 'trzecia'} linia`}${def.pull ? '' : ` i dostawy do ${km(REACH[st.level] ?? 0)}`}` : 'Powiększ sklep, przyjdzie więcej klientów,'} za ${zl(up)}</button>`;
+      else if (up !== null) h += `<button class="second" data-do="upgrade" data-a="${id}" ${afford(up) ? '' : 'disabled'}>${def.recipe ? `Rozbuduj: ${sim.rate(id, st.level + 1).toFixed(1).replace('.', ',')} t dziennie ${type === 'farm' ? `, ${st.level === 1 ? 'drugie' : 'trzecie'} pole` : type === 'packer' ? '' : `, ${NTH[st.level]} linia`}${isService(type) || !REACH[st.level] ? '' : ` i dostawy do ${km(REACH[st.level]!)}`}` : 'Powiększ sklep, przyjdzie więcej klientów,'} za ${zl(up)}</button>`;
       if (host) h += `<h3>Zmiana branży</h3>${this.trades(id)}<p class="hint">Kosztuje ${zl(sim.tradePrice(id))} razem z nowym wyposażeniem. Stary towar pójdzie na tani skup.</p>`;
       const back = zl(sim.value(id) * SELL_BACK);
       h += `<button class="plainer" data-do="sellSite" data-a="${id}">${this.selling === id ? `Na pewno sprzedać za ${back}? Kliknij jeszcze raz` : `Sprzedaj punkt za ${back}`}</button>`;
@@ -682,7 +684,7 @@ export class Hud {
     const set = LINES[type];
     const farm = type === 'farm';
     const barn = type === 'dairy';
-    const [unit, next] = barn ? ['Stado', ['', 'drugie', 'trzecie']] : farm ? ['Pole', ['', 'drugie', 'trzecie']] : ['Linia', ['', 'drugą', 'trzecią']];
+    const [unit, next] = barn ? ['Stado', ['', 'drugie', 'trzecie']] : farm ? ['Pole', ['', 'drugie', 'trzecie']] : ['Linia', NTH.map((q) => q.replace(/a$/, 'ą'))];
     const cards = st.lines.map((line, k) => {
       if (k >= st.level) return k === st.level ? `<p class="unit locked"><b>${unit} ${k + 1}</b><small>${st.build ? 'W budowie' : `Poziom ${k + 1} daje ${next[k]} ${barn ? 'pastwisko, stado i miejsce w oborze' : farm ? 'pole i własną uprawę na nim' : 'linię i miejsce na jej maszyny'}`}</small></p>` : '';
       const { recipe } = defOf(type, line);
@@ -747,11 +749,12 @@ export class Hud {
     return `${def.recipe ? this.lines(id) : ''}${this.wares(id)}${this.takeover(id)}${trips}`;
   }
 
-  /** Zapasy, ceny i transport: sklep sprzedaje, zakład wysyła, a restauracja i hotel zużywają dostawy i sprzedają na miejscu. */
+  /** Zapasy, ceny i transport: sklep sprzedaje, zakład wysyła, hala budowlana robi jedno i drugie, a restauracja i hotel zużywają dostawy i sprzedają na miejscu. */
   private wares(id: string): string {
     const def = this.sim.def(id);
     const prices = (def.sells ?? []).map((p) => this.priceBox(id, p)).join('');
     if (!def.recipe) return `${prices}${this.suppliers(id)}`;
+    if (def.pull && !isService(this.sim.type(id))) return `<h3>Sprzedaż na miejscu</h3>${prices}${this.depot(id)}${this.dispatch(id)}`;
     if (def.pull) return `<h3>Dla gości</h3>${prices}<h3>Spiżarnia</h3>${def.accepts.map((p) => this.stock(id, p)).join('')}${this.suppliers(id)}`;
     return `${this.depot(id)}${this.dispatch(id)}`;
   }
