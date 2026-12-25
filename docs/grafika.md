@@ -40,6 +40,8 @@ Wszystkie trzy skrypty pakujące mają opcję `--add`: katalog zawiera wtedy tyl
 | `blender/sprites/firms.py` | sklepy, siedziba i nowe fabryki; purpura oznacza miejsca malowane w grze na kolor firmy |
 | `blender/sprites/town.py` | centrale, place budowy, billboardy, przystanki, metro i tory tramwajowe |
 | `blender/sprites/inside.py` | maszyny, ściany, podłogi, farma i ludzie do wnętrz; `shop.py` to regały sklepów i salonu, `store.py` magazyn zakładu, karmidło i wózek widłowy; `leisure.py` półki księgarni i sklepu sportowego, zestawy mebli, kuchnia i hotel; `wares.py` regały i palety osobne dla każdego towaru |
+| `blender/sprites/daily.py` | półki z chipsami, napojami, słodyczami i kosmetykami, ekspozycje hali budowlanej, linia spożywcza i piec tunelowy |
+| `blender/sprites/stores.py` | zakład spożywczy, hala i sklep budowlany na mapę |
 | `blender/sprites/goods.py` | obrazki towarów do okien gry |
 | `blender/sprites/rig.py`, `harvester.py` | układanie póz ludzi i krów, czerwony kombajn |
 | `blender/sprites/studio.py` | światło, kamera i skala wspólne dla wszystkich obrazków |

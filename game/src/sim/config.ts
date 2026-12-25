@@ -238,7 +238,7 @@ export const topLevel = (type: SiteType): number => (SITES[type].recipe && !['fa
 /** Branże lokali w centrum handlowym. Sklep z jednym rodzajem towaru przyciąga po niego więcej klientów (`pull`) niż sklep ze wszystkim. */
 export type Trade = 'food' | 'drug' | 'electro' | 'home' | 'play' | 'books' | 'all';
 export const TRADES: Record<Trade, { name: string; accepts: Retail[]; pull: number; text: string }> = {
-  food: { name: 'Delikatesy', accepts: ['bread', 'milk', 'greens', 'spuds', 'drinks', 'chips', 'sweets'], pull: 1, text: 'Codzienne zakupy, więc ruch jest przez cały dzień.' },
+  food: { name: 'Delikatesy', accepts: ['bread', 'milk', 'greens', 'spuds', 'drinks', 'sweets'], pull: 1, text: 'Codzienne zakupy, więc ruch jest przez cały dzień.' },
   electro: { name: 'Elektronika', accepts: ['tv', 'agd'], pull: 1.1, text: 'Drogie towary i ściana włączonych ekranów.' },
   home: { name: 'Dom i warsztat', accepts: ['tools', 'furniture'], pull: 1.1, text: 'Meble i narzędzia dla nowych mieszkań.' },
   play: { name: 'Zabawki i rowery', accepts: ['toys', 'bikes'], pull: 1.3, text: 'Rodziny z dziećmi chętnie tu zaglądają.' },

@@ -224,7 +224,7 @@ const PLANS: Record<Fit, Plan> = {
   },
   'unit:food': {
     size: [9, 7], look: ['tiles', 'plaster'], more: 3, gap: 6,
-    items: [['milk', 0, 0], ['bread', 2, 0], ['drinks', 4, 0], ['greens', 2, 3], ['spuds', 4, 3], ['chips', 2, 5], ['sweets', 4, 5], ['checkout', 6, 5], ['plant', 8, 0], ...STOCK],
+    items: [['milk', 0, 0], ['bread', 2, 0], ['drinks', 4, 0], ['greens', 2, 3], ['spuds', 4, 3], ['sweets', 2, 5], ['checkout', 6, 5], ['plant', 8, 0], ...STOCK],
     next: ['bread', 'drinks', ['checkout', 0, 5], ...MORE],
   },
   'unit:electro': {
@@ -252,7 +252,7 @@ const PLANS: Record<Fit, Plan> = {
     items: [['books', 0, 0], ['books', 2, 0], ['notes', 4, 0], ['games', 2, 3], ['books', 4, 3], ['checkout', 6, 5], ['plant', 8, 0], ['poster', 3, 6], ...STOCK],
     next: ['books', 'games', ['checkout', 0, 5], ...MORE],
   },
-  'anchor:food': anchor(['tiles', 'plaster'], ['milk', 'drinks', 'bread', 'sweets', 'greens', 'chips'], ['bread', 'greens', 'spuds', 'drinks']),
+  'anchor:food': anchor(['tiles', 'plaster'], ['milk', 'drinks', 'bread', 'greens', 'sweets'], ['bread', 'greens', 'spuds', 'drinks']),
   'anchor:electro': anchor(['stone', 'plaster'], ['tv', 'tv', 'tv', 'agd', 'agd', 'agd'], ['tv', 'agd', 'tv', 'agd']),
   'anchor:home': anchor(['wood', 'plaster'], ['tools', 'tools', 'tools', 'tools', 'tools', 'tools'], ['furniture', 'furniture', 'furniture']),
   'anchor:play': anchor(['wood', 'firm'], ['toys', 'toys', 'toys', 'bikes', 'bikes', 'bikes'], ['toys', 'bikes', 'toys', 'bikes']),
