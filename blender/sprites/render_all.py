@@ -24,6 +24,7 @@ args = ap.parse_args()
 import city  # noqa: E402
 import firms  # noqa: E402
 import leisure  # noqa: E402,F401  (dopisuje się do firms.ITEMS)
+import sights  # noqa: E402,F401
 import stores  # noqa: E402,F401
 import town  # noqa: E402
 import trades  # noqa: E402,F401

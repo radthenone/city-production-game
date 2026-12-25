@@ -410,7 +410,7 @@ describe('konkurencja', () => {
       expect(a.bids).toBeGreaterThan(0);
       expect(a.bid).toBeLessThan(sim.value(own) * 2);
       expect(sim.sellSite(own)).toBe(false); // jest już oferta
-      sim.step(200 * DAY_SECONDS);
+      for (let d = 0; d < 120 && auctionOf(sim, own); d++) sim.step(DAY_SECONDS);
       expect(sim.site(own).owner).toBeGreaterThan(ME);
     });
 

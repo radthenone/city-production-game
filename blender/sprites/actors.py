@@ -14,6 +14,7 @@ import studio
 from firms import KEY
 from harvester import combine
 from kit import Mesh, lin, mat, walls
+from sights import boat
 from mathutils import Matrix
 
 ap = argparse.ArgumentParser()
@@ -388,6 +389,20 @@ turntable("wagon_hopper", model("hopper-wagon", z=0.08), 7, height=4.2)
 turntable("wagon_van", model("covered-goods-van", z=0.08), 6.5, height=4.2)
 turntable("wagon_open", model("open-goods-wagon", z=0.08), 6, height=3)
 turntable("boat", model("small-fishing-boat", z=-0.3), 6.8, height=3)
+
+
+
+def dinghy(name, length, height, **look):
+    """Łódki na jeziora; purpury tu nie ma, bo nie należą do żadnej firmy."""
+    def make(g):
+        boat(g, 0, 0, 0, length, z=-0.12, **look)
+    turntable(name, built(make), length, height=height)
+
+
+dinghy("sail1", 7.0, 10, sail=True, trim="#c8322b")
+dinghy("sail2", 6.4, 9.2, sail=True, trim="#2f79c0", c="#e8d9b0")
+dinghy("motorboat", 5.4, 2.2, trim="#c8322b")
+dinghy("pedalo", 3.6, 2.2, trim="#2f79c0", c="#f2c14a")
 turntable("ship_box", built(ship_box), 78, 8, 27, 4)
 turntable("ship_bulk", built(ship_bulk), 56, 8, 22, 4)
 people = {(a, p): person(a, p) for a in range(len(LOOKS)) for p in range(4)}
