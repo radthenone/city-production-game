@@ -908,6 +908,13 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     // zakłady spożywcze i hale budowlane doszły później, więc stają po tamtych
     const LATER: Partial<Record<CityKind, Works[]>> = { farming: ['snackworks'], capital: ['snackworks'], tech: ['snackworks'], industry: ['buildhall'], mining: ['buildhall'], port: ['buildhall'], metro: ['snackworks', 'buildhall'] };
     cities.flatMap((c) => (LATER[c.kind] ?? []).map((t): [Works, City] => [t, c])).forEach((e, k) => outside(e, 100 + k));
+    // hodowla, mięso i ubrania doszły na końcu; pastwiska farm hodowlanych też biorą tylko to, co zostało wolne
+    const HERDS: Record<CityKind, Works[]> = {
+      capital: ['garment', 'meatworks', 'ranch'], metro: ['abattoir', 'textile', 'garment', 'ranch'], port: ['textile', 'meatworks', 'ranch'], industry: ['textile', 'garment', 'ranch'], tech: ['garment', 'ranch'],
+      mining: ['abattoir', 'ranch', 'ranch'], farming: ['ranch', 'abattoir', 'ranch', 'ranch'], forest: ['ranch', 'textile'], resort: ['ranch', 'meatworks'], town: ['ranch'],
+    };
+    cities.flatMap((c) => HERDS[c.kind].map((t): [Works, City] => [t, c])).forEach((e, k) => outside(e, 200 + k));
+    for (let pass = 0; pass < 3; pass++) for (const p of places) if (p.type === 'ranch') lay(p, 'pasture', meadow);
     for (const f of plots) for (let j = f.y; j <= f.y + f.d; j++) for (let i = f.x; i <= f.x + f.w; i++) cleared.add(at(i, j));
     // drzewa tuż przed zakładem zasłoniłyby go
     for (const p of places) if (p.type in FOOT && !isHub(p.type) && !street[at(...p.gate)]) for (let j = p.y; j < p.y + p.d + 3; j++) for (let i = p.x; i < p.x + p.w + 3; i++) if (inside(i, j)) cleared.add(at(i, j));
@@ -927,35 +934,38 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     const { extra, population } = CITIES[c.kind];
     const now = spread(c.kind, population);
     const own = (x: number, y: number) => inside(x, y) && street[at(x, y)] === c.id + 1;
-    const door = (x: number, y: number): { turn: 0 | 1; gate: Cell } | null => (own(x + 1, y + 2) ? { turn: 0, gate: [x + 1, y + 2] } : own(x + 2, y + 1) ? { turn: 1, gate: [x + 2, y + 1] } : null);
+    /** `s` to bok działki w polach: mięsny mieści się na jednym, reszta zajmuje dwa na dwa. */
+    const door = (x: number, y: number, s = 2): { turn: 0 | 1; gate: Cell } | null => (own(x + s - 1, y + s) ? { turn: 0, gate: [x + s - 1, y + s] } : own(x + s, y + s - 1) ? { turn: 1, gate: [x + s, y + s - 1] } : null);
     const lotAt = new Map(c.lots.flatMap((l) => Array.from({ length: l.w * l.d }, (_, k) => [at(l.x + (k % l.w), l.y + Math.floor(k / l.w)), l] as const)));
-    /** Kwadrat 2 x 2 złożony z całych zwykłych działek; dużych nie ruszamy, bo na nich rosną wieżowce. */
-    const square = (x: number, y: number): Lot[] | null => {
+    /** Kwadrat złożony z całych zwykłych działek; dużych nie ruszamy, bo na nich rosną wieżowce. */
+    const square = (x: number, y: number, s: number): Lot[] | null => {
       const out = new Set<Lot>();
-      for (let k = 0; k < 4; k++) {
-        const l = lotAt.get(at(x + (k & 1), y + (k >> 1)));
-        if (!l || l.low || l.use !== 'mix' || l.w * l.d > 2 || l.x < x || l.y < y || l.x + l.w > x + 2 || l.y + l.d > y + 2) return null;
+      for (let k = 0; k < s * s; k++) {
+        const l = lotAt.get(at(x + (k % s), y + Math.floor(k / s)));
+        if (!l || l.low || l.use !== 'mix' || l.w * l.d > 2 || l.x < x || l.y < y || l.x + l.w > x + s || l.y + l.d > y + s) return null;
         out.add(l);
       }
       return [...out];
     };
-    const free = c.lots.flatMap((l) => {
-      const lots = square(l.x, l.y);
-      return lots && door(l.x, l.y) ? [{ x: l.x, y: l.y, lots, rank: lots.reduce((a, q) => a + q.rank, 0) / lots.length }] : [];
+    const plain = (s: number) => c.lots.flatMap((l) => {
+      const lots = square(l.x, l.y, s);
+      return lots && door(l.x, l.y, s) ? [{ x: l.x, y: l.y, lots, rank: lots.reduce((a, q) => a + q.rank, 0) / lots.length }] : [];
     });
-    type Square = (typeof free)[number];
+    const free = [plain(1), plain(2)] as const;
+    type Square = (typeof free)[1][number];
     const take = (type: Newcomer, k: number, from: number, to: number, open: boolean) => {
-      const span = free.filter((l) => l.lots.every((q) => c.lots.includes(q)) && l.rank >= from && l.rank < to);
+      const [s] = FOOT[type];
+      const span = free[s - 1]!.filter((l) => l.lots.every((q) => c.lots.includes(q)) && l.rank >= from && l.rank < to);
       // z dala od takich samych punktów
       const far = (l: Square) => Math.min(9, ...places.filter((p) => p.type === type && p.city === c.id).map((p) => Math.hypot(p.x - l.x, p.y - l.y)));
       const score = (l: Square) => far(l) + hash(seed + 95, l.x + k * 7, l.y + NEWCOMERS.indexOf(type) * 13) * 5;
       const l = span.sort((a, b) => score(b) - score(a))[0];
       if (!l) return;
       for (const q of l.lots) c.lots.splice(c.lots.indexOf(q), 1);
-      mark(l.x, l.y, 2, 2, PLACE);
+      mark(l.x, l.y, s, s, PLACE);
       const grow = open ? 0 : l.rank + 0.05;
-      const way = door(l.x, l.y)!;
-      addPlace(type, c.id, l.x, l.y, 2, 2, way, grow);
+      const way = door(l.x, l.y, s)!;
+      addPlace(type, c.id, l.x, l.y, s, s, way, grow);
       lead(at(...way.gate), grow);
     };
     /** Boczna ulica pod nowym sklepem musi powstać razem z nim, aż do najbliższej już otwartej. */

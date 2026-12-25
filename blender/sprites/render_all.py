@@ -26,6 +26,7 @@ import firms  # noqa: E402
 import leisure  # noqa: E402,F401  (dopisuje się do firms.ITEMS)
 import stores  # noqa: E402,F401
 import town  # noqa: E402
+import trades  # noqa: E402,F401
 import works  # noqa: E402
 
 ITEMS = {**city.ITEMS, **works.ITEMS, **firms.ITEMS, **town.ITEMS}
@@ -34,7 +35,7 @@ os.makedirs(args.out, exist_ok=True)
 sc = studio.reset()
 i, n = map(int, args.shard.split("/"))
 # budynki, które gra pokazuje w oknach; reszta miasta nie potrzebuje dużych obrazków
-WINDOWS = "farm dairy mill packer sawmill furniture coal iron steel tools oil chem electro carplant kiosk supermarket store mall galeria carshop bookshop toyshop restaurant hotel papermill printer sportshop sportworks snackworks buildhall buildstore hq port airport station billboard metro stop rise33 rise22"
+WINDOWS = "farm dairy mill packer sawmill furniture coal iron steel tools oil chem electro carplant kiosk supermarket store mall galeria carshop bookshop toyshop restaurant hotel papermill printer sportshop sportworks snackworks buildhall buildstore ranch abattoir meatworks textile garment butcher fashion hq port airport station billboard metro stop rise33 rise22"
 if args.icons and not args.only:
     args.only = ",".join(WINDOWS.split())
 names = [k for k in ITEMS if not args.only or any(k.startswith(p) for p in args.only.split(","))]

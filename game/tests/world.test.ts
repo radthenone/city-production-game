@@ -132,7 +132,7 @@ describe('generator świata', () => {
 
   it('gra założona przed przeniesieniem centrów handlowych zachowuje swoją mapę', () => {
     // to, co doszło później, stoi obok i nie rusza reszty
-    const added: string[] = [...NEWCOMERS, 'papermill', 'printer', 'sportworks', 'snackworks', 'buildhall'];
+    const added: string[] = [...NEWCOMERS, 'papermill', 'printer', 'sportworks', 'snackworks', 'buildhall', 'ranch', 'abattoir', 'meatworks', 'textile', 'garment'];
     const m = generate(12, 1);
     const sum = m.places.filter((p) => !p.host && !added.includes(p.type)).reduce((a, p) => (a * 31 + p.x * 1009 + p.y * 7 + p.turn) >>> 0, 0);
     expect(sum).toBe(2973683079);
@@ -154,12 +154,12 @@ describe('generator świata', () => {
 });
 
 describe('pola', () => {
-  it('każda farma ma trzy kwadratowe pola, a każda mleczarnia pastwisko, i to blisko', () => {
+  it('każda farma ma trzy kwadratowe pola, hodowlana trzy pastwiska, a mleczarnia jedno, i to blisko', () => {
     for (const m of maps) {
       expect(m.places.filter((p) => p.type === 'packer').length).toBeGreaterThanOrEqual(m.cities.length);
-      for (const p of m.places.filter((q) => q.type === 'farm' || q.type === 'dairy')) {
+      for (const p of m.places.filter((q) => q.type === 'farm' || q.type === 'dairy' || q.type === 'ranch')) {
         const mine = m.plots.filter((q) => q.site === p.id);
-        expect(mine.length).toBe(p.type === 'farm' ? 3 : 1);
+        expect(mine.length).toBe(p.type === 'dairy' ? 1 : 3);
         if (p.type === 'farm') for (const q of mine) expect(q.w).toBe(q.d);
         for (const q of mine) expect(Math.hypot(q.x + q.w / 2 - p.x - p.w / 2, q.y + q.d / 2 - p.y - p.d / 2)).toBeLessThan(20);
       }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defOf } from '../src/sim/config';
-import { BACK, catalogue, extend, findPlace, fits, FITS, footprint, hasHalls, isStore, layout, MACHINES, rebuild, renew, standard, statsOf, tradeOf, typeOf, type Fit, type Room } from '../src/sim/room';
+import { BACK, catalogue, extend, findPlace, fits, FITS, footprint, hasHalls, isStore, isYard, layout, MACHINES, rebuild, renew, standard, statsOf, tradeOf, typeOf, type Fit, type Room } from '../src/sim/room';
 import { isService, type SiteType, type Works } from '../src/world/catalog';
 
 const types = FITS;
@@ -22,7 +22,7 @@ describe('wnętrza', () => {
       expect(s.blocked.some(Boolean)).toBe(false);
       r.items.forEach((i, k) => expect(fits(r, i, k)).toBe(true));
       if (type === 'farm') expect(r.items.filter((i) => i.kind === 'slab').length).toBe(level);
-      else if (type in MACHINES) expect(s.machines).toBe(statsOf(layout(type, 1)).machines * (type === 'dairy' ? 1 : level) + (type === 'dairy' ? level - 1 : 0) - (isService(type as SiteType) ? level - 1 : 0));
+      else if (type in MACHINES) expect(s.machines).toBe(statsOf(layout(type, 1)).machines * (isYard(type as SiteType) ? 1 : level) + (isYard(type as SiteType) ? level - 1 : 0) - (isService(type as SiteType) ? level - 1 : 0));
       if (sells(type).length) {
         for (const p of sells(type)) expect(s.shelves[p as 'bread']).toBeGreaterThan(0);
         expect(s.checkouts * 6).toBeGreaterThanOrEqual(s.stands);

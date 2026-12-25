@@ -5,7 +5,7 @@ import { isService, type SiteType } from '../world/catalog';
 import { ASSETS, sharpen, tint } from './assets';
 
 export type Box = [layer: number, u: number, v: number, w: number, h: number, x: number, y: number];
-export type Group = 'hall' | 'shop' | 'cars' | 'works' | 'farm' | 'cows' | 'leisure' | 'homes' | 'depot' | 'service' | 'press' | 'daily' | 'build' | 'mall';
+export type Group = 'hall' | 'shop' | 'cars' | 'works' | 'farm' | 'cows' | 'leisure' | 'homes' | 'depot' | 'service' | 'press' | 'daily' | 'build' | 'mall' | 'herd' | 'meat' | 'wear';
 export interface Sheet {
   walk: number;
   work: number;
@@ -19,17 +19,20 @@ interface Meta {
 }
 const SIZE = 2048;
 
-/** `leisure` to półki księgarni i sportu, `daily` półki z chipsami, napojami, słodyczami i kosmetykami, `build` ekspozycje i piec hali budowlanej, `homes` zestawy mebli, `depot` regały i palety z towarem, `service` kuchnia, stoliki i pokoje. */
+/** `leisure` to półki księgarni i sportu, `daily` półki z chipsami, napojami, słodyczami i kosmetykami, `build` ekspozycje i piec hali budowlanej, `homes` zestawy mebli, `herd` świnie, owce i kojce, `meat` lady i maszyny do mięsa, `wear` ubrania, buty, krosna i maszyny do szycia, `depot` regały i palety z towarem, `service` kuchnia, stoliki i pokoje. */
 export const groupsOf = (t: SiteType, shop: boolean, trade: Trade | null = null): Group[] => {
   if (t === 'farm') return ['hall', 'farm'];
   if (t === 'dairy') return ['hall', 'farm', 'cows'];
+  if (t === 'ranch') return ['hall', 'farm', 'cows', 'herd'];
+  if (t === 'butcher') return ['hall', 'shop', 'meat', 'depot'];
+  if (t === 'fashion') return ['hall', 'shop', 'wear', 'depot'];
   if (isService(t)) return ['hall', 'shop', 'depot', 'service'];
   if (t === 'carshop') return ['hall', 'shop', 'cars', 'depot'];
   if (t === 'buildstore') return ['hall', 'shop', 'build', 'depot'];
   if (t === 'buildhall') return ['hall', 'shop', 'works', 'build', 'depot'];
   if (t === 'bookshop' || t === 'toyshop' || t === 'sportshop') return ['hall', 'shop', 'leisure', 'depot'];
-  if (shop) return ['hall', 'shop', 'daily', 'depot', ...(t === 'store' || t === 'unit' || t === 'anchor' ? (['homes'] as const) : []), ...(trade === 'books' ? (['leisure'] as const) : [])];
-  return ['hall', 'works', 'depot', ...(t === 'papermill' || t === 'printer' ? (['press'] as const) : t === 'snackworks' ? (['daily'] as const) : [])];
+  if (shop) return ['hall', 'shop', 'daily', 'depot', ...(t === 'store' || t === 'unit' || t === 'anchor' ? (['homes'] as const) : []), ...(t === 'supermarket' || trade === 'deli' ? (['meat'] as const) : []), ...(t === 'store' || trade === 'wear' ? (['wear'] as const) : []), ...(trade === 'books' ? (['leisure'] as const) : [])];
+  return ['hall', 'works', 'depot', ...(t === 'papermill' || t === 'printer' ? (['press'] as const) : t === 'snackworks' ? (['daily'] as const) : t === 'abattoir' || t === 'meatworks' ? (['meat'] as const) : t === 'textile' || t === 'garment' ? (['wear'] as const) : [])];
 };
 /**
  * Kawałek ściany. Nie każdy styl ma każdy rodzaj (rury są tylko na cegle i blasze, witryny tylko na jasnych ścianach),
@@ -44,6 +47,7 @@ export const wallArt = (sprites: Record<string, Box>, style: string, side: 0 | 1
 const STORES: Partial<Record<Product, [rack: string, pallet: string]>> = {
   grain: ['rack', 'pallet_sack'], rye: ['rack', 'pallet_sack'], potato: ['rack_spuds', 'pallet_sack'], veg: ['rack_greens', 'pallet_greens'], rawmilk: ['rack_milk', 'pallet_milk'],
   milk: ['rack_milkbox', 'pallet_milk'], wood: ['rack_wood', 'pallet_plank'], coal: ['rack_coal', 'pallet_bag'], ore: ['rack_ore', 'pallet_bag'], steel: ['rack_steel', 'pallet_plate'], oil: ['rack_drum', 'pallet_drum'], plastic: ['rack_drum', 'pallet_drum'],
+  pigs: ['rack', 'pallet_sack'], cattle: ['rack', 'pallet_sack'],
 };
 /** W czym leży dany towar w magazynie. */
 export const storeArt = (has: (sprite: string) => boolean, kind: 'rack' | 'pallet', p: Product): string => {

@@ -359,7 +359,7 @@ export class Inside {
     const swatches = (what: 'floor' | 'wall') => `<div class="styles">${this.styles().filter((s) => s.what === what).map((s) => `<button data-in="${what}" data-a="${s.style}" aria-pressed="${(this.trial[what] ?? room[what]) === s.style}"><b>${s.name}</b><small>${room[what] === s.style ? 'teraz' : zl(s.price)}</small></button>`).join('')}</div>`;
     const bad = st.blocked.filter(Boolean).length;
     const farm = sim.type(id) === 'farm';
-    const hint = farm ? 'na podwórzu. Zbiory z pól trafiają na płyty magazynowe' : isYard(sim.type(id)) ? 'w oborze. Z każdym stanowiskiem udojowym jest więcej mleka' : shop && !hasHalls(sim.type(id)) ? 'w sali. Regały i palety z zapasem stoją na zapleczu' : 'w hali. Maszyna pracuje na tej linii, na której odcinku stoi, a z tyłu jest magazyn';
+    const hint = farm ? 'na podwórzu. Zbiory z pól trafiają na płyty magazynowe' : sim.type(id) === 'ranch' ? 'w oborze. Każdy kolejny kojec to większe stado' : isYard(sim.type(id)) ? 'w oborze. Z każdym stanowiskiem udojowym jest więcej mleka' : shop && !hasHalls(sim.type(id)) ? 'w sali. Regały i palety z zapasem stoją na zapleczu' : 'w hali. Maszyna pracuje na tej linii, na której odcinku stoi, a z tyłu jest magazyn';
     return `${sim.def(id).recipe ? this.on.lines(id) : ''}<p class="hint">Wybierz przedmiot i wskaż mu miejsce. To, co już stoi, możesz przestawić, obrócić albo sprzedać: kliknij je ${hint}.</p>
       ${bad ? `<p class="warn">${many(bad, 'przedmiot jest zastawiony', 'przedmioty są zastawione', 'przedmiotów jest zastawionych')} i nie działa. Zostaw przejście od wejścia.</p>` : ''}
       <div class="items">${list.filter((k) => !isDecor(k)).map(card).join('')}</div>

@@ -171,7 +171,9 @@ const perRetail = (v: (p: Retail) => number) => Object.fromEntries(RETAIL_IDS.ma
 
 const trio = <T>(v: T): T[] => Array.from({ length: UNITS }, () => v);
 const idle = () => ({ level: 1, stock: {}, kinds: {}, models: trio(''), lines: trio(0), sown: trio(0), runs: trio(0), running: 0, price: {}, sales: {}, month: 0, last: 0, build: null, room: null, staff: null, wage: WAGE });
-const blank = (p: Place, owner = -1): SiteState => ({ owner, open: p.grow > 0 ? -1 : 0, ...idle(), trade: p.host ? UNIT_TRADES[Number(p.id.split('.')[1]) - 1]! : null });
+/** Wolna farma hodowlana ma już jakieś stado; które, wynika z jej numeru. */
+const wild = (id: string) => (id.startsWith('ranch') ? { ...idle(), lines: trio(Number(id.slice(5)) % 3) } : idle());
+const blank = (p: Place, owner = -1): SiteState => ({ owner, open: p.grow > 0 ? -1 : 0, ...wild(p.id), trade: p.host ? UNIT_TRADES[Number(p.id.split('.')[1]) - 1]! : null });
 
 export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
   const colors = COLORS.filter((c) => c !== f.color);
@@ -216,10 +218,10 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
 /** Stan do zapisu: bez punktów, których nikt jeszcze nie ruszył. Jest ich kilka tysięcy, a wczytana gra i tak dostaje je jako wolne. */
 export function slim(s: State, map: MapData): State {
   const sites: Record<string, SiteState> = {};
-  const [ready, later] = [blank({ grow: 0 } as Place), blank({ grow: 1 } as Place)].map((q) => JSON.stringify(q));
+  const [ready, later] = [blank({ id: '', grow: 0 } as Place), blank({ id: '', grow: 1 } as Place)].map((q) => JSON.stringify(q));
   for (const p of map.places) {
     const st = s.sites[p.id]!;
-    if (st.owner >= 0 || p.host || JSON.stringify(st) !== (p.grow > 0 ? later : ready)) sites[p.id] = st;
+    if (st.owner >= 0 || p.host || JSON.stringify(st) !== (p.type === 'ranch' ? JSON.stringify(blank(p)) : p.grow > 0 ? later : ready)) sites[p.id] = st;
   }
   return { ...s, sites };
 }
@@ -1024,7 +1026,7 @@ export class Sim {
     if (!this.spend(who, cost, 'invest')) return false;
     st.lines[k] = line;
     st.runs[k] = 0;
-    if (this.type(id) === 'farm' && cost) st.sown[k] = Math.floor(this.state.day) + SOW_DAYS;
+    if ((this.type(id) === 'farm' || this.type(id) === 'ranch') && cost) st.sown[k] = Math.floor(this.state.day) + SOW_DAYS;
     // pojazd wożący tylko stary towar bierze nowy, jeśli odbiorca go przyjmie
     const { makes } = this.def(id);
     const gone = old.filter((p) => !makes!.includes(p));
@@ -1230,7 +1232,7 @@ export class Sim {
   }
 
   private free(id: string): void {
-    Object.assign(this.site(id), { owner: -1, ...idle() });
+    Object.assign(this.site(id), { owner: -1, ...wild(id) });
     this.rooms.delete(id);
     this.changes++;
   }
