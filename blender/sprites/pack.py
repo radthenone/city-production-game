@@ -2,7 +2,7 @@
 
 python pack.py <katalog z renderem> <game/public/assets> [--add]
 
-Z `--add` katalog ma tylko nowe budynki: dochodzą jako kolejne warstwy, a reszta atlasu zostaje bez zmian.
+Z `--add` katalog ma tylko nowe budynki i pojazdy (`actors/`): dochodzą jako kolejne warstwy, a reszta atlasu zostaje bez zmian.
 """
 import json
 import os
@@ -59,9 +59,13 @@ if ADD:
     old = json.load(open(f"{OUT}/atlas.json"))
     atlas, sh = Atlas(SIZE, PAD), Atlas(SIZE, 2)
     for img, (group, name, info) in sorted(jobs, key=lambda j: (-j[0].shape[0], -j[0].shape[1])):
-        assert group == "sprites", "z --add można dokładać tylko budynki"
         layer, u, v = atlas.add(img)
-        old["sprites"][name] = {"box": [old["layers"] + layer, u, v, img.shape[1], img.shape[0]], **info}
+        box = [old["layers"] + layer, u, v, img.shape[1], img.shape[0]]
+        if group == "sheets":
+            meta[group][name]["frames"][info["i"]] = box + [info["x"], info["y"]]
+        else:
+            old[group][name] = {"box": box, **info}
+    old["sheets"].update(meta["sheets"])
     for img, (name, info) in sorted(shadows, key=lambda j: -j[0].shape[0]):
         layer, u, v = sh.add(img)
         old["shadows"][name] = [old["shadowLayers"] + layer, u, v, img.shape[1], img.shape[0], round(info["x"], 1), round(info["y"], 1), info["q"]]

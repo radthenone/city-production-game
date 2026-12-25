@@ -618,18 +618,18 @@ for _p in ("meat", "ham", "shoes"):
 # --- obrazki do okien gry -------------------------------------------------------------------------
 def _portrait(fn_name, name, rot, size):
     def draw(g):
-        beast(g, name, 0, 0, rot, 0.15, 0.0, size, 0.0)
+        beast(g, name, 0, 0, rot, 0.15, -0.8, size, 0.0)
     draw.__name__ = fn_name
     return good(draw)
 
 
-_portrait("pigs", "pig1", 40, 0.85)
-_portrait("cattle", "beef1", 45, 0.62)
+_portrait("pigs", "pig1", -20, 0.85)
+_portrait("cattle", "beef1", -20, 0.62)
 
 
 @good
 def wool(g):  # noqa: F811
-    beast(g, "sheep1", -0.16, 0.16, 40, 0.15, 0.0, 0.66, 0.0)
+    beast(g, "sheep1", -0.1, 0.16, -20, 0.15, -0.8, 0.66, 0.0)
     for x, y, c in ((0.42, -0.2, "#f3eddf"), (0.2, -0.42, CLOTH[0])):
         ball(g, x, y, 0.13, 0.13, flat(c, 0.95), 18)
         for k in range(7):
