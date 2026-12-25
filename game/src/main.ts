@@ -217,6 +217,7 @@ async function start(): Promise<void> {
 
   function select(s: Selection): void {
     hud.selection = s;
+    hud.mall.select(s?.kind === 'site' && sim.place(s.id).host ? s.id : null);
     hud.refresh(true);
     // panel zasłania część mapy, więc środek widoku przesuwamy na resztę ekranu
     const wide = innerWidth > 760;
@@ -300,9 +301,11 @@ async function start(): Promise<void> {
         cam.focus(px(p.x / TILE, p.y / TILE), py(p.x / TILE, p.y / TILE));
       }
     }
-    if (hud.inside.id) {
+    if (hud.inside.id || hud.mall.id) {
       // w środku budynku mapa stoi za ekranem, więc jej nie rysujemy
-      hud.inside.draw(dt * (speed ? 1 + (speed - 1) * 0.35 : 0));
+      const pace = dt * (speed ? 1 + (speed - 1) * 0.35 : 0);
+      if (hud.inside.id) hud.inside.draw(pace);
+      else hud.mall.draw(pace, dt);
       if ((uiClock += dt) > 0.2) {
         uiClock = 0;
         hud.refresh();

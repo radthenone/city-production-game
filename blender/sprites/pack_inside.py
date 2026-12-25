@@ -30,12 +30,13 @@ COWS = ("milking", "feeder", "rack_milk", "cow", "yard_trough")
 WORKS = ("rack_", "pallet", "lift_sheet")
 FARM = ("yard_", "field_", "harvester", "tractor", "farmer", "floor_grass", "floor_dirt", "floor_cobble")
 SHOP = ("bread", "milk_", "greens", "spuds", "soap", "toys", "tools", "bikes", "tv", "agd", "furniture", "checkout", "desk", "trolleys", "cart_sheet", "guest", "clerk", "seller")
+MALL = ("mall_",)
 HALL = ("wall", "floor", "rack", "plant", "vending", "poster", "lounge")
 
 
 def group(name):
     """Do czego należy obrazek: gra pobiera i trzyma w pamięci tylko grupy potrzebne w danym budynku."""
-    for g, heads in (("cows", COWS), ("works", WORKS), ("farm", FARM), ("cars", ("car_",)), ("shop", SHOP), ("hall", HALL)):
+    for g, heads in (("mall", MALL), ("cows", COWS), ("works", WORKS), ("farm", FARM), ("cars", ("car_",)), ("shop", SHOP), ("hall", HALL)):
         if name.startswith(heads):
             return g
     return "works"
@@ -71,7 +72,7 @@ for f in sorted(os.listdir(SRC)):
 for f in os.listdir(OUT):
     if f.startswith("inside"):
         os.remove(f"{OUT}/{f}")
-for g in ("hall", "shop", "cars", "works", "farm", "cows"):
+for g in ("hall", "shop", "cars", "works", "farm", "cows", "mall"):
     atlas, base = Atlas(SIZE, PAD), len(meta["layers"])
     for img, kind, name, i, x, y in sorted((j for j in jobs if group(j[2]) == g), key=lambda j: (-j[0].shape[0], -j[0].shape[1])):
         layer, u, v = atlas.add(img)
