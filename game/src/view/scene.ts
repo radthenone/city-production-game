@@ -77,6 +77,8 @@ export interface Look {
   sprite: string;
   turn: 0 | 1;
   color: string | null;
+  /** Zabarwienie całego budynku kolorem: od 1.1 do 1.5. */
+  wash?: number;
 }
 
 /** Co stoi na działce przy danej liczbie mieszkańców. */
@@ -172,14 +174,14 @@ export class Scene {
   }
 
   /** Budynek tniemy na pionowe paski szerokości pół pola, a każdy dostaje głębokość swojej przedniej krawędzi. */
-  private block(name: string, x: number, y: number, light = 1, color: Tint | null = null, outline = false): void {
+  private block(name: string, x: number, y: number, light = 1, color: Tint | null = null, outline = false, mode = 1): void {
     const s = this.atlas.sprites[name];
     if (!s) return;
     this.shadow(name, x, y);
     const [layer, u, v, w, h] = s.box;
     if (s.w + s.d === 2) {
       if (outline) this.fixed.add(x + y + 1.49, px(x, y) + s.x, py(x, y) + s.y, w, h, u, v, w, h, layer, 0, w, color, 2);
-      this.fixed.add(x + y + 1.49, px(x, y) + s.x, py(x, y) + s.y, w, h, u, v, w, h, layer, 1, light, color);
+      this.fixed.add(x + y + 1.49, px(x, y) + s.x, py(x, y) + s.y, w, h, u, v, w, h, layer, 1, light, color, mode);
       return;
     }
     const X = px(x, y);
@@ -192,7 +194,7 @@ export class Scene {
       const front = s.d + c <= s.w ? s.d + c + s.d : s.w + s.w - c;
       const key = x + y + front - 0.01;
       if (outline) this.fixed.add(key, X + a, Y, b - a, h, u + a - s.x, v, b - a, h, layer, a - s.x, w, color, 2);
-      this.fixed.add(key, X + a, Y, b - a, h, u + a - s.x, v, b - a, h, layer, 1, light, color);
+      this.fixed.add(key, X + a, Y, b - a, h, u + a - s.x, v, b - a, h, layer, 1, light, color, mode);
     }
   }
 
@@ -262,7 +264,7 @@ export class Scene {
     for (const p of map.places) {
       const light = this.glow === p.id ? 1.28 : 1;
       const q = look(p);
-      if (q) this.block(`${q.sprite}_${q.turn}`, p.x, p.y, light, q.color ? tint(q.color) : NOBODY, !!q.color);
+      if (q) this.block(`${q.sprite}_${q.turn}`, p.x, p.y, light, q.color ? tint(q.color) : NOBODY, !!q.color, q.wash ?? 1);
       else if (p.type === 'hqbig') for (let j = 0; j < p.d; j++) for (let i = 0; i < p.w; i++) this.block((i + j) % 2 ? 'park1_0' : 'plaza_0', p.x + i, p.y + j, light);
     }
     for (const q of map.spots) {
