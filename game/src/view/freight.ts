@@ -191,7 +191,7 @@ export class Freight {
     for (const v of sim.state.vehicles) {
       if (v.kind === 'wagon') continue;
       alive.set(v.id, v);
-      const end = v.phase === 'loading' || v.phase === 'toPickup' ? v.from : v.to;
+      const end = this.lots.host(v.phase === 'loading' || v.phase === 'toPickup' ? v.from : v.to);
       if (this.lots.known(end) && (v.phase === 'loading' || v.phase === 'unloading' || sim.path(v).length - v.s < 90)) {
         const l = coming.get(end);
         if (l) l.push(v);

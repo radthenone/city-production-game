@@ -15,20 +15,23 @@ export const KINDS = {
   warehouse: seq('warehouse', 2), // 2x1
 } as const;
 
-export const RETAILERS = ['kiosk', 'supermarket', 'store', 'mall', 'carshop'] as const;
+export const RETAILERS = ['kiosk', 'supermarket', 'store', 'carshop', 'unit', 'anchor'] as const;
 export type Retailer = (typeof RETAILERS)[number];
 export type Works = 'farm' | 'dairy' | 'mill' | 'packer' | 'sawmill' | 'furniture' | 'coal' | 'iron' | 'steel' | 'tools' | 'oil' | 'chem' | 'electro' | 'carplant';
 /** Wspólne punkty, przez które towar jedzie za granicę i z powrotem. */
 export type Hub = 'port' | 'airport';
 export const isHub = (t: string): t is Hub => t === 'port' || t === 'airport';
 /** `hq` to działka pod biuro albo biurowiec, `hqbig` teren pod duże centrum firmy. */
-export type SiteType = Works | Retailer | 'hq' | 'hqbig' | Hub;
+export type SiteType = Works | Retailer | 'hq' | 'hqbig' | Hub | 'mall';
+/** Centrum handlowe stoi od początku i nie jest do kupienia; kupuje się w nim lokale. */
+export const MALL_UNITS: ('unit' | 'anchor')[] = ['anchor', 'unit', 'unit', 'unit', 'unit', 'unit'];
+export const isUnit = (t: string): boolean => t === 'unit' || t === 'anchor';
 export const isHq = (t: string): boolean => t === 'hq' || t === 'hqbig';
 /** Obrys zakładu w polach przy ustawieniu frontem na +y; po obrocie boki się zamieniają. */
 export const FOOT: Record<SiteType | 'station', [number, number]> = {
   farm: [3, 3], dairy: [3, 3], mill: [2, 2], packer: [3, 2], sawmill: [3, 3], furniture: [3, 3], coal: [4, 4], iron: [4, 4], steel: [5, 4], tools: [3, 3],
   oil: [3, 3], chem: [4, 3], electro: [3, 3], carplant: [5, 4],
-  kiosk: [1, 1], supermarket: [2, 2], store: [2, 2], mall: [4, 3], carshop: [2, 2], hq: [2, 2], hqbig: [3, 3], port: [5, 4], airport: [12, 7], station: [4, 2],
+  kiosk: [1, 1], supermarket: [2, 2], store: [2, 2], mall: [4, 3], unit: [4, 3], anchor: [4, 3], carshop: [2, 2], hq: [2, 2], hqbig: [3, 3], port: [5, 4], airport: [12, 7], station: [4, 2],
 };
 export const KIOSKS = 3; // tyle jest wyglądów małego sklepu
 
@@ -44,9 +47,9 @@ export interface CityProfile {
   works: number;
   rise: number;
   /** Punkty handlowe w mieście i zakłady dookoła niego. */
-  shops: Partial<Record<Retailer, number>>;
+  shops: Partial<Record<Retailer | 'mall', number>>;
   /** Punkty, które miasto zbuduje dopiero, gdy urośnie. */
-  later: Partial<Record<Retailer, number>>;
+  later: Partial<Record<Retailer | 'mall', number>>;
   sites: Works[];
   /** Miejsca na reklamę: linie autobusów i tramwajów, przystanki, wejścia do metra, billboardy. */
   ads: Partial<Record<AdKind, number>>;

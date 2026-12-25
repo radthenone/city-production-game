@@ -21,6 +21,12 @@ Wszystkie liczby są w `game/src/sim/config.ts`. Tu jest opis tego, co z nich wy
 - Farma mleczna ma na każdym poziomie jedno pastwisko i stado oraz kolejną część obory. Tempo zależy od liczby stanowisk udojowych, a karmidła podnoszą zapał.
 - Farma jest urządzana na zewnątrz, a nie w hali. Pracę na polach przyspieszają ciągniki.
 
+## Centra handlowe
+
+- Centrum nie jest do kupienia. Kupuje się w nim lokale: jeden duży i pięć małych (`MALL_UNITS`), każdy jako osobny sklep.
+- Lokal ma branżę (`TRADES`, pole `trade` w stanie punktu). Od niej zależą towary, siła przyciągania i fabryczne wyposażenie. Dom towarowy ze wszystkimi towarami mieści się tylko w dużym lokalu.
+- Przed zakupem branżę wybiera się za darmo. Potem zmiana kosztuje ćwierć ceny lokalu, a stary towar idzie na tani skup.
+
 ## Towary
 
 - Zboże idzie do młyna, drewno do tartaku i mebli, ruda i węgiel do huty, ropa do zakładów chemicznych.

@@ -120,6 +120,93 @@ def mall(g, k):
     pylon(g, 24.9 if x < 24 else 22.8, 2.0)
 
 
+@item(4, 3)
+def galeria(g, k):
+    """Centrum handlowe przy rynku: trzy piętra witryn, szklany pasaż przez środek i plac z fontanną."""
+    lot(g, 4, 3, "pave")
+    stone, dark = mat("stone", "#e6dfd0"), mat("seam", "#4b545b", 1.2)
+    fr, gl = mat("flat", "#2f363c", 0.4), mat("glass", "#5b8396", 2)
+    shops = ["#c8452f", "#2c6da3", "#e0a32e", "#3d8a5f", "#7b4aa0", "#d06a8c", "#2f8f94", "#b8342f"]
+    left, right, y0, y1 = (1.2, 19.4), (28.6, 46.8), 13.2, 34.8
+
+    def front(W, wall, n, h, seed):
+        W.quad(0, 0, W.w, h, wall)
+        if W.side not in "SE":
+            return
+        for i in range(n):  # parter: witryny z kolorowymi szyldami sklepów
+            u, v = W.w * i / n + 0.35, W.w * (i + 1) / n - 0.35
+            W.pane(u, 0.25, v, 3.7, -0.04, fr, 3, 1, gl)
+            W.slab(u, 3.9, v, 4.9, 0.45, mat("flat", shops[(i * 3 + seed) % len(shops)], 0.5))
+            W.slab(u + (v - u) * 0.2, 4.2, v - (v - u) * 0.2, 4.6, 0.5, mat("flat", "#f7f3ea", 0.5), 0.45)
+        W.slab(0, 5.1, W.w, 5.5, 0.3, dark)
+        for f in range(2):  # piętra: wysokie okna między pilastrami
+            z = 5.9 + f * 3.9
+            for i in range(n * 2):
+                u, v = W.w * i / (2 * n) + 0.3, W.w * (i + 1) / (2 * n) - 0.3
+                W.pane(u, z, v, z + 3.0, -0.04, fr, 2, 2, gl)
+            W.slab(0, z + 3.25, W.w, z + 3.55, 0.2, dark)
+
+    for (x0, x1), wall, h, seed in ((left, stone, 14.0, 0), (right, mat("brick", "#b0714f"), 14.0, 5)):
+        b = (x0, y0, x1, y1)
+        walls(g, b, 0, lambda W, wall=wall, h=h, seed=seed: front(W, wall, max(3, round(W.w / 4.6)), h, seed))
+        cornice(g, b, h - 0.5, mat("stone", "#cfc6b4"), 0.45)
+        flat_roof(g, b, h, wall, 0.9)
+        rooftop(g, (x0 + 1, y0 + 9, x1 - 1, y1), h, 1.0, True)
+        # ogród na dachu od frontu
+        g.box(x0 + 1.2, y0 + 1.2, h, x1 - 1.2, y0 + 7.6, h + 0.25, mat("wood", "#a88460"))
+        for i in range(5):
+            u = x0 + 2.4 + i * (x1 - x0 - 4.8) / 4
+            g.box(u - 0.9, y0 + 1.4, h + 0.25, u + 0.9, y0 + 2.6, h + 0.9, mat("wood", "#7d5b3d"))
+            bush(g, u, y0 + 2.0, 1.7)
+        for i in range(3):
+            u = x0 + 4 + i * (x1 - x0 - 8) / 2
+            g.beam((u, y0 + 5.2, h + 0.25), (u, y0 + 5.2, h + 2.9), 0.12, fr)
+            g.cyl(u, y0 + 5.2, h + 2.5, h + 3.3, 1.7, mat("flat", shops[(i + seed) % 4], 0.7), 0.1, 10)
+    # pasaż: szklany dach łukowy i wysokie wejście
+    a0, a1, top, rise, n = left[1], right[0], 11.0, 5.2, 14
+    mid = (a0 + a1) / 2
+    arc = [(mid - (a1 - a0) / 2 * math.cos(math.pi * i / n), top + rise * math.sin(math.pi * i / n)) for i in range(n + 1)]
+    sky = mat("glass", "#8fb4c4", 2)
+    for i in range(n):
+        (p, z), (q, w) = arc[i], arc[i + 1]
+        g.quad([(p, y0 - 1.2, z), (q, y0 - 1.2, w), (q, y1, w), (p, y1, z)], sky)
+        g.quad([(p, y0 - 1.0, 0), (q, y0 - 1.0, 0), (q, y0 - 1.0, w), (p, y0 - 1.0, z)], mat("curtain", "#2d5468", "#bcd9e6"), [(i * 0.7, 0), (i * 0.7 + 0.7, 0), (i * 0.7 + 0.7, w), (i * 0.7, z)])
+        g.beam((p, y0 - 1.1, 0), (p, y0 - 1.1, z), 0.14, fr)
+    for j in range(9):
+        y = y0 - 1.2 + j * (y1 - y0 + 1.2) / 8
+        for i in range(n):
+            (p, z), (q, w) = arc[i], arc[i + 1]
+            g.beam((p, y, z), (q, y, w), 0.3 if j in (0, 8) else 0.16, mat("flat", "#eef0ef", 0.4))
+    for z in (4.6, 8.6):
+        g.box(a0, y0 - 1.3, z, a1, y0 - 1.0, z + 0.35, fr)
+    g.box(a0 + 0.8, y0 - 3.2, 4.0, a1 - 0.8, y0 - 1.0, 4.5, mat("flat", "#eef0ef", 0.4))
+    g.box(mid - 3.2, y0 - 3.4, 4.5, mid + 3.2, y0 - 3.0, 6.3, mat("flat", "#1f6f78", 0.45))
+    g.box(mid - 2.5, y0 - 3.5, 5.0, mid + 2.5, y0 - 3.3, 5.8, mat("flat", "#f7f3ea", 0.4))
+    # plac: pas dla dostaw, a po bokach fontanna, ławki i klomby (niskie, żeby nie zasłaniały ciężarówek)
+    x = gate_x(g, 4)
+    driveway(g, 4, 7.4, 0.8, 47.2, 1.9)
+    fx = 12 if x > 24 else 36
+    g.cyl(fx, 2.7, 0, 0.55, 2.2, mat("stone", "#cfc6b4"), n=24)
+    g.cyl(fx, 2.7, 0.55, 0.6, 1.95, mat("water", "#4b93ab"), n=24)
+    g.cyl(fx, 2.7, 0, 1.6, 0.35, mat("stone", "#cfc6b4"), n=12)
+    g.cyl(fx, 2.7, 1.6, 1.8, 0.95, mat("water", "#7db9cc"), n=16)
+    wood, bed = mat("wood", "#9a7047"), mat("stone", "#b9b0a0")
+    for u in (3.2, 8.2, 15.8, 20.2, 27.8, 32.2, 39.8, 44.8):
+        if abs(u - x) < 3.4 or abs(u - fx) < 3:
+            continue
+        g.box(u - 1.5, 0.6, 0, u + 1.5, 1.9, 0.5, bed)
+        for i in range(4):
+            bush(g, u - 1.05 + i * 0.7, 1.25, 0.95)
+        g.box(u - 1.1, 3.4, 0.35, u + 1.1, 3.95, 0.48, wood)
+        for e in (-0.8, 0.8):
+            g.box(u + e - 0.07, 3.45, 0, u + e + 0.07, 3.9, 0.35, fr)
+    for u in (2.6, 45.4):
+        tree(g, u, 10.8, 4.6, "linden")
+    for u in (8, 14, 34, 40):
+        g.cyl(u, 10.9, 0, 0.6, 0.6, bed, n=10)
+        bush(g, u, 10.9, 1.5)
+
+
 @item(2, 2)
 def carshop(g, k):
     """Salon samochodowy."""
