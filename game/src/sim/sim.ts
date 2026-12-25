@@ -1,7 +1,7 @@
 // Symulacja gospodarki i transportu wielu firm. Nie zna WebGL ani DOM, więc da się ją testować.
 import {
   ADS, AD_DAYS, BOX, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, COLORS, DAY_SECONDS, DAYS_PER_MONTH, IMPORT_MARKUP, IMPORTS, LEVELS, LEVELS_AI, LOAD_SPEED, LOAN_MAX, LOAN_RATE, LOAN_STEP, LOCAL_PULL,
-  CARS, CAR_IDS, DESIGN_DAYS, FACELIFT, WAGONS_MAX, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SELL_BACK, SITES, START_MONEY, LINES, UNITS, SOW_DAYS, defOf, VEHICLES, WORKS_STORE, type CarModel, type Difficulty, type Product, type Retail, type SiteDef, type VehicleKind,
+  CARS, CAR_IDS, DESIGN_DAYS, FACELIFT, WAGONS_MAX, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SELL_BACK, SITES, START_MONEY, TEST_MONEY, LINES, UNITS, SOW_DAYS, defOf, VEHICLES, WORKS_STORE, type CarModel, type Difficulty, type Product, type Retail, type SiteDef, type VehicleKind,
 } from './config';
 import { CITIES, isHq, isHub, spread, type Hub, type Retailer, type SiteType, type Works } from '../world/catalog';
 import type { City, MapData, Place, Spot } from '../world/gen';
@@ -140,6 +140,8 @@ export interface Founding {
   logo: string;
   rivals: number;
   difficulty: Difficulty;
+  /** Gra testowa: gracz zaczyna z ogromną gotówką, konkurenci ze zwykłą. */
+  rich?: boolean;
 }
 export const DEFAULT_FOUNDING: Founding = { name: 'Moja Firma', color: COLORS[0]!, logo: 'gwiazda', rivals: 4, difficulty: 'normal' };
 
@@ -158,7 +160,7 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
   const homes = map.cities.map((c) => c.id).sort((a, b) => map.cities[b]!.radius - map.cities[a]!.radius);
   const office = (city: number) => map.places.filter((p) => p.type === 'hq' && p.city === city)[1]!.id;
   const company = (id: number, name: string, color: string, logo: string, home: number, focus: Retail[] | null): Company => ({
-    id, name, color, logo, home, hq: home < 0 ? null : office(home), ai: focus ? { focus: [...focus], next: 1 + id * 2 } : null, money: focus ? cash : START_MONEY, loan: 0,
+    id, name, color, logo, home, hq: home < 0 ? null : office(home), ai: focus ? { focus: [...focus], next: 1 + id * 2 } : null, money: focus ? cash : f.rich ? TEST_MONEY : START_MONEY, loan: 0,
     month: emptyLedger(), lastMonth: emptyLedger(), history: [], redMonths: 0, bankrupt: false, sold: { ...perRetail(() => 0), export: 0 }, designs: { mini: 0 }, soldCars: {}, boxes: 0, yard: { port: {}, airport: {} }, deals: 0,
   });
   const first = Math.floor(map.seed % RIVALS.length);
