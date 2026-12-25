@@ -82,3 +82,8 @@ Wszystkie liczby są w `game/src/sim/config.ts`. Tu jest opis tego, co z nich wy
 ## Konkurenci
 
 - Do pięciu firm. Kupują, wożą, sprzedają i bankrutują według tych samych zasad co gracz (`rivals.ts`), także projektują modele i prowadzą usługi. Ostatniego sklepu nie sprzedają, gdy brakuje im pieniędzy. Ich punkty można odkupić.
+
+## Rodzaje gry
+
+- **Samouczek** prowadzi dziesięcioma krokami od farmy mlecznej do dwóch sklepów, rozbudowy i wyboru uprawy (`sim/tutorial.ts`). Krok zalicza stan gry, więc można go zrobić po swojemu. Zaczyna się z miliardem złotych, a po zakończeniu gra toczy się dalej.
+- **Zwykła** zaczyna się z normalną gotówką, a **Testowa** z miliardem złotych i bez podpowiedzi. Konkurenci zawsze mają zwykłą gotówkę.

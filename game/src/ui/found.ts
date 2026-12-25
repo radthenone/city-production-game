@@ -26,6 +26,7 @@ export class FoundForm {
       else if (t.name === 'rivals') this.f.rivals = Number(t.value);
       else if (t.name === 'mode') {
         this.f.rich = t.value === 'test';
+        this.f.lesson = t.value === 'lesson';
         this.hint();
       } else if (t.name === 'level') this.f.difficulty = t.value as Difficulty;
       else return;
@@ -55,7 +56,7 @@ export class FoundForm {
       <fieldset class="seg"><legend>Ilu konkurentów</legend>${[0, 1, 2, 3, 4, 5].map((n) => radio('rivals', n, n === f.rivals, `<span>${n}</span>`)).join('')}</fieldset>
       <fieldset class="seg"><legend>Konkurencja</legend>${(Object.keys(LEVELS_AI) as Difficulty[]).map((k) => radio('level', k, k === f.difficulty, `<span>${LEVELS_AI[k].name}</span>`)).join('')}</fieldset>
       <div class="field">Świat<div class="row"><input name="world" type="number" min="1" max="999999" inputmode="numeric" aria-label="Numer świata" value="${map.seed}"><button type="button" class="second" data-found="dice">Wylosuj inny</button></div></div>
-      <fieldset class="seg"><legend>Rodzaj gry</legend>${radio('mode', 'normal', !f.rich, '<span>Zwykła</span>')}${radio('mode', 'test', !!f.rich, '<span>Testowa</span>')}</fieldset>
+      <fieldset class="seg"><legend>Rodzaj gry</legend>${radio('mode', 'lesson', !!f.lesson, '<span>Samouczek</span>')}${radio('mode', 'normal', !f.rich && !f.lesson, '<span>Zwykła</span>')}${radio('mode', 'test', !!f.rich, '<span>Testowa</span>')}</fieldset>
       <p class="hint" id="cash"></p>
       </div><div class="foot"><button class="go" type="submit">Dalej: wybierz miejsce na centralę</button>${back ? '<button type="button" class="second" data-found="cancel">Wróć do gry</button>' : ''}</div>`;
     $('found').hidden = false;
@@ -68,7 +69,7 @@ export class FoundForm {
   }
 
   private hint(): void {
-    const cash = this.f.rich ? `Do sprawdzania gry: zaczynasz z ${zl(TEST_MONEY)}` : `Zaczynasz z ${zl(START_MONEY)}`;
+    const cash = this.f.lesson ? `Krok po kroku od farmy do sklepu, z ${zl(TEST_MONEY)} na start. Potem grasz dalej w tej samej grze` : this.f.rich ? `Do sprawdzania gry: zaczynasz z ${zl(TEST_MONEY)}` : `Zaczynasz z ${zl(START_MONEY)}`;
     $('cash').textContent = `${cash}. W następnym kroku wybierzesz na mapie miejsce na pierwszą centralę.`;
   }
 
