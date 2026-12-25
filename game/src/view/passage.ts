@@ -1,5 +1,5 @@
 // Pasaż centrum handlowego: lokale wzdłuż dwóch ścian, a przed nimi plac z fontanną, kawiarnią i spacerującymi ludźmi.
-import { occupied, footprint, isShelf, type Item, type Room, type Turn } from '../sim/room';
+import { BACK, occupied, footprint, isShelf, isStore, type Item, type Room, type Turn } from '../sim/room';
 import type { Sim } from '../sim/sim';
 import type { Place } from '../world/gen';
 import { skin, wallArt, type Box, type InsideArt } from './art';
@@ -165,7 +165,8 @@ export class Passage {
         else block(s.at, 0, s.wide, DEEP);
         continue;
       }
-      const items = room.items.filter((i) => i.x + footprint(i)[0] <= s.wide && i.y + footprint(i)[1] <= DEEP).map((i) => moved(s, i));
+      // z pasażu widać salę, a zaplecze jest za ścianą
+      const items = room.items.filter((i) => !isStore(i.kind)).map((i) => ({ ...i, y: i.y - (room.gap === undefined ? 0 : BACK) })).filter((i) => i.x + footprint(i)[0] <= s.wide && i.y + footprint(i)[1] <= DEEP).map((i) => moved(s, i));
       const inner = occupied({ w: W, d: D, floor: 'stone', wall: 'plaster', items });
       for (let q = 0; q < inner.length; q++) if (inner[q]) solid[q] = 1;
       const type = sim.type(s.id);

@@ -284,9 +284,19 @@ export const SOW_DAYS = 25;
 export const UNITS = 6;
 /** Zakłady przemysłowe rosną do szóstego poziomu, a farmy, sklepy i usługi do trzeciego. */
 export const topLevel = (type: SiteType): number => (SITES[type].recipe && !['farm', 'dairy', 'ranch', 'restaurant', 'hotel'].includes(type) ? UNITS : 3);
-/** Branże lokali w centrum handlowym. Sklep z jednym rodzajem towaru przyciąga po niego więcej klientów (`pull`) niż sklep ze wszystkim. */
-export type Trade = 'food' | 'drug' | 'electro' | 'home' | 'play' | 'books' | 'wear' | 'deli' | 'all';
-export const TRADES: Record<Trade, { name: string; accepts: Retail[]; pull: number; text: string }> = {
+/** Branże lokali w centrum handlowym i supermarketów. Sklep z jednym rodzajem towaru przyciąga po niego więcej klientów (`pull`) niż sklep ze wszystkim. */
+export type MallTrade = 'food' | 'drug' | 'electro' | 'home' | 'play' | 'books' | 'wear' | 'deli' | 'all';
+export type MarketTrade = 'mixed' | 'food' | 'home' | 'build' | 'wear' | 'electro';
+export type Trade = MallTrade | MarketTrade;
+interface TradeDef {
+  name: string;
+  accepts: Retail[];
+  pull: number;
+  text: string;
+  /** Tylko supermarket: cena i opis sali w tej branży. */
+  price?: number;
+}
+export const TRADES: Record<MallTrade, TradeDef> = {
   food: { name: 'Delikatesy', accepts: ['bread', 'milk', 'greens', 'spuds', 'drinks', 'sweets'], pull: 1, text: 'Codzienne zakupy, więc ruch jest przez cały dzień.' },
   electro: { name: 'Elektronika', accepts: ['tv', 'agd'], pull: 1.1, text: 'Drogie towary i ściana włączonych ekranów.' },
   home: { name: 'Dom i warsztat', accepts: ['tools', 'furniture'], pull: 1.1, text: 'Meble i narzędzia dla nowych mieszkań.' },
@@ -299,15 +309,25 @@ export const TRADES: Record<Trade, { name: string; accepts: Retail[]; pull: numb
 };
 /** Branża, z którą lokal czeka na kupca: duży lokal, potem pięć małych. */
 export const UNIT_TRADES: Trade[] = ['food', 'electro', 'play', 'home', 'drug', 'wear'];
-export const tradesOf = (type: SiteType): Trade[] => (Object.keys(TRADES) as Trade[]).filter((t) => type === 'anchor' || (type === 'unit' && t !== 'all'));
+/** Supermarket sprzedaje wszystkiego po trochu albo jest wielką halą jednej branży. */
+export const MARKETS: Record<MarketTrade, TradeDef> = {
+  mixed: { name: 'Supermarket', accepts: SITES.supermarket.accepts as Retail[], pull: 1, text: SITES.supermarket.text },
+  food: { name: 'Supermarket spożywczy', accepts: ['bread', 'milk', 'greens', 'spuds', 'meat', 'ham', 'chips', 'drinks', 'sweets'], pull: 1.15, price: 100_000, text: 'Samo jedzenie: dłuższe lady, więcej świeżych warzyw i pełne alejki przekąsek.' },
+  home: { name: 'Supermarket meblowy', accepts: ['furniture', 'tv', 'agd'], pull: 1.15, price: 130_000, text: 'Urządzone pokoje do obejrzenia, a pod ścianą telewizory i AGD.' },
+  build: { name: 'Market budowlany', accepts: ['tiles', 'planks', 'roofing', 'tools'], pull: 1.1, price: 125_000, text: 'Hala z płytkami, podłogami, dachówką i ścianą narzędzi.' },
+  wear: { name: 'Supermarket odzieżowy', accepts: ['clothes', 'shoes'], pull: 1.1, price: 115_000, text: 'Wieszaki od ściany do ściany i półki pełne butów.' },
+  electro: { name: 'Supermarket elektroniczny', accepts: ['tv', 'agd'], pull: 1.2, price: 130_000, text: 'Ściana włączonych ekranów i alejki pralek i lodówek.' },
+};
+export const tradesOf = (type: SiteType): Trade[] => (type === 'supermarket' ? (Object.keys(MARKETS) as Trade[]) : (Object.keys(TRADES) as MallTrade[]).filter((t) => type === 'anchor' || (type === 'unit' && t !== 'all')));
+export const tradeDef = (type: SiteType, trade: Trade): TradeDef => (type === 'supermarket' ? MARKETS[trade as MarketTrade] : TRADES[trade as MallTrade]);
 /** Punkt razem z tym, co ustawiono na jego liniach; `recipe` to pierwsza z nich. */
 const variants = new Map<string, SiteDef>();
 export function defOf(type: SiteType, lines: number | readonly number[] = 0, trade: Trade | null = null): SiteDef {
   const base = SITES[type];
   if (trade) {
-    const t = TRADES[trade];
+    const t = tradeDef(type, trade);
     let d = variants.get(type + trade);
-    if (!d) variants.set(type + trade, (d = { ...base, name: t.name, accepts: t.accepts, sells: t.accepts, pull: base.pull! * t.pull }));
+    if (!d) variants.set(type + trade, (d = { ...base, name: t.name, accepts: t.accepts, sells: t.accepts, pull: base.pull! * t.pull, price: t.price ?? base.price, text: type === 'supermarket' ? t.text : base.text }));
     return d;
   }
   if (!base.recipe) return base.pull ? (base.sells ??= base.accepts as Retail[], base) : base;

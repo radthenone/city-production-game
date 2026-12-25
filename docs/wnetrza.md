@@ -8,6 +8,8 @@ Do każdego własnego punktu można wejść. Sklep to sala z dwiema ścianami, z
 - Startowe układy są ręcznie ułożone w `PLANS` (`sim/room.ts`): lista `[rodzaj, x, y, obrót]`. Wyższy poziom dodaje kolejny odcinek sali.
 - Zakłady buduje `works()`: każdy poziom to para hal tej samej szerokości. Z tyłu, do linii `STORE_DEPTH`, jest magazyn z regałami i paletami, z przodu maszyny jednej linii. `hasHalls` mówi, które punkty tak wyglądają. Halę budowlaną składa `market()`: to samo, a z przodu ekspozycje i kasa dla ludzi.
 - Sklep ma zaplecze głębokie na `BACK` rzędów za salą: regały, przejście, palety i ściankę działową. `Room.gap` to kolumna przejścia na salę. Położenia w `PLANS` liczy się bez zaplecza, dodaje je `fill`. Zasad ustawiania pilnuje `fits`.
+- Salę sklepu składa `shopfloor()`: półki pod całą tylną ścianą (`wall`), niskie stoiska pod oknami (`side`), regały dwustronne co cztery metry (`isles`) i rząd kas bokiem do wyjścia (`till`). Każdy poziom dodaje cztery metry z nową alejką i kasą. Skróty: `superstore`, `unit`, `anchor`, `boutique`. W regale dwustronnym z lewej stoi towar nie wyższy niż z prawej, bo inaczej widać gołe plecy.
+- `findPlace` w sklepie najpierw szuka miejsca, które nie zasłania innej półki ani kasy.
 - Płyta magazynowa (`slab`) na farmie leży na ziemi i można po niej chodzić. Skrzynie i snopki na niej to prawdziwy zapas farmy.
 - Farma mleczna to obora ze stanowiskami udojowymi i karmidłami oraz jedno pastwisko na poziom. Farma hodowlana ma taki sam plac, a zamiast stanowisk udojowych kojce (`pen`), w których stoją zwierzęta z danej linii.
 - Obrót 0 to front w stronę +y, dalej 1 to +x, 2 to −y, 3 to −x.
@@ -40,7 +42,7 @@ Do każdego własnego punktu można wejść. Sklep to sala z dwiema ścianami, z
 ## Pasaż centrum handlowego
 
 - Rysuje go `view/passage.ts`, a dotyk i otwieranie obsługuje `ui/mall.ts` (`hud.mall`). Pasaż ma 44 x 35 m: duży lokal i lokale 2, 3 stoją przy tylnej ścianie, a lokale 4, 5, 6 przy lewej, obrócone o ćwierć (`moved`).
-- W kupionym lokalu widać prawdziwe ustawienie i towar z tego sklepu, w wolnym cenę na podłodze. Rzeczy, które wystają poza 9 m (duży lokal: 18 m) albo 8 m w głąb, nie są rysowane.
+- W kupionym lokalu widać prawdziwą salę i towar z tego sklepu, bez zaplecza, a w wolnym cenę na podłodze. Pobierają się tylko grupy obrazków tych branż, które ktoś tu prowadzi (`groups` w `ui/mall.ts`). Rzeczy, które wystają poza 9 m (duży lokal: 18 m) albo 8 m w głąb, nie są rysowane.
 - Pasaż wczytuje własny zestaw obrazków w neutralnym kolorze, bo jeden zestaw ma jeden kolor firmy. Barwy firm są na szyldach i progach. Po wyjściu zestaw jest zwalniany.
 - Podłoga, ściany i szyldy to jeden gotowy obraz (`paint`), malowany od nowa tylko po zmianie właściciela, branży albo ustawienia. Meble placu są w `blender/sprites/hall.py`, grupa `mall`.
 - Spacerowicze (`Strollers`) dziedziczą po `Crowd` szukanie drogi i chodzenie.

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defOf } from '../src/sim/config';
-import { BACK, catalogue, extend, findPlace, fits, FITS, footprint, hasHalls, isStore, isYard, layout, MACHINES, rebuild, renew, standard, statsOf, tradeOf, typeOf, type Fit, type Room } from '../src/sim/room';
+import { BACK, catalogue, extend, findPlace, fits, FITS, footprint, hasHalls, isShelf, isStore, isYard, layout, MACHINES, rebuild, refit, renew, SHOPS, standard, statsOf, tradeOf, typeOf, type Fit, type Room } from '../src/sim/room';
 import { isService, type SiteType, type Works } from '../src/world/catalog';
 
 const types = FITS;
@@ -78,16 +78,29 @@ describe('wnętrza', () => {
     expect(fits(layout(type, 1), { kind: 'plant', x: layout(type, 1).gap!, y: BACK, turn: 0 })).toBe(false);
   });
 
-  it('dawny sklep dostaje zaplecze, a farma płytę; ustawienie gracza zostaje', () => {
-    const shop: Room = { w: 8, d: 6, floor: 'firm', wall: 'wood', items: [{ kind: 'bread', x: 0, y: 0, turn: 0 }, { kind: 'rack', x: 2, y: 0, turn: 0 }, { kind: 'checkout', x: 4, y: 3, turn: 0 }] };
-    const now = renew('kiosk', 1, shop);
-    expect([now.room.d, now.room.floor, now.room.wall, now.refund]).toEqual([6 + BACK, 'firm', 'wood', 0]);
-    expect(now.room.items).toContainEqual({ kind: 'bread', x: 0, y: BACK, turn: 0 });
-    expect(now.room.items.filter((i) => i.kind === 'rack').length).toBe(3);
-    expect(statsOf(now.room).blocked.some(Boolean)).toBe(false);
+  it('sklep urządzony przez gracza dostaje nowy układ, a wygląd i dokupione rzeczy zostają', () => {
+    const old: Room = { w: 8, d: 10, gap: 6, floor: 'firm', wall: 'wood', items: [
+      { kind: 'bread', x: 0, y: 4, turn: 0 }, { kind: 'vending', x: 7, y: 9, turn: 0 }, { kind: 'rack', x: 0, y: 0, turn: 0 }, { kind: 'checkout', x: 4, y: 7, turn: 0 },
+    ] };
+    const { room, refund } = refit('kiosk', 1, old);
+    expect([room.floor, room.wall, refund]).toEqual(['firm', 'wood', 0]);
+    expect(room.items.length).toBe(layout('kiosk', 1).items.length + 1);
+    expect(room.items.at(-1)!.kind).toBe('vending');
+    expect(statsOf(room).blocked.some(Boolean)).toBe(false);
+  });
+
+  it('dawna farma dostaje płytę zamiast ciągników', () => {
     const yard = { w: 11, d: 7, floor: 'cobble', wall: 'wood', items: [0, 1, 2].map((k) => ({ kind: 'tractor', x: k * 3, y: 0, turn: 0 })) } as unknown as Room;
-    const farm = renew('farm', 1, yard);
+    const farm = renew(1, yard);
     expect(farm.refund).toBe(14_000);
     expect(farm.room.items.map((i) => i.kind)).toEqual(['slab']);
+  });
+
+  it.each(SHOPS)('%s: kasy stoją przy wyjściu, a ściana i regały są pełne', (type) => {
+    const r = layout(type, 1);
+    const back = r.items.filter((i) => isShelf(i.kind) && i.y === BACK).reduce((a, i) => a + footprint(i)[0], 0);
+    expect(back).toBeGreaterThanOrEqual(r.gap! - 1);
+    const last = Math.max(...r.items.filter((i) => isShelf(i.kind)).map((i) => i.y));
+    for (const i of r.items) if (i.kind === 'checkout') expect(i.y).toBeGreaterThan(last);
   });
 });

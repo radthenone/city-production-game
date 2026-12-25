@@ -1,7 +1,8 @@
 // Pasaż centrum handlowego na całym ekranie: przesuwanie, wybór lokalu i wejście do własnego sklepu.
+import type { Trade } from '../sim/config';
 import type { Sim } from '../sim/sim';
 import { small } from '../view/assets';
-import { InsideArt } from '../view/art';
+import { groupsOf, InsideArt, type Group } from '../view/art';
 import { Passage } from '../view/passage';
 import { $ } from './parts';
 
@@ -15,6 +16,8 @@ export class Mall {
   private art: InsideArt | null = null;
   private view: Passage | null = null;
   private loading = 0;
+  private sim: Sim | null = null;
+  private goods = '';
   private readonly canvas = $('mallView') as HTMLCanvasElement;
   private readonly pointers = new Map<number, { x: number; y: number }>();
   private moved = 0;
@@ -43,14 +46,26 @@ export class Mall {
     const run = ++this.loading;
     try {
       this.art ??= await InsideArt.load(NEUTRAL, small());
-      await this.art.need(['hall', 'shop', 'mall']);
+      await this.art.need(this.groups(sim, id));
     } catch {
       if (run === this.loading) $('mallWait').textContent = 'Nie udało się pobrać obrazków pasażu. Sprawdź połączenie i wejdź jeszcze raz.';
       return;
     }
     if (run !== this.loading) return;
     this.view = new Passage(this.canvas, this.art, sim, sim.map.places.filter((p) => p.host === id));
+    this.sim = sim;
+    this.goods = this.trades(sim, id).join();
     $('mallWait').hidden = true;
+  }
+
+  /** Branże otwartych lokali. */
+  private trades(sim: Sim, id: string): Trade[] {
+    return sim.map.places.filter((p) => p.host === id && sim.site(p.id).owner >= 0).map((p) => sim.site(p.id).trade!);
+  }
+
+  /** Pasaż i półki tych branż, które ktoś tu prowadzi. */
+  private groups(sim: Sim, id: string): Group[] {
+    return ['hall', 'shop', 'mall', ...this.trades(sim, id).flatMap((t) => groupsOf('unit', true, t)).filter((g) => g !== 'depot' && g !== 'stock')];
   }
 
   close(): void {
@@ -73,6 +88,11 @@ export class Mall {
   }
 
   draw(dt: number, real: number): void {
+    if (this.view && this.id && this.goods !== this.trades(this.sim!, this.id).join()) {
+      // ktoś kupił lokal albo zmienił branżę: dochodzą nowe półki
+      this.goods = this.trades(this.sim!, this.id).join();
+      void this.art!.need(this.groups(this.sim!, this.id)).catch(() => undefined);
+    }
     this.view?.update(dt, real);
     this.view?.draw(this.selected);
   }

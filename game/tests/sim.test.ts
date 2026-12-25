@@ -4,7 +4,7 @@ import { designDays, type Draft } from '../src/sim/projects';
 import { DEFAULT_FOUNDING, ME, newState, Sim, slim, total, upgradeSave, type State, type Vehicle } from '../src/sim/sim';
 import { answer, asking, auctionOf, AUCTION_DAYS, bid, nextBid, propose, putUp } from '../src/sim/market';
 import { troubles } from '../src/sim/trouble';
-import { findPlace, ITEMS } from '../src/sim/room';
+import { findPlace, ITEMS, layout, standard, type Room } from '../src/sim/room';
 import { abroad, deck, fill, freeBoxes, freight, giveUp, next, ordersOf, place, quote, shipPhase, type Deal } from '../src/sim/trade';
 import { CITIES, isHq, type SiteType } from '../src/world/catalog';
 import { generate } from '../src/world/gen';
@@ -102,7 +102,7 @@ describe('gospodarka', () => {
     for (const c of old.companies) delete (c.sold as Partial<typeof c.sold>).greens;
     for (const p of map.places) if (p.type === 'packer') delete old.sites[p.id];
     sim = new Sim(map, upgradeSave(old));
-    expect(sim.state.version).toBe(19);
+    expect(sim.state.version).toBe(20);
     expect(sim.site('dairy1').stock).toEqual({ rawmilk: 12 });
     expect(sim.sitesOf(ME).filter((p) => p.type === 'packer')).toHaveLength(1);
     sim.step(4 * month);
@@ -249,6 +249,33 @@ describe('centrum handlowe', () => {
     expect(sim.site(id).stock.bread).toBeUndefined();
     expect(sim.me.money).toBeLessThan(money);
     expect(Object.keys(sim.stats(id).shelves).sort()).toEqual(['agd', 'tv']);
+  });
+
+  it('supermarket można kupić od razu z jedną branżą, a cena i półki się do niej dopasowują', () => {
+    sim.me.money = 1e6;
+    const id = map.places.find((p) => p.type === 'supermarket' && sim.isOpen(p.id) && sim.site(p.id).owner < 0)!.id;
+    expect([sim.site(id).trade, sim.def(id).name, sim.def(id).price]).toEqual(['mixed', 'Supermarket', 95_000]);
+    expect(sim.setTrade(id, 'books')).toBe(false); // księgarnia jest tylko w centrum handlowym
+    expect(sim.setTrade(id, 'home')).toBe(true);
+    const { price, accepts } = sim.def(id);
+    expect(accepts).toEqual(['furniture', 'tv', 'agd']);
+    expect(sim.buySite(id)).toBe(true);
+    expect(sim.me.money).toBe(1e6 - price);
+    expect(Object.keys(sim.stats(id).shelves).sort()).toEqual(['agd', 'furniture', 'tv']);
+    expect(sim.tradePrice(id, 'mixed')).toBeLessThan(sim.tradePrice(id, 'electro'));
+  });
+
+  it('w zapisie sprzed specjalizacji supermarket sprzedaje dalej wszystko, a urządzona sala dostaje nowy układ', () => {
+    sim.me.money = 1e6;
+    const id = map.places.find((p) => p.type === 'supermarket' && sim.isOpen(p.id) && sim.site(p.id).owner < 0)!.id;
+    sim.buySite(id);
+    const old = JSON.parse(JSON.stringify({ ...sim.state, version: 19 })) as State;
+    const room: Room = { w: 14, d: 14, gap: 10, floor: 'wood', wall: 'brick', items: [{ kind: 'milk', x: 0, y: 4, turn: 0 }] };
+    Object.assign(old.sites[id]!, { trade: null, room });
+    const next = new Sim(map, upgradeSave(old));
+    expect(next.def(id).accepts).toContain('meat');
+    expect(next.room(id)).toMatchObject({ floor: 'wood', wall: 'brick', d: layout('supermarket:mixed', 1).d });
+    expect(next.stats(id).shelves).toEqual(standard('supermarket:mixed', 1).shelves);
   });
 
   it('w starym zapisie właściciel centrum zostaje przy największym lokalu i dostaje zwrot', () => {
@@ -535,7 +562,7 @@ describe('wnętrza punktów', () => {
     const spot = findPlace(sim.room(id), 'bread')!;
     expect(sim.putItem(id, spot)).toBe(true);
     expect(sim.me.money).toBe(money - ITEMS.bread.price);
-    expect(sim.capacity(id, 'bread')).toBe(room * 2);
+    expect(sim.capacity(id, 'bread')).toBe(room * 1.5); // stały dwa regały, jest trzeci
     expect(sim.pull(id, 'bread')).toBeGreaterThan(pull);
     expect(sim.putItem(id, spot)).toBe(false);
     expect(sim.dropItem(id, sim.room(id).items.length - 1)).toBe(true);
@@ -771,7 +798,7 @@ describe('projekty towarów i usługi', () => {
     Object.assign(old.sites[lot], { stock: { car: 5 }, cars: { suv: 3, mini: 2 } });
     for (const c of old.companies) Object.assign(c, { designs: { mini: 0, suv: 12 }, soldCars: { suv: 7 } });
     const next = new Sim(map, upgradeSave(old));
-    expect(next.state.version).toBe(19);
+    expect(next.state.version).toBe(20);
     expect(next.design(ME, 'suv')).toMatchObject({ product: 'car', form: 'suv', day: 12, sold: 7 });
     expect(Object.fromEntries(next.kindsAt(lot, 'car'))).toEqual({ suv: 3, mini: 2 });
   });

@@ -12,7 +12,7 @@ import { auctionOf, callOff, leave, marketDay, marketMonth, type Auction, type P
 import { think } from './rivals';
 import { fill, freeBoxes, hubOf, tradeDay, type Order } from './trade';
 import { nextTrain, partsOf, pathOf, runTrains, startTrains, type Train } from './trains';
-import { crewOf, extend, fits, FITS, FLOORS, hasRoom, isYard, ITEMS, layout, MACHINES, RACK_STORE, rebuild, renew, standard, statsOf, WAGE, WAGE_RANGE, WALLS, type Fit, type FloorStyle, type Item, type Room, type RoomStats, type WallStyle } from './room';
+import { crewOf, extend, fits, FLOORS, hasRoom, isYard, ITEMS, layout, MACHINES, RACK_STORE, rebuild, refit, renew, SHOPS, standard, statsOf, WAGE, WAGE_RANGE, WALLS, type Fit, type FloorStyle, type Item, type Room, type RoomStats, type WallStyle } from './room';
 
 export const ME = 0; // firma gracza jest zawsze pierwsza
 
@@ -119,7 +119,7 @@ export interface News {
   text: string;
 }
 export interface State {
-  version: 19;
+  version: 20;
   world: number; // numer świata: z niego powstaje cała mapa
   layout: number; // układ świata z chwili założenia gry (LAYOUT w gen.ts)
   day: number;
@@ -178,7 +178,7 @@ const trio = <T>(v: T): T[] => Array.from({ length: UNITS }, () => v);
 const idle = () => ({ level: 1, stock: {}, kinds: {}, models: trio(''), lines: trio(0), sown: trio(0), runs: trio(0), running: 0, price: {}, sales: {}, month: 0, last: 0, build: null, room: null, staff: null, wage: WAGE });
 /** Wolna farma hodowlana ma już jakieś stado; które, wynika z jej numeru. */
 const wild = (id: string) => (id.startsWith('ranch') ? { ...idle(), lines: trio(Number(id.slice(5)) % 3) } : idle());
-const blank = (p: Place, owner = -1): SiteState => ({ owner, open: p.grow > 0 ? -1 : 0, ...wild(p.id), trade: p.host ? UNIT_TRADES[Number(p.id.split('.')[1]) - 1]! : null });
+const blank = (p: Place, owner = -1): SiteState => ({ owner, open: p.grow > 0 ? -1 : 0, ...wild(p.id), trade: p.host ? UNIT_TRADES[Number(p.id.split('.')[1]) - 1]! : p.type === 'supermarket' ? 'mixed' : null });
 
 export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
   const colors = COLORS.filter((c) => c !== f.color);
@@ -213,7 +213,7 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
     sites[p.id] = blank(p, owner);
   }
   return {
-    version: 19, world: map.seed, layout: map.layout, day: 0, difficulty: f.difficulty, companies,
+    version: 20, world: map.seed, layout: map.layout, day: 0, difficulty: f.difficulty, companies,
     cities: map.cities.map((c) => ({ population: CITIES[c.kind].population, coming: 0, local: perRetail((p) => RETAIL[p].ref), served: perRetail(() => 0) })),
     sites, vehicles: [], trains: [], ads: [], orders: [], auctions: [], talks: {}, proposals: [], abroad: {}, nextId: 1, exportMod: Object.fromEntries(PRODUCT_IDS.map((p) => [p, 1])) as Record<Product, number>,
     goals: f.rich || f.lesson ? ['worth'] : [], lesson: f.lesson ? 0 : null, news: [], seed: map.seed ^ 0x5bd1e995,
@@ -226,7 +226,7 @@ export function slim(s: State, map: MapData): State {
   const [ready, later] = [blank({ id: '', grow: 0 } as Place), blank({ id: '', grow: 1 } as Place)].map((q) => JSON.stringify(q));
   for (const p of map.places) {
     const st = s.sites[p.id]!;
-    if (st.owner >= 0 || p.host || JSON.stringify(st) !== (p.type === 'ranch' ? JSON.stringify(blank(p)) : p.grow > 0 ? later : ready)) sites[p.id] = st;
+    if (st.owner >= 0 || p.host || JSON.stringify(st) !== (p.type === 'ranch' || p.type === 'supermarket' ? JSON.stringify(blank(p)) : p.grow > 0 ? later : ready)) sites[p.id] = st;
   }
   return { ...s, sites };
 }
@@ -309,13 +309,10 @@ export function upgradeSave(s: State): State {
     v.leg ??= v.phase === 'toPickup' || v.phase === 'loading' ? [v.to, v.from] : [v.from, v.to];
     if (v.want === undefined) v.want = v.from === 'port' || v.from === 'airport' ? v.product : null;
   }
-  // przed wersją 15 sklepy nie miały zaplecza, a na farmie kupowało się ciągniki i półki
+  // przed wersją 15 na farmie kupowało się ciągniki i półki
   if (s.version < 15) for (const [id, st] of Object.entries(s.sites)) {
-    if (!st.room) continue;
-    const unit = /^mall\d+\.(\d+)$/.exec(id);
-    const type = unit ? `${MALL_UNITS[+unit[1]! - 1]!}:${st.trade ?? 'all'}` : id.replace(/\d+$/, '');
-    if (type !== 'farm' && (type in MACHINES || type === 'carshop' || !FITS.includes(type as Fit))) continue;
-    const { room, refund } = renew(type as Fit, st.level, st.room);
+    if (!st.room || !/^farm\d+$/.test(id)) continue;
+    const { room, refund } = renew(st.level, st.room);
     st.room = room;
     if (st.owner >= 0) s.companies[st.owner]!.money += refund;
   }
@@ -325,7 +322,18 @@ export function upgradeSave(s: State): State {
   }
   if (s.version < 18) for (const v of s.vehicles) v.halt ??= -1;
   if (s.version < 19) Object.assign(s, { auctions: [], talks: {}, proposals: [] });
-  return Object.assign(s, { version: 19, layout: s.layout ?? 1, lesson: s.lesson ?? null });
+  // przed wersją 20 supermarket miał jedną branżę, a regały w sklepach stały pojedynczo
+  if (s.version < 20) for (const [id, st] of Object.entries(s.sites)) {
+    if (/^supermarket\d+$/.test(id)) st.trade = 'mixed';
+    const unit = /^mall\d+\.(\d+)$/.exec(id);
+    const type = unit ? MALL_UNITS[+unit[1]! - 1]! : id.replace(/\d+$/, '');
+    const fit = (st.trade ? `${type}:${st.trade}` : type) as Fit;
+    if (!st.room || !SHOPS.includes(fit)) continue;
+    const { room, refund } = refit(fit, st.level, st.room);
+    st.room = room;
+    if (st.owner >= 0) s.companies[st.owner]!.money += refund;
+  }
+  return Object.assign(s, { version: 20, layout: s.layout ?? 1, lesson: s.lesson ?? null });
 }
 
 export interface Goal {
@@ -1043,8 +1051,10 @@ export class Sim {
   }
 
   /** Zmiana branży lokalu; wolnemu wybiera się ją za darmo, przed zakupem. We własnym to nowe wyposażenie w cenie, stary towar idzie na tani skup, a pojazdy zostają na swoich trasach. */
-  tradePrice(id: string): number {
-    return Math.round(this.def(id).price * 0.25);
+  /** Nowe wyposażenie, a przy droższej branży także różnica w cenie punktu. */
+  tradePrice(id: string, trade: Trade): number {
+    const { price } = defOf(this.type(id), 0, trade);
+    return Math.round(price * 0.25 + Math.max(0, price - this.def(id).price));
   }
   setTrade(id: string, trade: Trade, who = ME): boolean {
     const st = this.site(id);
@@ -1053,7 +1063,7 @@ export class Sim {
       this.changes++;
       return true;
     }
-    if (st.owner !== who || !st.trade || trade === st.trade || !tradesOf(this.type(id)).includes(trade) || !this.spend(who, this.tradePrice(id), 'invest')) return false;
+    if (st.owner !== who || !st.trade || trade === st.trade || !tradesOf(this.type(id)).includes(trade) || !this.spend(who, this.tradePrice(id, trade), 'invest')) return false;
     Object.assign(st, { trade, room: null, staff: null });
     this.rooms.delete(id);
     // stary towar idzie na tani skup; auta, które wożą coś innego, czekają na nowy przydział
@@ -1203,7 +1213,7 @@ export class Sim {
 
   buySite(id: string, who = ME, line = 0, trade = this.site(id).trade): boolean {
     const st = this.site(id);
-    const { price } = this.def(id);
+    const { price } = trade ? defOf(this.type(id), 0, trade) : this.def(id);
     if (st.owner >= 0 || price === 0 || !this.isOpen(id) || !this.slot(who) || !this.spend(who, price, 'invest')) return false;
     st.owner = who;
     st.lines = trio(line);

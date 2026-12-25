@@ -31,6 +31,7 @@ const groups = (t: SiteType, shop: boolean, trade: Trade | null = null): Group[]
   if (t === 'buildstore') return ['hall', 'shop', 'build', 'depot'];
   if (t === 'buildhall') return ['hall', 'shop', 'works', 'build', 'depot'];
   if (t === 'bookshop' || t === 'toyshop' || t === 'sportshop') return ['hall', 'shop', 'leisure', 'depot'];
+  if (t === 'supermarket' && trade && !['mixed', 'food'].includes(trade)) return ['hall', 'shop', 'depot', ...(trade === 'home' ? (['homes'] as const) : trade === 'build' ? (['build'] as const) : trade === 'wear' ? (['wear'] as const) : [])];
   if (shop) return ['hall', 'shop', 'daily', 'depot', ...(t === 'store' || t === 'unit' || t === 'anchor' ? (['homes'] as const) : []), ...(t === 'supermarket' || trade === 'deli' ? (['meat'] as const) : []), ...(t === 'store' || trade === 'wear' ? (['wear'] as const) : []), ...(trade === 'books' ? (['leisure'] as const) : [])];
   return ['hall', 'works', 'depot', ...(t === 'papermill' || t === 'printer' ? (['press'] as const) : t === 'snackworks' ? (['daily'] as const) : t === 'abattoir' || t === 'meatworks' ? (['meat'] as const) : t === 'textile' || t === 'garment' ? (['wear'] as const) : [])];
 };
