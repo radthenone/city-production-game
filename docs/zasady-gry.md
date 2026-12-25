@@ -19,7 +19,7 @@ Wszystkie liczby są w `game/src/sim/config.ts`. Tu jest opis tego, co z nich wy
 - Farma ma tyle kwadratowych pól, ile wynosi poziom. Na każdym polu rośnie osobna uprawa, a zmiana uprawy kosztuje i trzeba poczekać 25 dni na plony.
 - Zakład ma tyle linii, ile wynosi poziom. Każda linia ma własne maszyny i może robić inny produkt (`LINES`). Maszyna pracuje na tej linii, na której odcinku hali stoi. Każdy poziom dokłada halę produkcyjną i magazynową, więc na poziomie 2 są dwie i dwie.
 - Farma mleczna ma na każdym poziomie jedno pastwisko i stado oraz kolejną część obory. Tempo zależy od liczby stanowisk udojowych, a karmidła podnoszą zapał.
-- Farma jest urządzana na zewnątrz, a nie w hali. Pracę na polach przyspieszają ciągniki.
+- Farma jest urządzana na zewnątrz, a nie w hali. Każde pole ma swój ciągnik, którego się nie kupuje. Zbiory czekają przy polu w skrzyniach i snopkach, a potem trafiają na płytę magazynową na podwórzu. Dokupiona płyta powiększa magazyn.
 
 ## Centra handlowe
 
@@ -70,6 +70,8 @@ Wszystkie liczby są w `game/src/sim/config.ts`. Tu jest opis tego, co z nich wy
 
 ## Wnętrza i załoga
 
+- Sklepy i farma mają dwoje ludzi na poziomie 1 i jedną osobę więcej z każdym poziomem (`crewOf`). W sklepie to na zmianę kasjer i wykładacz, na farmie jedna osoba nosi zbiory, a każda następna ma swoje pole. W zakładach liczbę ludzi wyznaczają maszyny.
+- Każdy sklep i lokal w centrum handlowym (oprócz salonu samochodowego) ma zaplecze. Regały i palety stoją tylko tam, a półki, kasy i wystrój tylko na sali.
 - Wyposażenie daje pojemność półek, liczbę klientów, wydajność albo urok. Od liczby pracowników i pensji zależy wydajność.
 - Zmiana ścian i podłogi ma najpierw podgląd. Płaci się dopiero po zatwierdzeniu.
 

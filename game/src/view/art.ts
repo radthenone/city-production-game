@@ -40,7 +40,7 @@ export const wallArt = (sprites: Record<string, Box>, style: string, side: 0 | 1
 /** Regał i paleta dla towarów, które leżą w workach, beczkach albo luzem; reszta ma własne `rack_<towar>` i `pallet_<towar>`. */
 const STORES: Partial<Record<Product, [rack: string, pallet: string]>> = {
   grain: ['rack', 'pallet_sack'], rye: ['rack', 'pallet_sack'], potato: ['rack_spuds', 'pallet_sack'], veg: ['rack_greens', 'pallet_greens'], rawmilk: ['rack_milk', 'pallet_milk'],
-  milk: ['rack_milkbox', 'pallet_milk'], wood: ['rack_wood', 'pallet_plank'], coal: ['rack_coal', 'pallet_bag'], ore: ['rack_ore', 'pallet_bag'], steel: ['rack_steel', 'pallet_plate'], oil: ['rack_drum', 'pallet_drum'], plastic: ['rack_drum', 'pallet_drum'],
+  milk: ['rack', 'pallet_milk'], wood: ['rack_wood', 'pallet_plank'], coal: ['rack_coal', 'pallet_bag'], ore: ['rack_ore', 'pallet_bag'], steel: ['rack_steel', 'pallet_plate'], oil: ['rack_drum', 'pallet_drum'], plastic: ['rack_drum', 'pallet_drum'],
 };
 /** W czym leży dany towar w magazynie. */
 export const storeArt = (has: (sprite: string) => boolean, kind: 'rack' | 'pallet', p: Product): string => {

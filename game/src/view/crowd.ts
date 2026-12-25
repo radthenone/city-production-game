@@ -1,7 +1,7 @@
 // Ludzie we wnętrzach: klienci z wózkami, kasjerzy i załoga, która nosi kartony z zaplecza na półki.
 // Ich liczba wynika z prawdziwej sprzedaży i załogi, ale sami nie zmieniają stanu gry.
 import type { Shelves } from './shelves';
-import { backDoor, doorOf, edge, footprint, isMachine, isShelf, isStore, ITEMS, occupied, reach, usable, type Item, type Room, type Turn } from '../sim/room';
+import { backDoor, doorOf, edge, footprint, isMachine, isShelf, isStore, ITEMS, MACHINES, occupied, reach, usable, type Item, type Room, type Turn } from '../sim/room';
 import type { Product } from '../sim/config';
 import type { Sim } from '../sim/sim';
 
@@ -207,7 +207,7 @@ export class Crowd {
       }
     }
     const crew = this.people.filter((p) => !p.guest);
-    const staff = sim.staff(id);
+    const staff = type === 'farm' ? 0 : sim.staff(id); // na farmie ludzi prowadzi yard.ts
     const sheets = type === 'carshop' ? ['seller1', 'seller2'] : def.pull ? ['clerk1', 'clerk2'] : RURAL.includes(type) ? ['farmer1', 'farmer2'] : ['worker1', 'worker2'];
     while (crew.length < staff) {
       const p = this.person(sheets[crew.length % 2]!, false);
@@ -215,8 +215,10 @@ export class Crowd {
       this.people.push(p);
     }
     for (const p of crew.slice(staff)) p.leaving = true;
+    // w sklepie na zmianę: kasjer, wykładacz, kasjer, a przy pozostałych kasach klienci kasują się sami;
     // w restauracji i hotelu część załogi stoi przy kasie, a część w kuchni albo w pralni
-    const posts = [...tills.map((k) => [k, 0] as const), ...this.kinds((i) => isMachine(i.kind)).flatMap((k) => Array.from({ length: ITEMS[room.items[k]!.kind].crew }, (_, n) => [k, n] as const))];
+    const manned = type in MACHINES ? tills.length : type === 'carshop' ? 1 : Math.ceil(staff / 2);
+    const posts = [...tills.slice(0, manned).map((k) => [k, 0] as const), ...this.kinds((i) => isMachine(i.kind)).flatMap((k) => Array.from({ length: ITEMS[room.items[k]!.kind].crew }, (_, n) => [k, n] as const))];
     crew.slice(0, staff).forEach((p, n) => {
       const [post, slot] = posts[n] ?? [-1, 0];
       if (post === p.post && slot === p.slot) return;

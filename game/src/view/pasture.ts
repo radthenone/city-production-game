@@ -21,7 +21,7 @@ const rnd = (a: number, b: number) => a + Math.random() * (b - a);
 
 export class Pasture implements Ground {
   plot: Plot | null = null;
-  readonly tractor = false;
+  heap = 0;
   private readonly herd: Beast[];
 
   constructor(readonly k: number) {
