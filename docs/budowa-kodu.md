@@ -31,10 +31,11 @@ Vite i TypeScript bez frameworka. Mapa to własny renderer WebGL 2, wnętrza to 
 ## Płynność w dużym świecie
 
 - Mapa jest rysowana z części (`Part` w `scene.ts`): jedna to teren poza miastami, który powstaje raz, a po jednej ma każde miasto. Po zmianie buduje się od nowa tylko to miasto, a z każdej części rysuje się pas widoczny na ekranie. Nie dodawaj niczego, co co klatkę przegląda całą mapę.
-- Etykiety (`hud.ts`) dostają treść dopiero, gdy są na ekranie. Miasta handlują na zmianę co kilka kroków (`substep` w `sim.ts`), za cały ten czas naraz.
+- Etykiety (`hud.ts`) dostają treść dopiero, gdy są na ekranie. Miasta handlują na zmianę co kilka kroków (`substep` w `sim.ts`), za cały ten czas naraz, a przy setkach pociągów każdy sprawdza tor przed sobą co kilka kroków (`runTrains`).
 
 ## Zapis
 
 - Stan jest w `localStorage` jako JSON, z polem `version`. Obecnie wersja 18. Tablice linii (`lines`, `sown`, `runs`, `models`) mają zawsze `UNITS` miejsc.
+- Do zapisu nie trafiają punkty, których nikt nie ruszył (`slim`); po wczytaniu dostają je z powrotem jako wolne.
 - Zmiana kształtu stanu: podnieś wersję i dopisz przejście ze starszych w `upgradeSave` (`sim.ts`) razem z testem.
 - W zapisie jest numer świata i układu (`world`, `layout`), a nie mapa, więc mapa musi dać się odtworzyć bez zmian.

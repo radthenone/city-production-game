@@ -6,7 +6,7 @@ import '@fontsource/barlow-condensed/latin-600.css';
 import '@fontsource/barlow-condensed/latin-ext-600.css';
 import './ui/hud.css';
 import { DEFAULT_NAMES, HQ, PRODUCTS, TEST_MONEY, VEHICLES } from './sim/config';
-import { DEFAULT_FOUNDING, ME, newState, Sim, upgradeSave, type Founding, type State } from './sim/sim';
+import { DEFAULT_FOUNDING, ME, newState, Sim, slim, upgradeSave, type Founding, type State } from './sim/sim';
 import { deck } from './sim/trade';
 import { FoundForm } from './ui/found';
 import { Hud, type Selection } from './ui/hud';
@@ -229,7 +229,7 @@ async function start(): Promise<void> {
   const save = () => {
     if (founding) return;
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify(sim.state));
+      localStorage.setItem(SAVE_KEY, JSON.stringify(slim(sim.state, sim.map)));
     } catch {
       // przeglądarka bez pamięci lokalnej: gra działa, tylko się nie zapisuje
     }

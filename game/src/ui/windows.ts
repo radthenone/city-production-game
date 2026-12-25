@@ -8,6 +8,12 @@ import { tradeWindow } from './trade';
 import { CITIES, isHq, isHub, type SiteType, type Works } from '../world/catalog';
 import { badge, bar, cap, esc, firm, ICONS, int, left, live, many, pct, short, signed, swatch, tons, zl } from './parts';
 
+/** Miasta do wyboru: najpierw te, w których firma coś ma, bo na liście jest ich ponad sto. */
+const byInterest = (sim: Sim) => {
+  const mine = new Set(sim.sitesOf(ME).map((p) => p.city).concat(sim.me.hq ? sim.place(sim.me.hq).city : []));
+  return [...sim.map.cities].sort((a, b) => Number(mine.has(b.id)) - Number(mine.has(a.id)));
+};
+
 export type Tab = 'firm' | 'money' | 'rivals' | 'market' | 'goods' | 'transport' | 'trade' | 'projects' | 'ads' | 'goals' | 'help';
 export const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'firm', name: 'Firma', icon: ICONS.firm },
@@ -161,7 +167,7 @@ function marketWindow(sim: Sim, city: number): string {
   };
   const here = city < 0 ? [] : sim.retailIn(city);
   return `<h2>Rynek</h2>
-    <label class="row">Miasto <select id="marketCity" data-market>${[`<option value="-1" ${city < 0 ? 'selected' : ''}>Cały kraj</option>`, ...sim.map.cities.map((c) => `<option value="${c.id}" ${c.id === city ? 'selected' : ''}>${c.name}, ${CITIES[c.kind].title}</option>`)].join('')}</select></label>
+    <label class="row">Miasto <select id="marketCity" data-market>${[`<option value="-1" ${city < 0 ? 'selected' : ''}>Cały kraj</option>`, ...byInterest(sim).map((c) => `<option value="${c.id}" ${c.id === city ? 'selected' : ''}>${c.name}, ${CITIES[c.kind].title}</option>`)].join('')}</select></label>
     ${city < 0 ? '' : `<p>${CITY_ROLE[cities[0]!.kind].text}</p>`}
     <div class="legend">${firms.map((c) => `<span><i class="dot" style="background:${c.color}"></i>${esc(c.name)}</span>`).join('')}<span><i class="dot" style="background:#c9c3c1"></i>Drobne sklepy</span></div>
     <div class="wide"><table class="grid market"><tr><th>Towar</th><th>Popyt miesięcznie</th><th>Cena w drobnych sklepach</th><th class="t">Udział w sprzedaży</th></tr>${RETAIL_IDS.map(row).join('')}</table></div>
@@ -205,7 +211,7 @@ function adsWindow(sim: Sim, city: number, n: Names): string {
     return `<tr class="${own ? 'me' : ''}"><td><button class="cell" data-do="ad" data-a="${id}">${n.spot(id)}</button></td><td>+${(sim.adPower(id) * 100).toFixed(1).replace('.', ',')}%</td><td>${zl(price)}</td><td class="t">${a ? `${firm(sim.company(a.owner))} ${live(() => left(a.until - sim.state.day))}` : 'wolne'}</td><td>${a && !own ? '' : `<button class="small" data-do="buyAd" data-a="${id}" ${can ? '' : 'disabled'}>${own ? 'Przedłuż' : 'Wykup'}</button>`}</td></tr>`;
   };
   return `<h2>Reklama</h2><p>Każde wykupione miejsce podnosi przychód Twoich sklepów w tym mieście, w miasteczku o 1%, w wielkim mieście nawet o 5%. Umowa trwa 6 miesięcy.</p>
-    <label class="row">Miasto <select data-market>${sim.map.cities.map((q) => {
+    <label class="row">Miasto <select data-market>${byInterest(sim).map((q) => {
       const k = mine.filter((a) => sim.spot(a.spot).city === q.id).length;
       return `<option value="${q.id}" ${q.id === city ? 'selected' : ''}>${q.name}, ${CITIES[q.kind].title}${k ? `, Twoje reklamy: ${k}` : ''}</option>`;
     }).join('')}</select></label>

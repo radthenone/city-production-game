@@ -181,9 +181,14 @@ function supply(sim: Sim, c: Company): void {
   for (const f of sim.sitesOf(c.id)) {
     const recipe = sim.def(f.id).recipe;
     if (!recipe || sim.site(f.id).running > 0.8) continue;
-    for (const p of Object.keys(recipe.in) as Product[]) {
+    const fleetOf = (p: Product) => sim.state.vehicles.filter((v) => v.owner === c.id && v.to === f.id && v.product === p);
+    // pierwsze dostawy są jeszcze w drodze: kolejne auta tylko zjadłyby gotówkę
+    const all = (Object.keys(recipe.in) as Product[]).flatMap(fleetOf);
+    if (all.length && Object.keys(recipe.in).every((p) => !sim.site(f.id).stock[p as Product]) && all.every((v) => v.phase !== 'toPickup')) continue;
+    // najpierw surowiec, który wozi najmniej aut
+    for (const p of (Object.keys(recipe.in) as Product[]).sort((a, b) => fleetOf(a).length - fleetOf(b).length)) {
       if ((sim.site(f.id).stock[p] ?? 0) > 6) continue;
-      const fleet = sim.state.vehicles.filter((v) => v.owner === c.id && v.to === f.id && v.product === p);
+      const fleet = fleetOf(p);
       const own = fleet.find((v) => v.from !== 'port')?.from;
       if (own && (sim.site(own).stock[p] ?? 0) < 20) {
         const cost = sim.upgradePrice(own);

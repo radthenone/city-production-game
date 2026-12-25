@@ -142,7 +142,7 @@ export function findPath(o: Search, from: Cell, goal: (x: number, y: number, dir
 }
 
 /** Rozchodzi się po polach od najtańszych; `visit` dostaje każde osiągnięte pole i kończy szukanie, zwracając true. */
-function explore(o: Search, from: Cell, visit: (x: number, y: number, dir: number, trace: () => Cell[]) => boolean, hint?: Cell): void {
+function explore(o: Search, from: Cell, visit: (x: number, y: number, dir: number, trace: (each?: (q: number) => void) => Cell[]) => boolean, hint?: Cell): void {
   const { n } = o;
   if (dist.length < n * n * 4) {
     dist = new Float32Array(n * n * 4).fill(Infinity);
@@ -161,9 +161,10 @@ function explore(o: Search, from: Cell, visit: (x: number, y: number, dir: numbe
     heap.push(h(from[0], from[1]), s);
   }
   let at = 0;
-  const trace = () => {
+  const trace = (each?: (q: number) => void) => {
     const out: Cell[] = [];
-    for (let q = at; q >= 0; q = prev[q]!) out.push([(q >> 2) % n, ((q >> 2) / n) | 0]);
+    if (each) for (let q = at; q >= 0; q = prev[q]!) each(q >> 2);
+    else for (let q = at; q >= 0; q = prev[q]!) out.push([(q >> 2) % n, ((q >> 2) / n) | 0]);
     return out.reverse();
   };
   while (heap.size) {
@@ -214,15 +215,16 @@ export function follow(mask: Uint8Array, n: number, from: Cell, to: Cell, blocke
   return findPath(along(mask, n, blockedTurn, paved), from, (x, y) => x === to[0] && y === to[1]);
 }
 
-/** To samo z jednego pola do wielu naraz: jedno szukanie zamiast osobnego na każdy cel. */
-export function followAll(mask: Uint8Array, n: number, from: Cell, to: Cell[]): (Cell[] | null)[] {
-  const want = new Map(to.map(([x, y], i) => [y * n + x, i]));
-  const out: (Cell[] | null)[] = to.map(() => null);
+/** Z jednego pola do wszystkich stacji naraz: jakie miasta (`city`, pole -> miasto + 1) mija trasa do każdej z nich. */
+export function tours(mask: Uint8Array, n: number, from: Cell, city: Uint8Array, many: number): number[][] {
+  const out: number[][] = Array.from({ length: many }, () => []);
+  let left = many - 1;
   explore(along(mask, n), from, (x, y, _, trace) => {
-    const i = want.get(y * n + x);
-    if (i === undefined || out[i]) return false;
-    out[i] = trace();
-    return out.every(Boolean);
+    const c = city[y * n + x]! - 1;
+    if (c < 0 || out[c]!.length || (x === from[0] && y === from[1])) return false;
+    trace((q) => city[q] && out[c]!.push(city[q]! - 1));
+    out[c]!.reverse();
+    return --left === 0;
   });
   return out;
 }

@@ -33,7 +33,7 @@ export function startTrains(net: Network): Train[] {
   const out: Train[] = [];
   net.lines.forEach(({ ways }, line) => {
     const round = ways[0].path.length + ways[1].path.length;
-    const many = Math.max(1, Math.round(round / TRAIN.every));
+    const many = Math.max(1, Math.round(round / TRAIN.every / (net.map.cities.length > 60 ? 2 : 1)));
     for (let i = 0; i < many; i++) {
       let s = ((i + (line % 3) * 0.33) / many) * round;
       const way = s >= ways[0].path.length ? 1 : 0;
@@ -133,14 +133,25 @@ function uncouple(sim: Sim, t: Train, city: number): void {
 const NEAR = 200;
 const cellOf = (p: Pose, wide: number) => (Math.floor(p.y / NEAR) + 1) * wide + Math.floor(p.x / NEAR) + 1;
 
+/** Ostatnie położenia pociągów i to, czy ktoś stoi przed nimi; nie trafia do zapisu. */
+const watch = new WeakMap<Sim, { trains: Train[]; turn: number; poses: Pose[]; jam: boolean[] }>();
+
 export function runTrains(sim: Sim, dt: number): void {
   const { trains } = sim.state;
-  const poses: Pose[] = trains.map((t) => pathOf(sim.net, t).at(t.s));
+  // przy setkach pociągów każdy rozgląda się co kilka kroków, z zapasem drogi na ten czas
+  const share = Math.max(1, Math.round(trains.length / 80));
+  let w = watch.get(sim);
+  if (w?.trains !== trains) watch.set(sim, (w = { trains, turn: 0, poses: trains.map((t) => pathOf(sim.net, t).at(t.s)), jam: trains.map(() => false) }));
+  const { poses, jam } = w;
+  const turn = (w.turn = (w.turn + 1) % share);
+  trains.forEach((t, i) => {
+    if (i % share === turn) poses[i] = pathOf(sim.net, t).at(t.s);
+  });
   // siatka co 200 m, żeby każdy skład sprawdzał tylko sąsiadów, a nie wszystkie pociągi w kraju
   const wide = Math.ceil((sim.map.n * TILE) / NEAR) + 2;
   const near: number[][] = [];
   poses.forEach((p, i) => (near[cellOf(p, wide)] ??= []).push(i));
-  for (const t of trains) {
+  for (const [i, t] of trains.entries()) {
     const { path, stops } = wayOf(sim.net, t);
     if (t.wait > 0) {
       t.wait -= dt;
@@ -157,7 +168,8 @@ export function runTrains(sim: Sim, dt: number): void {
       continue;
     }
     // zator na rozjeździe: po 9 s czekania pociąg przez 4 s jedzie mimo wszystko
-    if (t.held > 13 || !ahead(sim, t, trains, poses, near, wide)) t.held = 0;
+    if (i % share === turn) jam[i] = ahead(sim, t, trains, poses, near, wide, 20 + (share - 1) * TRAIN.speed * dt);
+    if (t.held > 13 || !jam[i]) t.held = 0;
     else if ((t.held += dt) < 9) continue;
     const stop = stops[t.next] ?? { city: -1, s: path.length };
     t.s = Math.min(t.s + TRAIN.speed * dt, stop.s);
@@ -168,7 +180,7 @@ export function runTrains(sim: Sim, dt: number): void {
 }
 
 /** Czy przed lokomotywą, na tym samym torze, jest inny skład. */
-function ahead(sim: Sim, t: Train, trains: Train[], poses: Pose[], near: number[][], wide: number): boolean {
+function ahead(sim: Sim, t: Train, trains: Train[], poses: Pose[], near: number[][], wide: number, reach: number): boolean {
   const me = poses[t.id]!;
   const [cos, sin] = [Math.cos(me.heading), Math.sin(me.heading)];
   const mid = cellOf(me, wide);
@@ -183,7 +195,7 @@ function ahead(sim: Sim, t: Train, trains: Train[], poses: Pose[], near: number[
       const dx = q.x - me.x;
       const dy = q.y - me.y;
       const along = dx * cos + dy * sin;
-      if (along > 0.1 && along < 20 && Math.abs(dy * cos - dx * sin) < 1.6 && Math.cos(q.heading - me.heading) > 0.3) return true;
+      if (along > 0.1 && along < reach && Math.abs(dy * cos - dx * sin) < 1.6 && Math.cos(q.heading - me.heading) > 0.3) return true;
     }
   }
   return false;

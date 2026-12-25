@@ -213,6 +213,17 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
   };
 }
 
+/** Stan do zapisu: bez punktów, których nikt jeszcze nie ruszył. Jest ich kilka tysięcy, a wczytana gra i tak dostaje je jako wolne. */
+export function slim(s: State, map: MapData): State {
+  const sites: Record<string, SiteState> = {};
+  const [ready, later] = [blank({ grow: 0 } as Place), blank({ grow: 1 } as Place)].map((q) => JSON.stringify(q));
+  for (const p of map.places) {
+    const st = s.sites[p.id]!;
+    if (st.owner >= 0 || p.host || JSON.stringify(st) !== (p.grow > 0 ? later : ready)) sites[p.id] = st;
+  }
+  return { ...s, sites };
+}
+
 /** Zapis ze starszej wersji: fabryczne wnętrza, jeden model auta, pociągi firm zamieniają się we własne wagony, a mleko z farmy czeka na pakowanie. */
 export function upgradeSave(s: State): State {
   // przed wersją 10 cały punkt robił jedno: wszystkie linie dostają to samo
