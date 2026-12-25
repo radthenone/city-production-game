@@ -1,11 +1,13 @@
 // Cienka warstwa WebGL 2: teren w shaderze, obrazki jako instancje, cienie w osobnym buforze.
 import type { MapData } from '../world/gen';
 import type { Atlas, Images } from './assets';
+import { VERTEX, type Chunk, type Deck } from './deck';
 import type { Part } from './scene';
 
 /** Rozmiar pola na ekranie przy skali 1. */
 export const HW = 96;
 export const HH = 48;
+export const HEIGHT = 9.798; // pikseli na metr w górę
 /**
  * Liczb na jeden obrazek: x, y, szer., wys., u, v, szer. i wys. w atlasie, warstwa, krycie, jasność, kolor firmy (r, g, b) i tryb.
  * Tryb 0: zwykły obrazek, 1: elementy firmowe przemalowane na kolor firmy, od 1.1 do 1.5: do tego cały obrazek nim zabarwiony, 2: obrys w tym kolorze
@@ -160,6 +162,89 @@ void main() {
   o = vec4(vec3(1.0 - 0.17 * smoothstep(0.55, 0.78, c)), 1.0);
 }`;
 
+// autostrady: siatka w metrach, głębokość liczona wzdłuż spojrzenia kamery
+const DECK_VS = `${COMMON}
+layout(location=0) in vec3 aPos;
+layout(location=1) in vec4 aData;
+out vec3 vData;
+out vec2 vTile;
+flat out int vKind;
+flat out float vLight;
+out float vFlag;
+void main() {
+  vec2 t = aPos.xy / 12.0;
+  vec2 w = vec2((t.x - t.y) * ${HW}.0, (t.x + t.y) * ${HH}.0 - aPos.z * ${HEIGHT});
+  vec2 p = (w - uCam.xy) * uCam.z / uView * 2.0;
+  vTile = t;
+  vKind = int(aData.x + 0.5);
+  vData = vec3(aData.yz, aPos.z);
+  vFlag = aData.w;
+  vLight = aData.w;
+  float near = (t.x + t.y - uCam.y / ${HH}.0) * 7.35 + aPos.z * 0.5;
+  gl_Position = vec4(p.x, -p.y, -near / 12000.0, 1.0);
+}`;
+const DECK_FS = `${COMMON}
+uniform sampler2DArray uGround;
+in vec3 vData;
+in vec2 vTile;
+flat in int vKind;
+flat in float vLight;
+in float vFlag;
+out vec4 o;
+vec3 g(float layer, vec2 uv) { return texture(uGround, vec3(uv, layer)).rgb; }
+/** Pas farby o szerokości w wokół miejsca at; z daleka blednie, zamiast migotać. */
+float paint(float x, float at, float w) {
+  float f = max(fwidth(x), 0.0001);
+  float d = max(w, f);
+  return (1.0 - smoothstep(d * 0.5 - f * 0.5, d * 0.5 + f * 0.5, abs(x - at))) * min(1.0, w / f);
+}
+float dash(float v, float on, float period) {
+  float f = max(fwidth(v), 0.0001);
+  float q = mod(v, period);
+  float a = smoothstep(0.0, f, q) * (1.0 - smoothstep(on, on + f, q));
+  return mix(a, on / period, smoothstep(period * 0.3, period, f));
+}
+void main() {
+  float u = vData.x;
+  float v = vData.y;
+  float grain = g(3.0, vTile * 2.3).b - 0.5;
+  float macro = g(3.0, vTile * 0.11).b - 0.5;
+  vec3 asphalt = vec3(0.385, 0.405, 0.425) * (1.0 + grain * 0.16 + macro * 0.14);
+  if (vKind == 0) {
+    int flags = int(vLight + 0.5);
+    float a = abs(u);
+    // koleiny na pasach i jaśniejsze pobocze
+    vec3 c = asphalt * (1.0 - 0.05 * cos((a - 4.9) * 3.6));
+    c = mix(c, vec3(0.50, 0.505, 0.49) * (1.0 + grain * 0.2), smoothstep(8.4, 8.6, a) * 0.55);
+    c = mix(c, vec3(0.62, 0.62, 0.60) * (1.0 + grain * 0.1), 1.0 - smoothstep(0.5, 0.7, a));
+    float white = paint(a, 4.9, 0.24) * dash(v, 6.0, 12.0) + paint(a, 1.55, 0.24);
+    bool merge = u > 0.0 ? (flags & 1) != 0 : (flags & 2) != 0;
+    white += paint(a, 8.35, merge ? 0.4 : 0.28) * (merge ? dash(v, 2.2, 4.4) : 1.0);
+    if ((flags & 4) != 0) white = paint(a, 9.4, 0.3) + paint(a, 0.3, 0.2) + paint(a, 4.9, 0.24) * dash(v, 6.0, 12.0);
+    c = mix(c, vec3(0.93, 0.93, 0.90), clamp(white, 0.0, 1.0));
+    o = vec4(c, 1.0);
+  } else if (vKind == 1) {
+    bool joined = vFlag > 50.0;
+    float wide = vFlag - (joined ? 100.0 : 0.0);
+    float white = paint(u, wide - 0.55, 0.26) + (joined ? 0.0 : paint(u, 0.55, 0.26));
+    vec3 c = mix(asphalt, vec3(0.93, 0.93, 0.90), clamp(white, 0.0, 1.0));
+    o = vec4(c, 1.0);
+  } else if (vKind == 2) {
+    o = vec4(vec3(0.80, 0.80, 0.77) * vLight * (1.0 + grain * 0.12) * (0.88 + 0.12 * u), 1.0);
+  } else if (vKind == 3) {
+    vec3 grass = mix(g(0.0, vTile / 4.5), g(0.0, vTile.yx / 7.3 + 0.37), 0.4);
+    grass *= mix(vec3(0.86, 0.92, 0.84), vec3(1.16, 1.08, 0.98), smoothstep(0.25, 0.75, g(3.0, vTile * 0.021).b));
+    // przy jezdni żwirowe pobocze, a skarpa jest jaśniejsza od strony słońca
+    vec3 n = normalize(cross(dFdx(vec3(vTile * 12.0, vData.z)), dFdy(vec3(vTile * 12.0, vData.z))) + vec3(0.0, 0.0, 1e-6));
+    if (n.z < 0.0) n = -n;
+    float sun = clamp(dot(n, normalize(vec3(-0.62, 1.0, 1.7))) / 0.822, 0.55, 1.25);
+    o = vec4(mix(vec3(0.60, 0.565, 0.46) * (1.0 + grain * 0.5), grass, smoothstep(0.05, 0.3, u + grain * 0.2)) * sun, 1.0);
+  } else {
+    float a = (1.0 - smoothstep(0.86, 1.0, abs(u))) * 0.42;
+    o = vec4(vec3(0.05, 0.07, 0.12) * a, a);
+  }
+}`;
+
 export interface Camera {
   x: number;
   y: number;
@@ -232,8 +317,12 @@ export class Renderer {
   private parts: { ground: Batch; shadows: Batch }[] = [];
   private readonly quad: WebGLBuffer;
   readonly objects: Batch;
+  /** Pojazdy pod mostami autostrad: rysują się przed mostami. */
+  readonly under: Batch;
+  private readonly mesh: { vao: WebGLVertexArrayObject; buf: WebGLBuffer };
+  private deck: Deck | null = null;
   private readonly full: WebGLVertexArrayObject;
-  private readonly programs: Record<'sprite' | 'shadow' | 'ground' | 'shade' | 'cloud', { p: WebGLProgram; u: (n: string) => WebGLUniformLocation | null }>;
+  private readonly programs: Record<'sprite' | 'shadow' | 'ground' | 'shade' | 'cloud' | 'deck', { p: WebGLProgram; u: (n: string) => WebGLUniformLocation | null }>;
   private readonly tex: { atlas: WebGLTexture; shadow: WebGLTexture; ground: WebGLTexture; map: WebGLTexture; mask: WebGLTexture };
   private readonly fbo: WebGLFramebuffer;
   private mask = [0, 0];
@@ -260,12 +349,20 @@ export class Renderer {
       const cache = new Map<string, WebGLUniformLocation | null>();
       return { p, u: (n: string) => (cache.has(n) ? cache.get(n)! : (cache.set(n, gl.getUniformLocation(p, n)), cache.get(n)!)) };
     };
-    this.programs = { sprite: compile(QUAD_VS, SPRITE_FS), shadow: compile(QUAD_VS, SHADOW_FS), ground: compile(FULL_VS, GROUND_FS), shade: compile(FULL_VS, SHADE_FS), cloud: compile(FULL_VS, CLOUD_FS) };
+    this.programs = { sprite: compile(QUAD_VS, SPRITE_FS), shadow: compile(QUAD_VS, SHADOW_FS), ground: compile(FULL_VS, GROUND_FS), shade: compile(FULL_VS, SHADE_FS), cloud: compile(FULL_VS, CLOUD_FS), deck: compile(DECK_VS, DECK_FS) };
     const quad = gl.createBuffer()!;
     gl.bindBuffer(gl.ARRAY_BUFFER, quad);
     gl.bufferData(gl.ARRAY_BUFFER, new Float32Array([0, 0, 1, 0, 0, 1, 1, 1]), gl.STATIC_DRAW);
     this.quad = quad;
     this.objects = new Batch(gl, quad, gl.DYNAMIC_DRAW);
+    this.under = new Batch(gl, quad, gl.DYNAMIC_DRAW);
+    this.mesh = { vao: gl.createVertexArray()!, buf: gl.createBuffer()! };
+    gl.bindVertexArray(this.mesh.vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.mesh.buf);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, VERTEX * 4, 0);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 4, gl.FLOAT, false, VERTEX * 4, 12);
     this.full = gl.createVertexArray()!;
     gl.bindVertexArray(this.full);
     gl.bindBuffer(gl.ARRAY_BUFFER, quad);
@@ -310,8 +407,11 @@ export class Renderer {
   }
 
   /** Brzeg i las w małej teksturze; filtrowanie wygładza linię brzegu między polami. */
-  setMap(map: MapData): void {
+  setMap(map: MapData, deck: Deck | null): void {
     const { gl } = this;
+    this.deck = deck;
+    gl.bindBuffer(gl.ARRAY_BUFFER, this.mesh.buf);
+    gl.bufferData(gl.ARRAY_BUFFER, deck?.data ?? new Float32Array(0), gl.STATIC_DRAW);
     this.n = map.n;
     const px = new Uint8Array(map.n * map.n * 4);
     for (let i = 0; i < map.n * map.n; i++) {
@@ -354,6 +454,17 @@ export class Renderer {
       if (fresh.objects) this.parts[i]!.shadows.set(shadows.data, shadows.n);
       fresh.ground = fresh.objects = false;
     });
+  }
+
+  private stretch(list: Chunk[], cam: Camera, view: Box, w: number, h: number): void {
+    const { gl } = this;
+    this.use('deck', cam, w, h);
+    this.bind(0, gl.TEXTURE_2D_ARRAY, this.tex.ground);
+    gl.enable(gl.DEPTH_TEST);
+    gl.depthFunc(gl.LEQUAL);
+    gl.bindVertexArray(this.mesh.vao);
+    for (const { from, count, box } of list) if (box.x1 > view.x0 && box.x0 < view.x1 && box.y1 > view.y0 && box.y0 < view.y1) gl.drawArrays(gl.TRIANGLES, from, count);
+    gl.disable(gl.DEPTH_TEST);
   }
 
   /** Z każdej części rysuje się tylko pas, który może być na ekranie. */
@@ -416,8 +527,19 @@ export class Renderer {
     this.bind(0, gl.TEXTURE_2D, this.tex.mask);
     gl.bindVertexArray(this.full);
     gl.drawArrays(gl.TRIANGLE_STRIP, 0, 4);
-    // 5. budynki, drzewa, pojazdy, ludzie
     gl.blendFunc(gl.ONE, gl.ONE_MINUS_SRC_ALPHA);
+    // 5. autostrady: nasypy i łącznice, pod mostami pojazdy, na końcu same mosty
+    if (this.deck) {
+      gl.clear(gl.DEPTH_BUFFER_BIT);
+      this.stretch(this.deck.base, cam, view, w, h);
+      if (this.under.count) {
+        gl.uniform1f(this.use('sprite', cam, w, h)('uSize'), this.atlas.size);
+        this.bind(0, A, this.tex.atlas);
+        this.under.draw();
+      }
+      this.stretch(this.deck.top, cam, view, w, h);
+    }
+    // 6. budynki, drzewa, pojazdy, ludzie
     u = this.use('sprite', cam, w, h);
     gl.uniform1f(u('uSize'), this.atlas.size);
     const line = Math.min(16, Math.max(2.5, (3 * (globalThis.devicePixelRatio || 1)) / cam.zoom));
@@ -425,7 +547,7 @@ export class Renderer {
     gl.uniform1f(u('uLod'), Math.max(0, Math.log2((this.detail / cam.zoom))));
     this.bind(0, A, this.tex.atlas);
     this.objects.draw();
-    // 6. cienie chmur
+    // 7. cienie chmur
     gl.blendFunc(gl.DST_COLOR, gl.ZERO);
     u = this.use('cloud', cam, w, h);
     gl.uniform1f(u('uTime'), time);

@@ -1,5 +1,6 @@
 // Mała mapa całego świata z ramką widoku i pojazdami.
 import type { MapData } from '../world/gen';
+import { lateral } from '../world/highway';
 import { TILE } from '../world/route';
 
 export interface Dot {
@@ -62,6 +63,16 @@ export class Minimap {
       img.data.set([...c, 255], (j * w + i) * 4);
     }
     g.putImageData(img, 0, 0);
+    for (const [color, wide] of [['#7a4a12', 5], ['#f2b13c', 3]] as const) for (const l of map.high?.lines ?? []) {
+      g.beginPath();
+      for (let t = l.from; t <= l.to; t += 6) {
+        const [lat] = lateral(l, t);
+        g[t > l.from ? 'lineTo' : 'moveTo'](...this.at(l.axis ? lat : t, l.axis ? t : lat));
+      }
+      g.lineWidth = wide;
+      g.strokeStyle = color;
+      g.stroke();
+    }
   }
 
   draw(corners: { x: number; y: number }[], dots: Dot[]): void {

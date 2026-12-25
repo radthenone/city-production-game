@@ -250,6 +250,14 @@ export class Ambient {
     return { cars, people };
   }
 
+  /** Auto zjechało z autostrady na zwykłą drogę. */
+  join = ([x, y]: Cell, din: number, sheet: string): void => {
+    const dout = this.choose(x, y, din);
+    if (dout < 0 || sheet === 'semi') return;
+    const path = this.tilePath(din, dout);
+    this.cars.push({ sheet, x, y, din, dout, s: 0, speed: 8 + Math.random() * 4, path, wait: 0, pause: 0 });
+  };
+
   private spawn(view: View): void {
     const { map } = this;
     const n = map.n;

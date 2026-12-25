@@ -573,7 +573,7 @@ export class Hud {
     const price = sim.adPrice(id);
     const ok = sim.me.money >= price;
     const full = !!a && a.until - sim.state.day > AD_DAYS;
-    this.setPanel(['ad', id, sim.changes, ok, full, Math.round(price / 500)].join('|'), () => `${this.head(q.kind, this.spotName(id), ADS[q.kind].text, a ? sim.company(a.owner).color : undefined)}
+    this.setPanel(['ad', id, sim.changes, ok, full, Math.round(price / 500)].join('|'), () => `${this.head(q.kind === 'way' ? 'billboard' : q.kind, this.spotName(id), ADS[q.kind].text, a ? sim.company(a.owner).color : undefined)}
       ${a ? `<button class="owner" data-do="company" data-a="${a.owner}">${firm(sim.company(a.owner))}</button>` : ''}
       <button class="link" data-do="city" data-a="${c.id}">${c.name}, ${CITIES[c.kind].title}</button>
       <dl><dt>Przychód Twoich sklepów w mieście</dt><dd>+${pct1(sim.adPower(id))}</dd><dt>Razem z reklam masz tu</dt><dd>+${pct1(sim.adBoost(c.id, ME))}</dd>${a ? `<dt>Umowa</dt><dd>${live(() => left(a.until - sim.state.day))}</dd>` : ''}</dl>

@@ -62,7 +62,9 @@ export interface CityProfile {
   /** Miejsca na reklamę: linie autobusów i tramwajów, przystanki, wejścia do metra, billboardy. */
   ads: Partial<Record<AdKind, number>>;
 }
-export type AdKind = 'bus' | 'tram' | 'stop' | 'metro' | 'billboard';
+export type AdKind = 'bus' | 'tram' | 'stop' | 'metro' | 'billboard' | 'way';
+/** Reklamy, które stoją na własnym polu i da się w nie kliknąć jak w budynek. */
+export const isBoard = (k: AdKind): boolean => k === 'billboard' || k === 'metro' || k === 'way';
 export const CITIES: Record<CityKind, CityProfile> = {
   capital: {
     title: 'stolica', radius: 19, population: 42_000, full: 230_000, works: 0.06, rise: 1,

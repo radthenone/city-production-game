@@ -1,6 +1,7 @@
 // Trasy pojazdów po drogach i torach wygenerowanej mapy.
 import type { MapData, Place } from '../world/gen';
-import { follow, tours, lanePath, TILE, type Cell, type Path, type Pose } from '../world/route';
+import { ride } from '../world/highway';
+import { drive, follow, routePath, tours, lanePath, TILE, type Cell, type Path, type Pose } from '../world/route';
 
 export const ROAD_LANE = 1.8;
 export const RAIL_LANE = 2.3;
@@ -44,7 +45,17 @@ export class Network {
   }
 
   truck(from: string, to: string): Path {
-    return this.cached(`${from}>${to}`, this.place(from).gate, this.place(to).gate, this.map.road, ROAD_LANE);
+    const key = `${from}>${to}`;
+    const { high, n, road, paved } = this.map;
+    const [a, b] = [this.place(from).gate, this.place(to).gate];
+    if (!high || (a[0] === b[0] && a[1] === b[1])) return this.cached(key, a, b, road, ROAD_LANE);
+    let p = this.cache.get(key);
+    if (!p) {
+      const route = drive(road, n, a, b, paved, high.hops);
+      if (!route) throw new Error(`Brak połączenia ${key}`);
+      this.cache.set(key, (p = routePath(route, ROAD_LANE, (chain) => ride(high, chain))));
+    }
+    return p;
   }
 
   /** Pociągi kursują między stacjami miast, przy których leżą zakłady. */

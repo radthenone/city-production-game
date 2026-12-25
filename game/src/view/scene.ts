@@ -4,8 +4,9 @@ import type { City, Lot, MapData, Place, Spot } from '../world/gen';
 import { fbm, hash } from '../world/rng';
 import { TILE } from '../world/route';
 import type { Atlas, Sheet } from './assets';
-import { HH, HW, STRIDE, viewOf, type Box, type Camera } from './gl';
+import { HEIGHT, HH, HW, STRIDE, viewOf, type Box, type Camera } from './gl';
 import { hasLot } from './lanes';
+import { covers } from './deck';
 import { Town } from './town';
 
 /** Pola -> piksele świata. */
@@ -164,7 +165,6 @@ const STACKS: Record<string, [number, number, number][]> = {
   chem: [[40, 27, 26]], electro: [], steel: [[8, 46.4, 34], [16, 46.4, 34], [24, 46.4, 34], [48, 34, 30]],
   coal: [[42, 42, 28]], iron: [[42, 42, 28]], mill: [[9.8, 10.4, 15]], tools: [[21, 11, 26]],
 };
-const HEIGHT = 9.798; // pikseli na metr w górę
 
 export interface Emitter {
   site: string;
@@ -220,11 +220,15 @@ export class Scene {
   private readonly tram = new Map<number, number>();
   private readonly stops: Set<number>;
   private places = false;
+  /** Wysokość mostów autostrad nad polami i lista pojazdów, które pod nimi jadą. */
+  private readonly covers: Map<number, number>;
+  readonly under = new List(64);
   /** Pierwszy obrazek każdego zakładu, do podświetlenia zaznaczenia. */
   glow: string | null = null;
 
   constructor(readonly atlas: Atlas, readonly map: MapData, populations: number[]) {
     this.town = new Town(map, atlas);
+    this.covers = map.high ? covers(map.high, map.n) : new Map();
     this.town.reset(populations);
     this.parts = [new Part(65536), ...map.cities.map(() => new Part(1024))];
     // droga dochodzi do samej bramy, choć dla tras kończy się przed działką
@@ -354,7 +358,7 @@ export class Scene {
       const own = ad(q.id);
       const color = own ? tint(own) : NOBODY;
       if (q.kind === 'stop') this.prop(`stop_${q.turn}`, q.x, q.y, ...(q.turn ? [0.1, 0.5] : [0.5, 0.1]) as [number, number], light, color);
-      else this.block(`${q.kind}_${q.turn}`, q.x, q.y, light, color);
+      else this.block(`${q.kind === 'way' ? 'billboard' : q.kind}_${q.turn}`, q.x, q.y, light, color);
     }
     this.town.each(city, day, (sprite, x, y) => this.block(sprite, x, y));
     // latarnie i drzewa przy ulicach
@@ -428,6 +432,7 @@ export class Scene {
     const f = sheet.frames[index ?? d]!;
     const tx = x / TILE;
     const ty = y / TILE;
+    if (this.covers.size && (this.covers.get(Math.floor(ty) * this.map.n + Math.floor(tx)) ?? 0) - z > 2.5) list = this.under;
     list.add(tx + ty + lift + z * 0.01, px(tx, ty) + f[5], py(tx, ty) + f[6] - z * HEIGHT, f[3], f[4], f[1], f[2], f[3], f[4], f[0], alpha, light, color);
   }
 

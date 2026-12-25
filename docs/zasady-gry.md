@@ -80,6 +80,8 @@ Wszystkie liczby są w `game/src/sim/config.ts`. Tu jest opis tego, co z nich wy
 ## Reklama
 
 - Autobusy, tramwaje, przystanki, wejścia do metra i billboardy. Każde miejsce podnosi przychód sklepów w mieście o 1 do 5%, zależnie od ludności. Umowa trwa 6 miesięcy.
+- Billboardy przy autostradach (`way`) działają w najbliższym mieście i są mocniejsze od miejskich.
+- Autostradą ciężarówki jadą 1,6 raza szybciej (`WAY_SPEED`).
 
 ## Konkurenci
 

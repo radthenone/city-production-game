@@ -70,3 +70,10 @@ Wszystkie trzy skrypty pakujące mają opcję `--add`: katalog zawiera wtedy tyl
 ## Modele
 
 Gotowe modele pochodzą z biblioteki Polyfork (CC BY 4.0), z paczek npm `pengcut-models-1` do `pengcut-models-10`. Leżą w `assets/models/`. Każdy użyty model trzeba dopisać do `assets/CREDITS.md`, a nieużywanych nie trzymamy w repo. Proste bryły (hale, regały, suwnice) układa się ze skryptu klasą `Mesh` z `kit.py`.
+
+## Autostrady
+
+- Autostrady nie są obrazkami: `view/deck.ts` układa z nich siatkę trójkątów, a jezdnię, pasy, beton i skarpy maluje shader `DECK_FS` w `gl.ts`. Dzięki temu mogą skręcać pod dowolnym kątem i wznosić się nad drogami.
+- Kolejność: teren i drogi, jezdnie na nasypach (`base`), pojazdy pod mostami (`scene.under`), mosty (`top`), a potem wszystkie obiekty. `Scene.frame` sam odkłada do `under` pojazd jadący dużo niżej niż most, który zasłania jego pole (`covers`).
+- Położenie pojazdu (`Pose`) ma na autostradzie wysokość `z` w metrach.
+- Światło ścian i skarp oraz kierunek cienia są takie jak w `studio.py`.

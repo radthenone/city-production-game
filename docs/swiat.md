@@ -1,11 +1,11 @@
 # Świat
 
-`generate(seed, layout)` w `game/src/world/gen.ts` tworzy morze, rzeki, jeziora, miasta, drogi, kolej, pola, lasy i miejsca na zakłady. Mapa ma 720 na 720 pól po 12 m, 109 miast i około 2700 punktów na mapie. Gry w starszych układach mają 240 na 240 pól i 10 miast albo 480 na 480 i 48 miast; w generatorze rozdzielają je `big` i `huge`.
+`generate(seed, layout)` w `game/src/world/gen.ts` tworzy morze, rzeki, jeziora, miasta, drogi, kolej, pola, lasy i miejsca na zakłady. Mapa ma 720 na 720 pól po 12 m, 109 miast i około 2700 punktów na mapie. Gry w starszych układach mają 240 na 240 pól i 10 miast albo 480 na 480 i 48 miast; w generatorze rozdzielają je `big`, `huge` i `motor`.
 
 ## Powtarzalność
 
 - Ten sam numer świata daje zawsze te same miejsca, działki i drogi, bo zapis gry trzyma tylko numer.
-- Zmiana, która przesuwa miejsca, dostaje nowy numer układu (`LAYOUT` w `gen.ts`). Zapis pamięta układ, z którym grę założono, więc stare gałęzie w generatorze zostają: 1 = centra handlowe na obrzeżach, 2 = przy rynku, 3 = 48 miast, 4 = 109 miast. Po zmianie generatora sprawdź, czy starsze układy dają mapę identyczną jak przedtem.
+- Zmiana, która przesuwa miejsca, dostaje nowy numer układu (`LAYOUT` w `gen.ts`). Zapis pamięta układ, z którym grę założono, więc stare gałęzie w generatorze zostają: 1 = centra handlowe na obrzeżach, 2 = przy rynku, 3 = 48 miast, 4 = 109 miast, 5 = autostrady. Po zmianie generatora sprawdź, czy starsze układy dają mapę identyczną jak przedtem.
 - Nowe rzeczy dochodzą na końcu generatora i bez sięgania do wspólnego losowania. Do losowych szczegółów służy `hash(seed, x, y)`.
 - Papiernia, drukarnia i fabryka sportowa stają po wszystkich działkach (`outside`), a księgarnia, zabawki, sport, restauracja i hotel na samym końcu, w kwadratach z czterech małych działek. Zakłady spożywcze i hale budowlane (`LATER`) stają po fabryce sportowej, a sklepy budowlane po hotelach. Dawne zapisy dostają je jako wolne punkty.
 - Nowe pola albo budynki dopisuj tak, żeby stare miejsca zachowały nazwy (`id`) i położenie.
@@ -27,3 +27,11 @@
 - Sąsiednie miasta w dużym świecie łączą dodatkowe szosy na skróty, żeby nie jeździć przez pół kraju.
 - Pociągi jeżdżą liniami z `Network.lines` (`sim/network.ts`). W małym świecie każda para miast ma połączenie bezpośrednie, w dużym linii jest około 40 i wagony się przesiadają: `hop(a, b)` mówi, dokąd jechać najpierw, a `Vehicle.halt` pamięta miasto przesiadki.
 - Port, lotnisko i każdy zakład mają bramę (`gate`), czyli pole drogi, do którego dojeżdżają ciężarówki. Dla tras droga kończy się na tym polu; `pave` w `view/scene.ts` tylko dorysowuje odnogę do samej działki.
+
+## Autostrady
+
+- Plan, wysokości i łącznice są w `world/highway.ts`. `plan` kładzie dwie osie wzdłuż morza i trzy w jego stronę, zanim staną miasta; większe miasta trzymają się blisko węzłów.
+- Oś ma punkty (`Pin`): skrzyżowanie autostrad (koniczyna), węzeł z drogą (ósemka) i koniec przechodzący w zwykłą drogę. Między nimi skręca łagodnie (`lateral`).
+- Pas autostrady i węzły zajmują pola w `used` (kody od 7 w `gen.ts`). Drogi i tory przecinają pas tylko na wprost, a przez sam węzeł przechodzi jedynie droga, z którą się łączy.
+- `raise` działa na końcu generatora, gdy leżą już wszystkie drogi: podnosi jezdnię nad każdą drogą, torem i wodą.
+- `Highway.hops` to gotowe przejazdy z każdego wjazdu do każdego zjazdu. Szukanie trasy (`drive`) bierze je jako skróty tańsze o `WAY_SPEED`, więc ciężarówki same wybierają autostradę, gdy się opłaca.
