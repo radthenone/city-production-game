@@ -41,11 +41,13 @@ Wszystkie trzy skrypty pakujące mają opcję `--add`: katalog zawiera wtedy tyl
 | `blender/sprites/town.py` | centrale, place budowy, billboardy, przystanki, metro i tory tramwajowe |
 | `blender/sprites/inside.py` | maszyny, ściany, podłogi, farma i ludzie do wnętrz; `shop.py` to regały sklepów i salonu, `store.py` magazyn zakładu, karmidło i wózek widłowy; `leisure.py` półki księgarni i sklepu sportowego, zestawy mebli, kuchnia i hotel; `wares.py` regały i palety osobne dla każdego towaru |
 | `blender/sprites/daily.py` | półki z chipsami, napojami, słodyczami i kosmetykami, ekspozycje hali budowlanej, linia spożywcza i piec tunelowy |
+| `blender/sprites/herd.py` | kojce, maści zwierząt (`COATS`), lady z mięsem, ubrania, buty, krosno, szwalnia, wędzarnia |
+| `blender/sprites/trades.py` | farma hodowlana, ubojnia, zakład mięsny, włókienniczy i odzieżowy, sklep mięsny i odzieżowy na mapę |
 | `blender/sprites/stores.py` | zakład spożywczy, hala i sklep budowlany na mapę |
 | `blender/sprites/goods.py` | obrazki towarów do okien gry |
-| `blender/sprites/rig.py`, `harvester.py` | układanie póz ludzi i krów, czerwony kombajn |
+| `blender/sprites/rig.py`, `harvester.py` | układanie póz ludzi i zwierząt, czerwony kombajn |
 | `blender/sprites/studio.py` | światło, kamera i skala wspólne dla wszystkich obrazków |
-| `blender/sprites/actors.py` | pojazdy, statki, samolot, ludzie i krowy: jeden arkusz na postać, wiele kierunków |
+| `blender/sprites/actors.py` | pojazdy, statki, samolot, ludzie i zwierzęta: jeden arkusz na postać, wiele kierunków |
 | `blender/sprites/pack.py`, `pack_inside.py`, `pack_icons.py` | składanie obrazków w atlasy i pliki WebP dla gry |
 
 ## Umowy, na których stoi rysowanie

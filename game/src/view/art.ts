@@ -5,7 +5,7 @@ import { isService, type SiteType } from '../world/catalog';
 import { ASSETS, sharpen, tint } from './assets';
 
 export type Box = [layer: number, u: number, v: number, w: number, h: number, x: number, y: number];
-export type Group = 'hall' | 'shop' | 'cars' | 'works' | 'farm' | 'cows' | 'leisure' | 'homes' | 'depot' | 'service' | 'press' | 'daily' | 'build' | 'mall' | 'herd' | 'meat' | 'wear';
+export type Group = 'hall' | 'shop' | 'cars' | 'works' | 'farm' | 'cows' | 'leisure' | 'homes' | 'depot' | 'service' | 'press' | 'daily' | 'build' | 'mall' | 'herd' | 'meat' | 'wear' | 'stock';
 export interface Sheet {
   walk: number;
   work: number;
@@ -19,8 +19,8 @@ interface Meta {
 }
 const SIZE = 2048;
 
-/** `leisure` to półki księgarni i sportu, `daily` półki z chipsami, napojami, słodyczami i kosmetykami, `build` ekspozycje i piec hali budowlanej, `homes` zestawy mebli, `herd` świnie, owce i kojce, `meat` lady i maszyny do mięsa, `wear` ubrania, buty, krosna i maszyny do szycia, `depot` regały i palety z towarem, `service` kuchnia, stoliki i pokoje. */
-export const groupsOf = (t: SiteType, shop: boolean, trade: Trade | null = null): Group[] => {
+/** `leisure` to półki księgarni i sportu, `daily` półki z chipsami, napojami, słodyczami i kosmetykami, `build` ekspozycje i piec hali budowlanej, `homes` zestawy mebli, `herd` świnie, owce i kojce, `meat` lady i maszyny do mięsa, `wear` ubrania, buty, krosna i maszyny do szycia, `depot` i `stock` regały i palety z towarem, `service` kuchnia, stoliki i pokoje. */
+const groups = (t: SiteType, shop: boolean, trade: Trade | null = null): Group[] => {
   if (t === 'farm') return ['hall', 'farm'];
   if (t === 'dairy') return ['hall', 'farm', 'cows'];
   if (t === 'ranch') return ['hall', 'farm', 'cows', 'herd'];
@@ -34,6 +34,7 @@ export const groupsOf = (t: SiteType, shop: boolean, trade: Trade | null = null)
   if (shop) return ['hall', 'shop', 'daily', 'depot', ...(t === 'store' || t === 'unit' || t === 'anchor' ? (['homes'] as const) : []), ...(t === 'supermarket' || trade === 'deli' ? (['meat'] as const) : []), ...(t === 'store' || trade === 'wear' ? (['wear'] as const) : []), ...(trade === 'books' ? (['leisure'] as const) : [])];
   return ['hall', 'works', 'depot', ...(t === 'papermill' || t === 'printer' ? (['press'] as const) : t === 'snackworks' ? (['daily'] as const) : t === 'abattoir' || t === 'meatworks' ? (['meat'] as const) : t === 'textile' || t === 'garment' ? (['wear'] as const) : [])];
 };
+export const groupsOf = (t: SiteType, shop: boolean, trade: Trade | null = null): Group[] => groups(t, shop, trade).flatMap((g): Group[] => (g === 'depot' ? ['depot', 'stock'] : [g]));
 /**
  * Kawałek ściany. Nie każdy styl ma każdy rodzaj (rury są tylko na cegle i blasze, witryny tylko na jasnych ścianach),
  * więc brakujący zastępuje zwykła ściana albo okno.

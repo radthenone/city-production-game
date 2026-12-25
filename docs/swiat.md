@@ -7,7 +7,7 @@
 - Ten sam numer świata daje zawsze te same miejsca, działki i drogi, bo zapis gry trzyma tylko numer.
 - Zmiana, która przesuwa miejsca, dostaje nowy numer układu (`LAYOUT` w `gen.ts`). Zapis pamięta układ, z którym grę założono, więc stare gałęzie w generatorze zostają: 1 = centra handlowe na obrzeżach, 2 = przy rynku, 3 = 48 miast, 4 = 109 miast, 5 = autostrady. Po zmianie generatora sprawdź, czy starsze układy dają mapę identyczną jak przedtem.
 - Nowe rzeczy dochodzą na końcu generatora i bez sięgania do wspólnego losowania. Do losowych szczegółów służy `hash(seed, x, y)`.
-- Papiernia, drukarnia i fabryka sportowa stają po wszystkich działkach (`outside`), a księgarnia, zabawki, sport, restauracja i hotel na samym końcu, w kwadratach z czterech małych działek. Zakłady spożywcze i hale budowlane (`LATER`) stają po fabryce sportowej, a sklepy budowlane po hotelach. Dawne zapisy dostają je jako wolne punkty.
+- Papiernia, drukarnia i fabryka sportowa stają po wszystkich działkach (`outside`), a księgarnia, zabawki, sport, restauracja i hotel na samym końcu, w kwadratach z czterech małych działek. Zakłady spożywcze i hale budowlane (`LATER`) stają po fabryce sportowej, a sklepy budowlane po hotelach. Hodowla, ubojnie, zakłady mięsne, włókiennicze i odzieżowe (`HERDS`) stają po nich, a sklepy mięsne (jedno pole) i odzieżowe na końcu listy sklepów. Dawne zapisy dostają je jako wolne punkty.
 - Nowe pola albo budynki dopisuj tak, żeby stare miejsca zachowały nazwy (`id`) i położenie.
 
 ## Miasta
