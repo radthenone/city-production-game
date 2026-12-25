@@ -101,7 +101,7 @@ describe('gospodarka', () => {
     for (const c of old.companies) delete (c.sold as Partial<typeof c.sold>).greens;
     for (const p of map.places) if (p.type === 'packer') delete old.sites[p.id];
     sim = new Sim(map, upgradeSave(old));
-    expect(sim.state.version).toBe(14);
+    expect(sim.state.version).toBe(15);
     expect(sim.site('dairy1').stock).toEqual({ rawmilk: 12 });
     expect(sim.sitesOf(ME).filter((p) => p.type === 'packer')).toHaveLength(1);
     sim.step(4 * month);
@@ -635,7 +635,7 @@ describe('projekty towarów i usługi', () => {
     Object.assign(old.sites[lot], { stock: { car: 5 }, cars: { suv: 3, mini: 2 } });
     for (const c of old.companies) Object.assign(c, { designs: { mini: 0, suv: 12 }, soldCars: { suv: 7 } });
     const next = new Sim(map, upgradeSave(old));
-    expect(next.state.version).toBe(14);
+    expect(next.state.version).toBe(15);
     expect(next.design(ME, 'suv')).toMatchObject({ product: 'car', form: 'suv', day: 12, sold: 7 });
     expect(Object.fromEntries(next.kindsAt(lot, 'car'))).toEqual({ suv: 3, mini: 2 });
   });

@@ -14,6 +14,7 @@ import studio
 from kit import Mesh, lin, mat
 from mathutils import Matrix, Vector
 
+import goods
 import hall
 import store
 import wares  # przed odczytem SHELVES, bo dopisuje tam swoje półki
@@ -286,6 +287,54 @@ def yard_tree(g):
         t, u = r.uniform(0, 6.283), r.uniform(-0.6, 0.8)
         q = math.sqrt(1 - u * u) * 1.08
         ball(g, 1 + math.cos(t) * q, 1 + math.sin(t) * q, 2.05 + u * 0.88, 0.06, flat("#c8322b", 0.4), 8)
+
+
+def lay(g, fn, x, y, scale=1.0):
+    """Towar z goods.py, rysowany wokół zera, postawiony w danym miejscu pola."""
+    n, k = len(g.v), len(g.extra)
+    fn(g)
+    g.v[n:] = [(x + a * scale, y + b * scale, c * scale) for a, b, c in g.v[n:]]
+    g.extra[k:] = [(q[0], x + q[1] * scale, y + q[2] * scale, q[3] * scale, q[4], q[5] * scale, *q[6:]) for q in g.extra[k:]]
+
+
+@item(3, 3)
+def slab(g):
+    """Płyta magazynowa na podwórzu: beton z krawężnikiem, na którym gra układa zbiory."""
+    light, dark = flat("#b9b6ae", 0.9), flat("#8f8c85", 0.95)
+    g.box(0.04, 0.04, 0, 2.96, 2.96, 0.07, dark)
+    for i in range(3):
+        for j in range(3):
+            c = flat(g.r.choice(["#bdbab2", "#b5b2aa", "#c2bfb7"]), 0.9)
+            g.box(0.07 + i * 0.96, 0.07 + j * 0.96, 0.05, 1.01 + i * 0.96, 1.01 + j * 0.96, 0.1, c)
+    for x0, y0, x1, y1 in ((0.0, 2.9, 3.0, 3.0), (0.0, 0.0, 0.1, 3.0), (2.9, 0.0, 3.0, 3.0)):
+        g.box(x0, y0, 0, x1, y1, 0.2, light)
+    for x in (0.05, 2.95):
+        g.cyl(x, 2.95, 0, 0.75, 0.05, flat("#e0b52e", 0.5), n=12)
+
+
+def harvest(name, fn, spots, scale):
+    def draw(g):
+        for x, y in spots:
+            lay(g, fn, x, y, scale)
+    ITEMS[f"load_{name}"], FRAMES[f"load_{name}"] = (1, 1, draw), 1
+
+
+def basket(fill):
+    """Skrzynia przy polu i na płycie: pusta, z ziemniakami albo z warzywami."""
+    def draw(g):
+        goods.crate(g, -0.4, -0.32, 0.4, 0.32, 0.36)
+        if fill:
+            n = len(g.v)
+            goods.potato(g)
+            g.v[n:] = [(a * 0.74, b * 0.56, c * 0.55 + 0.24) for a, b, c in g.v[n:]]
+    return draw
+
+
+harvest("grain", goods.grain, ((0.3, 0.32), (0.7, 0.4), (0.45, 0.72)), 0.72)
+harvest("rye", goods.rye, ((0.3, 0.32), (0.7, 0.4), (0.45, 0.72)), 0.72)
+harvest("potato", basket(1), ((0.5, 0.5),), 1.05)
+harvest("veg", goods.veg, ((0.5, 0.5),), 1.05)
+harvest("none", basket(0), ((0.5, 0.5),), 1.05)
 
 
 @item(2, 1)
@@ -1065,7 +1114,7 @@ def flooring(name):
     bpy.data.objects.remove(ob, do_unlink=True)
 
 
-TURNS = {**{n: 1 for n in store.STORE if n.startswith("pallet")}, **{f"rack_{n}": 2 for n in [*wares.PACKED, *daily.MORE]}, **{n: 2 if n == "mall_bench" else 1 for n in hall.ITEMS}, "yard_trough": 2, "yard_barn": 1, "yard_house": 1, "yard_silo": 1, "yard_scarecrow": 1, "yard_bale": 2, "yard_fence": 2, "yard_tree": 1, "yard_crates": 1, "yard_flowers": 2, "yard_hedge": 2, **{f"field_{k}": 2 for k in FIELDS}}  # reszta w czterech obrotach
+TURNS = {**{n: 1 for n in store.STORE if n.startswith("pallet")}, **{f"rack_{n}": 2 for n in [*wares.PACKED, *daily.MORE]}, **{n: 2 if n == "mall_bench" else 1 for n in hall.ITEMS}, "yard_trough": 2, "yard_barn": 1, "yard_house": 1, "yard_silo": 1, "yard_scarecrow": 1, "yard_bale": 2, "yard_fence": 2, "yard_tree": 1, "yard_crates": 1, "slab": 1, **{f"load_{n}": 1 for n in ("grain", "rye", "potato", "veg", "none")}, "yard_flowers": 2, "yard_hedge": 2, **{f"field_{k}": 2 for k in FIELDS}}  # reszta w czterech obrotach
 jobs = [("item", n, (t, f)) for n in ITEMS for t in range(TURNS.get(n.partition(".")[0], 4)) for f in range(FRAMES[n])]
 jobs += [("wall", f"wall_{s}_{side}_{k}", (s, side, k)) for s in WALLS for side in (0, 1) for k in ("plain", "window", "door", "back", "clock", "board", "safety", *(("pipes",) if s in ("steel", "brick") else GLASS))]
 jobs += [("floor", f, 0) for f in FLOORS] + [("person", p, 0) for p in PEOPLE] + [("carts", "cart_sheet", 0), ("lifts", "lift_sheet", 0)] + [("beast", b, 0) for b in BEASTS]
