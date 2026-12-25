@@ -38,6 +38,10 @@ interface Work {
   part: number;
   machine: 'sow' | 'reap' | null;
 }
+/** Arkusz zwierząt, maść (pusta: obie na zmianę) i ile ich chodzi po jednym polu pastwiska. */
+const HERD: Partial<Record<Product, { sheet: 'cow' | 'beef' | 'pig' | 'sheep'; look: number | null; many: number }>> = {
+  rawmilk: { sheet: 'cow', look: null, many: 0.45 }, cattle: { sheet: 'beef', look: null, many: 0.45 }, pigs: { sheet: 'pig', look: null, many: 0.6 }, wool: { sheet: 'sheep', look: null, many: 0.7 },
+};
 export function season(at: number, crop: string): Work {
   if (at < 0.25) return { before: 'stubble', after: 'soil', part: at * 4, machine: 'sow' };
   if (at < 0.5) return at < 0.29 ? { before: 'soil', after: 'sprout', part: (at - 0.25) / 0.04, machine: null } : at < 0.38 ? { before: 'sprout', after: 'sprout', part: 0, machine: null } : { before: 'sprout', after: crop, part: Math.min(1, (at - 0.38) / 0.05), machine: null };
@@ -55,14 +59,20 @@ export function homeward(q: number, long: number, wide: number): { u: number; v:
 }
 
 export class Farms {
-  private readonly pastures: Plot[];
+  /** Pastwisko i które z kolei jest w swojej farmie. */
+  private readonly pastures: { p: Plot; k: number }[];
   private readonly fields: Plot[][];
-  private readonly dairies: Place[];
+  private readonly barns: Place[];
 
   constructor(private readonly map: MapData, private readonly atlas: Atlas, private readonly scene: Scene) {
-    this.pastures = map.plots.filter((p) => p.kind === 'pasture');
+    const nth = new Map<string, number>();
+    this.pastures = map.plots.filter((p) => p.kind === 'pasture').map((p) => {
+      const k = nth.get(p.site) ?? 0;
+      nth.set(p.site, k + 1);
+      return { p, k };
+    });
     this.fields = map.places.filter((p) => p.type === 'farm').map((p) => map.plots.filter((q) => q.kind === 'field' && q.site === p.id));
-    this.dairies = map.places.filter((p) => p.type === 'dairy');
+    this.barns = map.places.filter((p) => p.type === 'dairy' || p.type === 'ranch');
   }
 
   draw(list: List, view: View, day: number, site: (id: string) => { crop: Product; sown: number }[]): void {
@@ -79,15 +89,25 @@ export class Farms {
       else this.field(list, p, season(now, look), look, day, view, now, now >= 0.25 && now < (look === 'potato' || look === 'veg' ? 0.5 : 0.4));
     });
     if (view.zoom < 0.16) return;
-    const cow = this.atlas.sheets.cow;
-    if (!cow) return;
-    for (const p of this.pastures) if (seen(p.x, p.y, p.w, p.d)) for (let k = 0; k < Math.round(p.w * p.d * 0.45); k++) this.cow(list, cow, k + p.x * 31, day, p.x * TILE + 3, p.y * TILE + 3, p.w * TILE - 6, p.d * TILE - 6);
+    const { sheets } = this.atlas;
+    /** Stado na pastwisku o numerze `k`; bez niego to pastwisko czeka na rozbudowę farmy. */
+    const herd = (id: string, k: number) => {
+      const unit = site(id)[k];
+      const kind = unit && HERD[unit.crop];
+      const sheet = kind && sheets[kind.sheet];
+      return sheet ? { sheet, look: kind.look, many: kind.many * (unit.sown > day ? 0.5 : 1) } : null;
+    };
+    for (const { p, k } of this.pastures) {
+      const h = seen(p.x, p.y, p.w, p.d) && herd(p.site, k);
+      if (h) for (let i = 0; i < Math.round(p.w * p.d * h.many); i++) this.beast(list, h, i + p.x * 31, day, p.x * TILE + 3, p.y * TILE + 3, p.w * TILE - 6, p.d * TILE - 6);
+    }
     // zagrody przy samej oborze
-    for (const p of this.dairies) if (seen(p.x, p.y, p.w, p.d)) for (const [bx, by, bw, bd, n] of [[2.5, 2.5, 8, 8, 3], [20.5, 2.5, 13, 8, 4]] as const) {
+    for (const p of this.barns) if (seen(p.x, p.y, p.w, p.d)) for (const [bx, by, bw, bd, n] of [[2.5, 2.5, 8, 8, 3], [20.5, 2.5, 13, 8, 4]] as const) {
       const D = (p.turn ? p.w : p.d) * TILE;
       const W = (p.turn ? p.d : p.w) * TILE;
       const [x, y, w, d] = p.turn ? [D - by - bd, W - bx - bw, bd, bw] : [bx, D - by - bd, bw, bd];
-      for (let k = 0; k < n; k++) this.cow(list, cow, k + p.x * 17 + bx, day, p.x * TILE + x, p.y * TILE + y, w, d, 2.15); // przed trawą z obrazka zagrody
+      const h = herd(p.id, 0);
+      if (h) for (let k = 0; k < n; k++) this.beast(list, h, k + p.x * 17 + bx, day, p.x * TILE + x, p.y * TILE + y, w, d, 2.15); // przed trawą z obrazka zagrody
     }
   }
 
@@ -168,8 +188,8 @@ export class Farms {
     this.scene.frame(crew, list, x, y, 0, 1, (look * 8 + dir) * CREW.phases + phase, 0.03);
   }
 
-  /** Krowa chodzi od miejsca do miejsca, a pomiędzy skubie trawę. */
-  private cow(list: List, sheet: Sheet, id: number, day: number, x: number, y: number, w: number, d: number, lift = 0.03): void {
+  /** Zwierzę chodzi od miejsca do miejsca, a pomiędzy skubie trawę. */
+  private beast(list: List, { sheet, look }: { sheet: Sheet; look: number | null }, id: number, day: number, x: number, y: number, w: number, d: number, lift = 0.03): void {
     const step = 14;
     const t = day / step + hash(id, 3, 1);
     const n = Math.floor(t);
@@ -179,6 +199,6 @@ export class Farms {
     const heading = Math.atan2(b[1] - a[1], b[0] - a[0]);
     const dir = ((Math.round((heading / (2 * Math.PI)) * 8) % 8) + 8) % 8;
     const phase = go < 1 ? Math.floor(go * Math.hypot(b[0] - a[0], b[1] - a[1]) * 1.4) % 4 : hash(id, n, 5) < 0.7 ? 4 + (Math.floor(day * 0.9 + id) % 2) : 6 + (Math.floor(day * 0.5 + id) % 2);
-    this.scene.frame(sheet, list, a[0] + (b[0] - a[0]) * go, a[1] + (b[1] - a[1]) * go, 0, 1, ((hash(id, 9, 9) < 0.5 ? 0 : 1) * 8 + dir) * 8 + phase, lift);
+    this.scene.frame(sheet, list, a[0] + (b[0] - a[0]) * go, a[1] + (b[1] - a[1]) * go, 0, 1, ((look ?? (hash(id, 9, 9) < 0.5 ? 0 : 1)) * 8 + dir) * 8 + phase, lift);
   }
 }

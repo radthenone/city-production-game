@@ -19,6 +19,7 @@ import hall
 import store
 import wares  # przed odczytem SHELVES, bo dopisuje tam swoje półki
 import daily  # noqa: F401  (dopisuje półki, palety i maszyny tak samo jak wares)
+import herd  # noqa: F401  (tak samo: mięso, ubrania i kojce)
 from shop import PLAIN, SHELVES, clear, trolley
 
 ap = argparse.ArgumentParser()
@@ -970,13 +971,13 @@ def sheet(name, obs, cw, ch, foot, cols, walk, work):
         bpy.data.objects.remove(o)
 
 
-BEASTS = {"cow1": ("cow-base", 1.05, False), "cow2": ("cow-base", 1.05, True)}  # nazwa -> (model, skala, czy ciemna maść)
+BEASTS = herd.COATS
 
 
 def beast(name):
     """Zwierzę na pastwisku: sześć kroków, postój i trzy klatki skubania trawy."""
     from rig import Rig
-    model, scale, dark = BEASTS[name]
+    model, scale = BEASTS[name][:2]
     r = Rig(model)
     frames = []
     for k in range(6):
@@ -991,11 +992,8 @@ def beast(name):
         r.turn("Head", 30 - 9 * k)
         frames.append(r.bake())
     r.drop()
-    if dark:
-        for me in (m for parts in frames for m in parts):
-            for c in me.color_attributes[0].data:
-                if c.color[0] > c.color[2] * 1.6:
-                    c.color = (*lin("#1f1b19")[:3], 1)
+    for parts in frames:
+        herd.coat(parts, name)
     cw, ch, foot = 272, 232, (128, 84)
     obs = []
     for d in range(DIRS):
@@ -1114,7 +1112,7 @@ def flooring(name):
     bpy.data.objects.remove(ob, do_unlink=True)
 
 
-TURNS = {**{n: 1 for n in store.STORE if n.startswith("pallet")}, **{f"rack_{n}": 2 for n in [*wares.PACKED, *daily.MORE]}, **{n: 2 if n == "mall_bench" else 1 for n in hall.ITEMS}, "yard_trough": 2, "yard_barn": 1, "yard_house": 1, "yard_silo": 1, "yard_scarecrow": 1, "yard_bale": 2, "yard_fence": 2, "yard_tree": 1, "yard_crates": 1, "slab": 1, **{f"load_{n}": 1 for n in ("grain", "rye", "potato", "veg", "none")}, "yard_flowers": 2, "yard_hedge": 2, **{f"field_{k}": 2 for k in FIELDS}}  # reszta w czterech obrotach
+TURNS = {**{n: 1 for n in store.STORE if n.startswith("pallet")}, **{f"rack_{n}": 2 for n in [*wares.PACKED, *daily.MORE, *herd.MORE]}, **{n: 2 if n == "mall_bench" else 1 for n in hall.ITEMS}, "pen": 1, "yard_trough": 2, "yard_barn": 1, "yard_house": 1, "yard_silo": 1, "yard_scarecrow": 1, "yard_bale": 2, "yard_fence": 2, "yard_tree": 1, "yard_crates": 1, "slab": 1, **{f"load_{n}": 1 for n in ("grain", "rye", "potato", "veg", "none")}, "yard_flowers": 2, "yard_hedge": 2, **{f"field_{k}": 2 for k in FIELDS}}  # reszta w czterech obrotach
 jobs = [("item", n, (t, f)) for n in ITEMS for t in range(TURNS.get(n.partition(".")[0], 4)) for f in range(FRAMES[n])]
 jobs += [("wall", f"wall_{s}_{side}_{k}", (s, side, k)) for s in WALLS for side in (0, 1) for k in ("plain", "window", "door", "back", "clock", "board", "safety", *(("pipes",) if s in ("steel", "brick") else GLASS))]
 jobs += [("floor", f, 0) for f in FLOORS] + [("person", p, 0) for p in PEOPLE] + [("carts", "cart_sheet", 0), ("lifts", "lift_sheet", 0)] + [("beast", b, 0) for b in BEASTS]

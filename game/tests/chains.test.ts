@@ -59,6 +59,27 @@ describe('każdy towar na każdą półkę', () => {
     expect(sold).toEqual([]);
   });
 
+  it('od owcy do sklepu z ubraniami, a wymiana stada zajmuje czas', () => {
+    const ranch = map.places.filter((p) => p.type === 'ranch').map((p) => p.id);
+    // wolne farmy mają różne stada, więc na mapie widać świnie, bydło i owce
+    expect(new Set(ranch.map((id) => sim.site(id).lines[0])).size).toBeGreaterThan(1);
+    const shop = get('fashion');
+    const garment = get('garment', shop);
+    const mill = get('textile', garment);
+    const sheep = get('ranch', mill, 2);
+    for (const id of [garment, mill, sheep]) sim.site(id).level = 3;
+    send(sheep, mill, 'wool');
+    send(mill, garment, 'cloth');
+    send(garment, shop, 'clothes');
+    sim.step(120 * day);
+    expect(sim.site(shop).sales.clothes ?? 0).toBeGreaterThan(0);
+    expect(sim.setLine(sheep, 0, 0)).toBe(true);
+    sim.step(day);
+    expect(sim.site(sheep).stock.pigs ?? 0).toBe(0); // młode stado jeszcze dorasta
+    sim.step(60 * day);
+    expect(sim.site(sheep).stock.pigs ?? 0).toBeGreaterThan(0);
+  });
+
   it('każdy zakład przyjmuje surowce od każdego, kto je robi', () => {
     const makers = (p: Product) => (Object.keys(SITES) as Works[]).flatMap((t) => (LINES[t]?.list ?? (SITES[t].recipe ? [{ recipe: SITES[t].recipe! }] : [])).map((l, line) => [t, line, l.recipe.out] as const)).filter(([, , out]) => out === p);
     for (const t of Object.keys(SITES) as Works[]) {

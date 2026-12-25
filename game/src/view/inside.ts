@@ -1,5 +1,5 @@
 // Widok wnętrza punktu: sala z obrazków z Blendera, klienci i obsługa. Rysowany w zwykłym canvasie 2D.
-import type { Product, Retail } from '../sim/config';
+import { defOf, type Product, type Retail } from '../sim/config';
 import { BACK, doorOf, edge, footprint, hasHalls, isDecor, isShelf, isStore, isYard, sectionOf, sections, STORE_DEPTH, type Item, type Room, type WallStyle } from '../sim/room';
 import type { Works } from '../world/catalog';
 import { Lift } from './lift';
@@ -19,10 +19,10 @@ export const WALL = 176; // wysokość ściany w pikselach
 export const UP = WALL / 2.9; // metr w górę
 
 /** Roślina na polu według towaru farmy. */
-const FIELD: Partial<Record<Product, string>> = { grain: 'wheat', rye: 'rye', potato: 'potato', veg: 'veg' };
+const FIELD: Partial<Record<Product, string>> = { grain: 'wheat', rye: 'rye', potato: 'potato', veg: 'veg', rawmilk: 'rawmilk', pigs: 'pigs', cattle: 'cattle', wool: 'wool' };
 /** Napisy nad działami sklepu. */
 const SIGNS: Partial<Record<Retail, string>> = { bread: 'PIECZYWO', milk: 'NABIAŁ', greens: 'WARZYWA', spuds: 'ZIEMNIAKI', soap: 'CHEMIA', tools: 'NARZĘDZIA', toys: 'ZABAWKI', bikes: 'ROWERY', tv: 'TELEWIZORY', agd: 'AGD', furniture: 'MEBLE',
-  books: 'KSIĄŻKI', games: 'GRY', notes: 'PAPIERNICZE', scooters: 'HULAJNOGI', mopeds: 'SKUTERY', fitness: 'SIŁOWNIA', kayaks: 'KAJAKI', tents: 'NAMIOTY' };
+  books: 'KSIĄŻKI', games: 'GRY', notes: 'PAPIERNICZE', scooters: 'HULAJNOGI', mopeds: 'SKUTERY', fitness: 'SIŁOWNIA', kayaks: 'KAJAKI', tents: 'NAMIOTY', meat: 'MIĘSO', ham: 'WĘDLINY', clothes: 'UBRANIA', shoes: 'BUTY' };
 
 export interface Ghost {
   item: Item;
@@ -52,7 +52,7 @@ export class InsideView {
     const names = Object.keys(art.meta.sprites);
     this.shelves = new Shelves(sim, id, (p) => ['', ...names.filter((q) => q.startsWith(`${p}~`) && q.endsWith('_0') && art.has(q)).map((q) => q.slice(p.length, -2))]);
     this.crowd = new Crowd(sim, id, this.shelves);
-    this.yard = isYard(sim.type(id)) ? new Yard(sim.type(id) === 'dairy') : null;
+    this.yard = isYard(sim.type(id)) ? new Yard(sim.type(id) !== 'farm') : null;
     this.halls = hasHalls(sim.type(id));
     this.load();
     this.fit();
@@ -402,6 +402,13 @@ export class InsideView {
       if (!part) return sprites[`${base}.empty`] ?? sprites[base]!;
       const tail = part > 1 ? '' : '.half';
       return sprites[`${name}${set}_${i.turn}${tail}`] ?? sprites[`${base}${tail}`] ?? sprites[base]!;
+    }
+    if (i.kind === 'pen') {
+      // w kojcu stoi to samo stado, co na pastwisku tej części obory
+      const st = this.sim.site(this.id);
+      const out = defOf('ranch', st.lines[Math.min(sectionOf('ranch', i), st.level - 1)]).recipe!.out;
+      const f = Math.floor(this.clock * 1.1 + Math.max(0, n) * 1.7) % 4;
+      return sprites[`pen_${out}_${i.turn}${f ? `.${f}` : ''}`] ?? sprites[`pen_${out}_${i.turn}`] ?? sprites.pen_0!;
     }
     const f = this.sim.site(this.id).running > 0.08 || i.kind === 'milking' ? Math.floor(this.clock * (i.kind === 'milking' ? 1.4 : 5) + n * 1.7) % 4 : 0;
     return (f && sprites[`${base}.${f}`]) || sprites[base] || sprites[`${skin(i.kind, type)}_0`]!;

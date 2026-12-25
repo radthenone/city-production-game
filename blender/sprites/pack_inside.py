@@ -43,8 +43,11 @@ LEISURE = ("books", "games", "notes", "scooters", "mopeds", "fitness", "kayaks",
 DAILY = ("chips", "drinks", "sweets", "cosmetics")
 BUILD = ("tiles", "planks", "roofing")
 DEPOT = tuple(f"{k}_{p}_" for k in ("rack", "pallet") for p in ("milkbox", "milk", "bread", "spuds", "greens", "soap", "toys", "tools", "tv", "agd", "furniture", "paper", "bikes", "car") + LEISURE + DAILY + BUILD if (k, p) != ("rack", "milk"))
-NEW = (("press", ("papermaker", "offset")), ("service", ("stove", "laundry", "meal", "stay")), ("homes", ("furniture~",)), ("leisure", LEISURE), ("daily", (*DAILY, "filler")), ("build", (*BUILD, "kiln")), ("depot", DEPOT + ("bread~", "soap~", "toys~", "tools~", "greens~")))
-GROUPS = ("hall", "shop", "cars", "works", "farm", "cows", "leisure", "homes", "depot", "service", "press", "daily", "build", "mall")
+STOCK2 = tuple(f"{k}_{p}_" for k in ("rack", "pallet") for p in ("wool", "leather", "cloth", "meat", "ham", "clothes", "shoes"))  # osobno od `depot`, żeby nie renderować wszystkich regałów od nowa
+MEAT = ("meat", "ham", "cutter", "smoker")
+WEAR = ("clothes", "shoes", "loom", "sewing")
+NEW = (("stock", STOCK2), ("herd", ("pen", "pig", "sheep", "beef")), ("meat", MEAT), ("wear", WEAR), ("press", ("papermaker", "offset")), ("service", ("stove", "laundry", "meal", "stay")), ("homes", ("furniture~",)), ("leisure", LEISURE), ("daily", (*DAILY, "filler")), ("build", (*BUILD, "kiln")), ("depot", DEPOT + ("bread~", "soap~", "toys~", "tools~", "greens~")))
+GROUPS = ("hall", "shop", "cars", "works", "farm", "cows", "leisure", "homes", "depot", "service", "press", "daily", "build", "mall", "herd", "meat", "wear", "stock")
 
 
 def group(name):

@@ -442,19 +442,11 @@ turntable("tractor_seed", tractor(seeder), 7.6, height=2.9)
 turntable("tractor_cart", tractor(cart), 10.6, height=2.9)
 
 
-def recolor(me, frm, to):
-    """Zamienia barwę plam na inną, reszta kolorów zostaje."""
-    a = me.color_attributes["Color"] if "Color" in me.color_attributes else me.color_attributes[0]
-    for c in a.data:
-        r, g, b, _ = c.color
-        if r > b * 1.6:
-            c.color = (*lin(to)[:3], 1)
-
-
-def herd():
-    """Krowa: 4 kroki, 2 klatki skubania trawy, 2 stania."""
+def flock(kind):
+    """Stado w dwóch maściach; na każdą 4 kroki, 2 klatki skubania trawy i 2 stania."""
+    from herd import COATS, coat
     from rig import Rig
-    r = Rig("cow-base")
+    r = Rig(COATS[f"{kind}1"][0])
     out = []
     for k in range(4):
         r.use("Walk", k / 4)
@@ -469,12 +461,7 @@ def herd():
         r.turn("Tail", 0 if k else 25, "Y")
         out.append(r.bake())
     r.drop()
-    dark = []
-    for parts in out:
-        dark.append([me.copy() for me in parts])
-        for me in dark[-1]:
-            recolor(me, None, "#201c1a")
-    return [out, dark]
+    return [[coat([me.copy() for me in parts], f"{kind}{k}") for parts in out] for k in (1, 2)]
 
 
 def crew():
@@ -544,9 +531,10 @@ def porters():
 if not args.only or "porter" in args.only:
     sheet("porter", [[(row[p], 2 * math.pi * d / 8, 1.25) for d in range(8) for p in range(4)] for row in porters()],
           (56, 56), (26, 18), args.samples, {"dirs": 8, "phases": 4, "looks": 2})
-if not args.only or "cow" in args.only:
-    sheet("cow", [[([(me, Matrix.Identity(4)) for me in look[p]], 2 * math.pi * d / 8, 1.15) for d in range(8) for p in range(8)] for look in herd()],
-          (44, 44), (20, 14), args.samples, {"dirs": 8, "phases": 8, "looks": 2})
+for kind, size in (("cow", 1.15), ("beef", 1.2), ("pig", 1.25), ("sheep", 1.25)):
+    if not args.only or kind in args.only:
+        sheet(kind, [[([(me, Matrix.Identity(4)) for me in look[p]], 2 * math.pi * d / 8, size) for d in range(8) for p in range(8)] for look in flock(kind)],
+              (44, 44), (20, 14), args.samples, {"dirs": 8, "phases": 8, "looks": 2})
 if not args.only or "crew" in args.only:
     sheet("crew", [[(look[p], 2 * math.pi * d / 8, 1.25) for d in range(8) for p in range(12)] for look in crew()],
           (44, 44), (20, 12), args.samples, {"dirs": 8, "phases": 12, "looks": 6})

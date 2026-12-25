@@ -38,6 +38,8 @@ W grze są to pojazdy, ludzie i drobne przedmioty na placach i we wnętrzach, wy
 - `control-tower-c95a65.glb`: [Control Tower](https://polyfork.dev/asset/control-tower-c95a65)
 - `covered-goods-van-34fce3.glb`: [Covered Goods Van](https://polyfork.dev/asset/covered-goods-van-34fce3)
 - `cow-base.glb`: [Cow Base](https://polyfork.dev/asset/cow-base)
+- `pig-base.glb`: [Pig Base](https://polyfork.dev/asset/pig-base)
+- `sheep-base.glb`: [Sheep Base](https://polyfork.dev/asset/sheep-base)
 - `crane-banksman-3994e0.glb`: [Crane Banksman](https://polyfork.dev/asset/crane-banksman-3994e0)
 - `crawler-bulldozer-b851fb.glb`: [Crawler Bulldozer](https://polyfork.dev/asset/crawler-bulldozer-b851fb)
 - `delivery-moped-1aa2ce.glb`: [Delivery Moped](https://polyfork.dev/asset/delivery-moped-1aa2ce)

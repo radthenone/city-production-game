@@ -19,6 +19,7 @@ Wszystkie liczby są w `game/src/sim/config.ts`. Tu jest opis tego, co z nich wy
 - Farma ma tyle kwadratowych pól, ile wynosi poziom. Na każdym polu rośnie osobna uprawa, a zmiana uprawy kosztuje i trzeba poczekać 25 dni na plony.
 - Zakład ma tyle linii, ile wynosi poziom. Każda linia ma własne maszyny i może robić inny produkt (`LINES`). Maszyna pracuje na tej linii, na której odcinku hali stoi. Każdy poziom dokłada halę produkcyjną i magazynową, więc na poziomie 2 są dwie i dwie.
 - Farma mleczna ma na każdym poziomie jedno pastwisko i stado oraz kolejną część obory. Tempo zależy od liczby stanowisk udojowych, a karmidła podnoszą zapał.
+- Farma hodowlana (`ranch`) działa tak samo, ale każda linia to osobne stado: świnie, bydło albo owce. Wolne farmy mają różne stada (`wild` w `sim.ts`). Wymiana stada kosztuje i trzeba poczekać, aż młode dorosną, tak jak przy zmianie uprawy.
 - Farma jest urządzana na zewnątrz, a nie w hali. Każde pole ma swój ciągnik, którego się nie kupuje. Zbiory czekają przy polu w skrzyniach i snopkach, a potem trafiają na płytę magazynową na podwórzu. Dokupiona płyta powiększa magazyn.
 
 ## Centra handlowe
@@ -36,6 +37,8 @@ Wszystkie liczby są w `game/src/sim/config.ts`. Tu jest opis tego, co z nich wy
 - Samochody sprzedają tylko salony. Sklep bez towaru ma puste półki i nie sprzedaje.
 - Drewno idzie też do papierni, a papier do drukarni, która robi książki, gry planszowe i artykuły papiernicze. Sprzedaje je księgarnia.
 - Zakład spożywczy robi chipsy z ziemniaków, napoje z warzyw i plastiku oraz słodycze ze zboża i mleka prosto z farm, więc pakowanie nie jest potrzebne. Kosmetyki to trzecia linia zakładu chemicznego. Towar idzie do supermarketów, kiosków, sklepów w centrum i drogerii.
+- Zwierzęta idą do ubojni, która z linii do wyboru daje mięso albo skóry. Zakład mięsny robi z mięsa wędliny. Mięso i wędliny sprzedaje sklep mięsny, supermarket i lokal „Mięso i wędliny” w centrum, a restauracja ma z mięsa menu z grilla.
+- Wełna idzie do zakładu włókienniczego, który robi tkaniny także z plastiku. Z tkanin fabryka odzieży szyje ubrania, a ze skór buty. Sprzedaje je sklep odzieżowy, dom towarowy i lokal „Moda”. Skóry i tkaniny można też sprowadzić z zagranicy.
 - Hala budowlana (`buildhall`) robi płytki, deski podłogowe i dachówkę. Ma przepis i jednocześnie `pull`, więc ludzie kupują w niej na miejscu, a reszta jedzie do sklepów budowlanych i portu.
 - Fabryka sprzętu sportowego robi hulajnogi, skutery, sprzęt do ćwiczeń, kajaki i namioty. Sprzedaje je sklep sportowy. Sklep z zabawkami ma zabawki, gry i rowery.
 

@@ -248,8 +248,8 @@ export class Hud {
       }
       case 'line': {
         const [id, k, line] = a.split('>') as [string, string, string];
-        const farm = sim.type(id) === 'farm';
-        if (sim.setLine(id, Number(k), Number(line))) this.toast({ text: `${farm ? 'Pole' : 'Linia'} ${Number(k) + 1}: ${LINES[sim.type(id) as Works]!.list[Number(line)]!.name.toLowerCase()}`, tone: 'good' });
+        const name = ({ farm: 'Pole', ranch: 'Stado' } as Record<string, string>)[sim.type(id)] ?? 'Linia';
+        if (sim.setLine(id, Number(k), Number(line))) this.toast({ text: `${name} ${Number(k) + 1}: ${LINES[sim.type(id) as Works]!.list[Number(line)]!.name.toLowerCase()}`, tone: 'good' });
         break;
       }
       case 'projects':
@@ -458,7 +458,7 @@ export class Hud {
     const { recipes, accepts } = this.sim.def(id);
     const recipe = recipes?.[k];
     const { stock, sown } = this.sim.site(id);
-    if (sown[k]! > this.sim.state.day) return 'nowy zasiew rośnie';
+    if (sown[k]! > this.sim.state.day) return this.sim.type(id) === 'ranch' ? 'nowe stado dorasta' : 'nowy zasiew rośnie';
     const missing = (recipe ? (Object.keys(recipe.in) as Product[]) : accepts).filter((p) => (stock[p] ?? 0) < 0.1);
     if (!recipe && missing.length === accepts.length) return 'puste półki';
     if (missing.length) return `brakuje: ${missing.map((p) => PRODUCTS[p].name.toLowerCase()).join(', ')}`;
@@ -639,7 +639,7 @@ export class Hud {
         return `${h}</div>`;
       }
       if (bad.length) h += `<ul class="warn">${bad.map((t) => `<li>${t}</li>`).join('')}</ul>`;
-      if (hasRoom(type)) h += `<button class="go" data-do="inside" data-a="${id}">${type === 'farm' ? 'Podwórze i pole' : type === 'dairy' ? 'Obora i pastwiska' : 'Wejdź do środka'}</button>`;
+      if (hasRoom(type)) h += `<button class="go" data-do="inside" data-a="${id}">${type === 'farm' ? 'Podwórze i pole' : isYard(type) ? 'Obora i pastwiska' : 'Wejdź do środka'}</button>`;
       h += `<dl><dt>Wynik w tym miesiącu</dt><dd>${live(() => signed(st.month))}</dd><dt>W poprzednim</dt><dd>${live(() => signed(st.last))}</dd></dl>`;
       if (def.recipe) h += this.lines(id);
       h += this.wares(id);
@@ -695,7 +695,8 @@ export class Hud {
     const type = sim.type(id) as Works;
     const set = LINES[type];
     const farm = type === 'farm';
-    const barn = type === 'dairy';
+    const herd = type === 'ranch';
+    const barn = type === 'dairy' || herd;
     const [unit, next] = barn ? ['Stado', ['', 'drugie', 'trzecie']] : farm ? ['Pole', ['', 'drugie', 'trzecie']] : ['Linia', NTH.map((q) => q.replace(/a$/, 'ą'))];
     const cards = st.lines.map((line, k) => {
       if (k >= st.level) return k === st.level && k < topLevel(type) ? `<p class="unit locked"><b>${unit} ${k + 1}</b><small>${st.build ? 'W budowie' : `Poziom ${k + 1} daje ${next[k]} ${barn ? 'pastwisko, stado i miejsce w oborze' : farm ? 'pole i własną uprawę na nim' : 'linię i miejsce na jej maszyny'}`}</small></p>` : '';
@@ -711,12 +712,12 @@ export class Hud {
       const ready = isDesigned(out) ? sim.designsOf(out).filter((d) => sim.ready(d)) : [];
       const plain = baseOf(out) ? '' : `<button data-do="model" data-a="${id}>${k}>" aria-pressed="${!now}">${swatch(out)}<span>Zwykłe</span></button>`;
       const models = !isDesigned(out) ? '' : `<p class="models">Model <button class="link" data-do="projects" data-a="${out}">Zaprojektuj własny</button></p>${ready.length ? `<div class="picks">${plain}${ready.map((d) => `<button data-do="model" data-a="${id}>${k}>${d.id}" aria-pressed="${now === d.id}"><img src="${this.thumbs.get(formIcon(out, d.form), d.color || sim.me.color)}" alt="" width="180" height="90"><span>${esc(d.name)}</span></button>`).join('')}</div>` : ''}`;
-      const busy = () => (st.sown[k]! > sim.state.day ? `Nowy zasiew rośnie, ${left(st.sown[k]! - sim.state.day)} do zbiorów` : st.runs[k]! < 0.9 ? cap(this.why(id, k)) : 'Pełna moc');
+      const busy = () => (st.sown[k]! > sim.state.day ? herd ? `Nowe stado dorasta, jeszcze ${left(st.sown[k]! - sim.state.day)}` : `Nowy zasiew rośnie, ${left(st.sown[k]! - sim.state.day)} do zbiorów` : st.runs[k]! < 0.9 ? cap(this.why(id, k)) : 'Pełna moc');
       return `<div class="unit"><div class="top"><b>${unit} ${k + 1}: ${(set?.list[line]?.name ?? PRODUCTS[out].name).toLowerCase()}${now ? `, ${esc(sim.design(ME, now)!.name)}` : ''}</b>${live(() => `${sim.unitRate(id, k).toFixed(1).replace('.', ',')} t dziennie`, 'num')}</div>
-        ${bar(() => st.runs[k]!, 'work')}<small>${live(busy)}. ${farm ? 'Pole ma swój ciągnik.' : barn && k ? '' : n ? `${cap(barn ? many(n, 'stanowisko udojowe', 'stanowiska udojowe', 'stanowisk udojowych') : many(n, 'maszyna', 'maszyny', 'maszyn'))}${gear < 1.79 ? ', dokupienie następnej przyspieszy pracę' : ', więcej już nie przyspieszy'}.` : 'Nie ma tu maszyny, więc linia stoi. Dokup ją w środku.'}</small>
-        ${pick}${cost && set ? `<small>Zmiana kosztuje ${zl(cost)}${farm ? ` i ${SOW_DAYS} dni czekania na plony` : ''}.</small>` : ''}${models}</div>`;
+        ${bar(() => st.runs[k]!, 'work')}<small>${live(busy)}. ${farm ? 'Pole ma swój ciągnik.' : barn && k ? '' : n ? `${cap(herd ? many(n, 'kojec', 'kojce', 'kojców') : barn ? many(n, 'stanowisko udojowe', 'stanowiska udojowe', 'stanowisk udojowych') : many(n, 'maszyna', 'maszyny', 'maszyn'))}${gear < 1.79 ? ', dokupienie następnej przyspieszy pracę' : ', więcej już nie przyspieszy'}.` : 'Nie ma tu maszyny, więc linia stoi. Dokup ją w środku.'}</small>
+        ${pick}${cost && set ? `<small>Zmiana kosztuje ${zl(cost)}${farm ? ` i ${SOW_DAYS} dni czekania na plony` : herd ? ` i ${SOW_DAYS} dni, zanim stado podrośnie` : ''}.</small>` : ''}${models}</div>`;
     }).join('');
-    return `<h3>${barn ? 'Stada krów' : farm ? 'Pola i uprawy' : 'Linie produkcyjne'}</h3><div class="units">${cards}</div>`;
+    return `<h3>${herd ? 'Stada i pastwiska' : barn ? 'Stada krów' : farm ? 'Pola i uprawy' : 'Linie produkcyjne'}</h3><div class="units">${cards}</div>`;
   }
 
   /** Jakie modele leżą w zakładzie albo w sklepie. */

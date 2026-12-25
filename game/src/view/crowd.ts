@@ -51,7 +51,7 @@ export interface Person {
 
 /** Kierunek patrzenia na przedmiot, gdy stoi się przed jego przodem. */
 export const FACE: Record<Turn, number> = { 0: 6, 1: 4, 2: 2, 3: 0 };
-const RURAL = ['farm', 'dairy'];
+const RURAL = ['farm', 'dairy', 'ranch'];
 export const GUESTS = 8;
 const STRIDE = 1.5; // metrów na pełny cykl kroków
 export const rnd = (a: number, b: number) => a + Math.random() * (b - a);

@@ -2,7 +2,7 @@
 import { isService, type Retailer, type SiteType, type Works } from '../world/catalog';
 import { UNITS, type Retail, type Trade } from './config';
 
-export type Machine = 'milking' | 'packline' | 'oven' | 'saw' | 'bench' | 'cart' | 'furnace' | 'press' | 'pump' | 'reactor' | 'line' | 'robot' | 'papermaker' | 'offset' | 'stove' | 'laundry' | 'filler' | 'kiln';
+export type Machine = 'milking' | 'packline' | 'oven' | 'saw' | 'bench' | 'cart' | 'furnace' | 'press' | 'pump' | 'reactor' | 'line' | 'robot' | 'papermaker' | 'offset' | 'stove' | 'laundry' | 'filler' | 'kiln' | 'pen' | 'cutter' | 'smoker' | 'loom' | 'sewing';
 export type Decor = 'feeder' | 'plant' | 'poster' | 'lounge' | 'vending' | 'trolleys';
 export type ItemKind = Retail | Machine | Decor | 'checkout' | 'rack' | 'pallet' | 'slab';
 export type Turn = 0 | 1 | 2 | 3;
@@ -67,6 +67,10 @@ export const ITEMS: Record<ItemKind, ItemDef> = {
   tiles: shelf('Ekspozycja płytek', 3, 1, 3000, 'Plansze z wzorami i paczki gotowe do zabrania.'),
   planks: shelf('Ekspozycja podłóg', 3, 1, 3000, 'Próbki drewna i paczki desek.'),
   roofing: shelf('Ekspozycja dachówki', 3, 1, 3200, 'Kawałek prawdziwego dachu i palety dachówki.'),
+  meat: shelf('Lada z mięsem', 2, 1, 3600, 'Chłodzona witryna ze stekami, schabem i mielonym.'),
+  ham: shelf('Lada z wędlinami', 2, 1, 3200, 'Szynki pod szkłem, a nad nimi kiełbasy na hakach.'),
+  clothes: shelf('Stojak z ubraniami', 2, 1, 2800, 'Koszule, kurtki i sukienki na wieszakach.'),
+  shoes: shelf('Regał z butami', 2, 1, 2900, 'Pary na podświetlonych półkach i pudełka na dole.'),
   meal: shelf('Stolik dla gości', 2, 2, 2400, 'Więcej stolików, więcej posiłków dziennie.'),
   stay: shelf('Pokój hotelowy', 3, 3, 16_000, 'Łóżko, szafka i lampka. Więcej pokoi, więcej gości.'),
   checkout: { name: 'Kasa', w: 2, d: 1, price: 3000, crew: 1, charm: 0, text: 'Jedna wystarcza na sześć stoisk. Kas bez kasjera klienci używają sami. Z tyłu zostaw miejsce dla kasjera.' },
@@ -89,9 +93,14 @@ export const ITEMS: Record<ItemKind, ItemDef> = {
   offset: machine('Maszyna drukarska', 4, 2, 38_000, 2, 'Drukuje arkusz za arkuszem.'),
   filler: machine('Linia spożywcza', 5, 2, 30_000, 2, 'Smaży, rozlewa i pakuje.'),
   kiln: machine('Piec tunelowy', 5, 2, 36_000, 2, 'Wypala płytki i dachówkę, suszy deski.'),
+  pen: machine('Kojec z paśnikiem', 3, 3, 12_000, 1, 'Ściółka, poidło i pasza dla części stada.'),
+  cutter: machine('Linia rozbioru', 4, 2, 24_000, 2, 'Tusze jadą na hakach, a rzeźnicy kroją je na stole.'),
+  smoker: machine('Wędzarnia', 2, 2, 22_000, 1, 'Szynki i kiełbasy dojrzewają w dymie.'),
+  loom: machine('Krosno', 4, 2, 24_000, 2, 'Przędza na szpulach, a z przodu gotowy materiał.'),
+  sewing: machine('Stanowisko szycia', 2, 2, 21_000, 1, 'Maszyna do szycia, manekin i sterta materiału.'),
   stove: machine('Kuchnia z okapem', 3, 2, 12_000, 1, 'Kucharz gotuje na niej posiłki.'),
   laundry: machine('Pralnia', 3, 1, 11_000, 1, 'Pierze pościel, żeby pokoje były gotowe na czas.'),
-  feeder: decor('Karmidło', 3, 1, 1800, 0.05, 'Siano pod daszkiem. Najedzone krowy dają więcej mleka.'),
+  feeder: decor('Karmidło', 3, 1, 1800, 0.05, 'Siano pod daszkiem. Najedzone zwierzęta rosną szybciej i dają więcej mleka.'),
   plant: decor('Roślina', 1, 1, 300, 0.015, 'Trochę zieleni.'),
   poster: decor('Stojak reklamowy', 1, 1, 600, 0.02, 'Promocja tygodnia.'),
   vending: decor('Automat z napojami', 1, 1, 3000, 0.035, 'Coś zimnego dla klientów i załogi.'),
@@ -120,7 +129,7 @@ const PALLET = 0.25; // paleta mieści tyle regału
 export const WAGE = 3000; // zwykła pensja miesięczna
 export const WAGE_RANGE = [2000, 5000] as const;
 
-const RETAIL_KINDS: readonly string[] = ['bread', 'milk', 'spuds', 'greens', 'soap', 'furniture', 'toys', 'tools', 'bikes', 'tv', 'agd', 'car', 'books', 'games', 'notes', 'scooters', 'mopeds', 'fitness', 'kayaks', 'tents', 'chips', 'drinks', 'sweets', 'cosmetics', 'tiles', 'planks', 'roofing', 'meal', 'stay'];
+const RETAIL_KINDS: readonly string[] = ['bread', 'milk', 'spuds', 'greens', 'soap', 'furniture', 'toys', 'tools', 'bikes', 'tv', 'agd', 'car', 'books', 'games', 'notes', 'scooters', 'mopeds', 'fitness', 'kayaks', 'tents', 'chips', 'drinks', 'sweets', 'cosmetics', 'tiles', 'planks', 'roofing', 'meat', 'ham', 'clothes', 'shoes', 'meal', 'stay'];
 export const isShelf = (k: ItemKind): k is Retail => RETAIL_KINDS.includes(k);
 export const isDecor = (k: ItemKind): k is Decor => ITEMS[k].charm > 0;
 export const isStore = (k: ItemKind): boolean => k === 'rack' || k === 'pallet' || k === 'slab';
@@ -130,7 +139,7 @@ export type Shop = Retailer;
 /** Farma nie ma maszyn do ustawiania: ciągnik należy do pola. */
 export const MACHINES: Record<Exclude<Works, 'farm'>, Machine> = {
   dairy: 'milking', mill: 'oven', packer: 'packline', sawmill: 'saw', furniture: 'bench', coal: 'cart', iron: 'cart', steel: 'furnace',
-  tools: 'press', oil: 'pump', chem: 'reactor', electro: 'line', carplant: 'robot', papermill: 'papermaker', printer: 'offset', sportworks: 'line', snackworks: 'filler', buildhall: 'kiln', restaurant: 'stove', hotel: 'laundry',
+  tools: 'press', oil: 'pump', chem: 'reactor', electro: 'line', carplant: 'robot', papermill: 'papermaker', printer: 'offset', sportworks: 'line', snackworks: 'filler', buildhall: 'kiln', ranch: 'pen', abattoir: 'cutter', meatworks: 'smoker', textile: 'loom', garment: 'sewing', restaurant: 'stove', hotel: 'laundry',
 };
 
 /** Co stoi w środku od początku i co przybywa z każdą rozbudową, która poszerza salę. */
@@ -201,10 +210,10 @@ const PLANS: Record<Fit, Plan> = {
   supermarket: {
     size: [14, 10], look: ['tiles', 'plaster'], more: 5, gap: 10,
     items: [
-      ['milk', 0, 0], ['milk', 2, 0], ['bread', 5, 0], ['bread', 7, 0], ['plant', 13, 0], ...STOCK, ['rack', 4, 0],
+      ['milk', 0, 0], ['meat', 2, 0], ['ham', 5, 0], ['bread', 7, 0], ['plant', 13, 0], ...STOCK, ['rack', 4, 0],
       ['greens', 0, 2, 1], ['spuds', 0, 4, 1],
       ['soap', 3, 3], ['cosmetics', 5, 3], ['tools', 8, 3], ['sweets', 10, 3],
-      ['greens', 3, 5], ['spuds', 5, 5], ['chips', 8, 5], ['drinks', 10, 5],
+      ['milk', 3, 5], ['bread', 5, 5], ['chips', 8, 5], ['drinks', 10, 5],
       ['checkout', 4, 7], ['checkout', 7, 7], ['checkout', 10, 7],
       ['trolleys', 2, 9], ['poster', 6, 9], ['plant', 13, 9], ['vending', 13, 5],
     ],
@@ -216,11 +225,11 @@ const PLANS: Record<Fit, Plan> = {
       ['milk', 0, 0], ['bread', 2, 0], ['tv', 5, 0], ['tv', 7, 0], ['agd', 9, 0], ['agd', 11, 0], ['plant', 16, 0], ...STOCK, ['rack', 4, 0], ['rack', 6, 0],
       ['greens', 0, 2, 1], ['spuds', 0, 4, 1],
       ['soap', 3, 3], ['tools', 5, 3], ['toys', 8, 3], ['cosmetics', 10, 3], ['bikes', 13, 3],
-      ['furniture', 3, 5], ['furniture', 7, 5], ['sweets', 12, 5], ['lounge', 14, 6, 3],
+      ['furniture', 3, 5], ['clothes', 7, 5], ['shoes', 9, 5], ['sweets', 12, 5], ['lounge', 14, 6, 3],
       ['checkout', 4, 8], ['checkout', 8, 8], ['checkout', 12, 8],
       ['trolleys', 2, 10], ['poster', 7, 10], ['plant', 0, 7], ['plant', 16, 10], ['vending', 16, 4],
     ],
-    next: [['tv', 0, 0], ['agd', 2, 0], ['toys', 0, 3], ['tools', 2, 3], ['furniture', 0, 5], ['checkout', 1, 8], ['plant', 4, 10], ...MORE],
+    next: [['tv', 0, 0], ['clothes', 2, 0], ['toys', 0, 3], ['tools', 2, 3], ['furniture', 0, 5], ['checkout', 1, 8], ['plant', 4, 10], ...MORE],
   },
   'unit:food': {
     size: [9, 7], look: ['tiles', 'plaster'], more: 3, gap: 6,
@@ -252,12 +261,24 @@ const PLANS: Record<Fit, Plan> = {
     items: [['books', 0, 0], ['books', 2, 0], ['notes', 4, 0], ['games', 2, 3], ['books', 4, 3], ['checkout', 6, 5], ['plant', 8, 0], ['poster', 3, 6], ...STOCK],
     next: ['books', 'games', ['checkout', 0, 5], ...MORE],
   },
+  'unit:wear': {
+    size: [9, 7], look: ['wood', 'plaster'], more: 3, gap: 6,
+    items: [['clothes', 0, 0], ['clothes', 2, 0], ['shoes', 4, 0], ['clothes', 2, 3], ['shoes', 4, 3], ['checkout', 6, 5], ['plant', 8, 0], ['poster', 3, 6], ...STOCK],
+    next: ['clothes', 'shoes', ['checkout', 0, 5], ...MORE],
+  },
+  'unit:deli': {
+    size: [9, 7], look: ['tiles', 'firm'], more: 3, gap: 6,
+    items: [['meat', 0, 0], ['meat', 2, 0], ['ham', 4, 0], ['ham', 2, 3], ['meat', 4, 3], ['checkout', 6, 5], ['plant', 8, 0], ['poster', 3, 6], ...STOCK],
+    next: ['meat', 'ham', ['checkout', 0, 5], ...MORE],
+  },
   'anchor:food': anchor(['tiles', 'plaster'], ['milk', 'drinks', 'bread', 'greens', 'sweets'], ['bread', 'greens', 'spuds', 'drinks']),
   'anchor:electro': anchor(['stone', 'plaster'], ['tv', 'tv', 'tv', 'agd', 'agd', 'agd'], ['tv', 'agd', 'tv', 'agd']),
   'anchor:home': anchor(['wood', 'plaster'], ['tools', 'tools', 'tools', 'tools', 'tools', 'tools'], ['furniture', 'furniture', 'furniture']),
   'anchor:play': anchor(['wood', 'firm'], ['toys', 'toys', 'toys', 'bikes', 'bikes', 'bikes'], ['toys', 'bikes', 'toys', 'bikes']),
   'anchor:drug': anchor(['tiles', 'firm'], ['soap', 'soap', 'soap', 'cosmetics', 'cosmetics', 'cosmetics'], ['soap', 'cosmetics', 'soap', 'cosmetics']),
   'anchor:books': anchor(['wood', 'firm'], ['books', 'books', 'books', 'notes', 'notes', 'games'], ['games', 'books', 'notes', 'books']),
+  'anchor:wear': anchor(['wood', 'plaster'], ['clothes', 'clothes', 'clothes', 'shoes', 'shoes', 'shoes'], ['clothes', 'shoes', 'clothes', 'clothes']),
+  'anchor:deli': anchor(['tiles', 'firm'], ['meat', 'meat', 'meat', 'ham', 'ham', 'ham'], ['ham', 'meat', 'ham', 'meat']),
   'anchor:all': anchor(['stone', 'plaster'], ['milk', 'bread', 'greens', 'tv', 'agd', 'soap'], ['spuds', 'tools', 'toys', 'bikes', 'furniture']),
   carshop: {
     size: [18, 12], look: ['stone', 'firm'], more: 7,
@@ -303,6 +324,23 @@ const PLANS: Record<Fit, Plan> = {
     ],
     next: [['planks', 0, 0], ['tools', 3, 0], ['tiles', 0, 3], ['roofing', 3, 3], ['planks', 0, 6], ['tiles', 3, 6], ['checkout', 2, 9], ['plant', 6, 11], ...MORE],
   },
+  butcher: {
+    size: [10, 8], look: ['tiles', 'firm'], more: 4, gap: 8,
+    items: [
+      ['meat', 0, 0], ['meat', 2, 0], ['ham', 4, 0], ['ham', 6, 0], ...STOCK, ['rack', 4, 0], ['meat', 2, 3], ['ham', 4, 3],
+      ['checkout', 5, 6], ['plant', 9, 3], ['plant', 9, 7], ['poster', 2, 7],
+    ],
+    next: [['meat', 0, 0], ['ham', 0, 3], ['checkout', 0, 6], ['plant', 3, 7], ...MORE],
+  },
+  fashion: {
+    size: [13, 10], look: ['wood', 'plaster'], more: 5, gap: 10,
+    items: [
+      ['clothes', 0, 0], ['clothes', 2, 0], ['clothes', 4, 0], ['shoes', 6, 0], ['shoes', 8, 0], ...STOCK, ['rack', 4, 0], ['plant', 12, 0],
+      ['clothes', 0, 2, 1], ['clothes', 3, 3], ['clothes', 5, 3], ['shoes', 8, 3], ['shoes', 3, 5], ['clothes', 5, 5], ['clothes', 8, 5],
+      ['checkout', 4, 8], ['checkout', 8, 8], ['lounge', 12, 5, 3], ['plant', 0, 5], ['plant', 12, 9], ['poster', 2, 9],
+    ],
+    next: [['clothes', 0, 0], ['shoes', 2, 0], ['clothes', 0, 3], ['shoes', 2, 3], ['clothes', 0, 5], ['checkout', 1, 8], ['plant', 4, 9], ...MORE],
+  },
   restaurant: {
     size: [14, 10], look: ['wood', 'brick'], more: 5,
     items: [
@@ -326,6 +364,15 @@ const PLANS: Record<Fit, Plan> = {
     items: [['milking', 1, 0], ['milking', 5, 0], ['rack', 9, 0], ['feeder', 3, 8], ['feeder', 7, 8]],
     next: [['milking', 0, 0], ['feeder', 0, 8]],
   },
+  ranch: {
+    size: [12, 9], look: ['concrete', 'wood'], more: 4,
+    items: [['pen', 1, 0], ['pen', 5, 0], ['rack', 9, 0], ['feeder', 3, 8], ['feeder', 7, 8]],
+    next: [['pen', 0, 0], ['feeder', 0, 8]],
+  },
+  abattoir: works('cutter', ['tiles', 'steel'], [[0, ROW], [5, ROW]]),
+  meatworks: works('smoker', ['tiles', 'brick'], [[0, ROW], [3, ROW], [6, ROW]]),
+  textile: works('loom', ['concrete', 'brick'], [[0, ROW], [5, ROW]]),
+  garment: works('sewing', ['wood', 'plaster'], [[0, ROW], [3, ROW], [6, ROW]]),
   mill: works('oven', ['tiles', 'brick'], [[1, ROW], [5, ROW]]),
   packer: works('packline', ['tiles', 'steel'], [[0, ROW], [5, ROW]]),
   sawmill: works('saw', ['concrete', 'wood'], [[0, ROW], [5, ROW]]),
@@ -349,7 +396,7 @@ const PLANS: Record<Fit, Plan> = {
 export const FITS = Object.keys(PLANS) as Fit[];
 export const typeOf = (f: Fit): SiteType => f.split(':')[0] as SiteType;
 export const tradeOf = (f: Fit): Trade | null => (f.split(':')[1] as Trade | undefined) ?? null;
-export const isYard = (t: SiteType): boolean => t === 'farm' || t === 'dairy';
+export const isYard = (t: SiteType): boolean => t === 'farm' || t === 'dairy' || t === 'ranch';
 /** Zakład z halą magazynową za produkcją. */
 export const hasHalls = (t: SiteType): t is Works => t in MACHINES && !isYard(t) && !isService(t);
 /** Nawierzchnie do wyboru; ziemia i bruk pasują tylko na podwórze. */
@@ -632,5 +679,5 @@ export function catalogue(type: Fit, sells: readonly Retail[] = []): ItemKind[] 
   if (type === 'farm') return ['slab', 'plant', 'poster', 'vending', 'lounge'];
   const own: ItemKind[] = [...sells, ...(type in MACHINES ? [MACHINES[type as keyof typeof MACHINES]] : []), ...(sells.length ? (['checkout'] as const) : [])];
   const cart = sells.length && !isService(typeOf(type)) && type !== 'carshop';
-  return [...own, 'rack', ...(type === 'dairy' ? (['feeder'] as const) : hasHalls(typeOf(type)) || layout(type, 1).gap !== undefined ? (['pallet'] as const) : []), 'plant', 'poster', 'vending', 'lounge', ...(cart ? (['trolleys'] as const) : [])];
+  return [...own, 'rack', ...(type === 'dairy' || type === 'ranch' ? (['feeder'] as const) : hasHalls(typeOf(type)) || layout(type, 1).gap !== undefined ? (['pallet'] as const) : []), 'plant', 'poster', 'vending', 'lounge', ...(cart ? (['trolleys'] as const) : [])];
 }
