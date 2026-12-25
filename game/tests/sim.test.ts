@@ -101,7 +101,7 @@ describe('gospodarka', () => {
     for (const c of old.companies) delete (c.sold as Partial<typeof c.sold>).greens;
     for (const p of map.places) if (p.type === 'packer') delete old.sites[p.id];
     sim = new Sim(map, upgradeSave(old));
-    expect(sim.state.version).toBe(16);
+    expect(sim.state.version).toBe(17);
     expect(sim.site('dairy1').stock).toEqual({ rawmilk: 12 });
     expect(sim.sitesOf(ME).filter((p) => p.type === 'packer')).toHaveLength(1);
     sim.step(4 * month);
@@ -230,7 +230,7 @@ describe('centrum handlowe', () => {
     sim.me.money = 1e6;
     expect(sim.buySite(hall)).toBe(false);
     expect(sim.buySite(`${hall}.3`, ME, 0, 'drug')).toBe(true);
-    expect(sim.def(`${hall}.3`).accepts).toEqual(['soap']);
+    expect(sim.def(`${hall}.3`).accepts).toEqual(['soap', 'cosmetics']);
     expect(sim.buySite(`${hall}.4`, ME, 0, 'all')).toBe(true); // dom towarowy mieści się tylko w dużym lokalu
     expect(sim.site(`${hall}.4`).trade).toBe(UNIT_TRADES[3]);
     expect(sim.sitesOf(ME).filter((p) => p.host === hall)).toHaveLength(2);
@@ -612,6 +612,57 @@ describe('projekty towarów i usługi', () => {
     expect(sim.draw(bed)).toBeNull();
   });
 
+  it('hala budowlana robi trzy rzeczy, sprzedaje je na miejscu i wysyła do sklepu budowlanego', () => {
+    rich();
+    const hall = map.places.find((p) => p.type === 'buildhall')!.id;
+    const shop = nearest('buildstore', hall);
+    expect(sim.buySite(hall)).toBe(true);
+    expect(sim.buySite(shop)).toBe(true);
+    Object.assign(sim.site(hall).stock, { coal: 60, ore: 60, tiles: 60 });
+    expect(sim.goodsOf(hall)).toContain('tiles');
+    expect(send('truck_small', hall, 'port')).not.toBeNull();
+    sim.site(hall).level = 3; // dalej niż sąsiedztwo zakład wozi dopiero po rozbudowie
+    expect(sim.inReach(hall, shop)).toBe(sim.far(hall, shop) <= REACH[2]!);
+    sim.step(8 * DAY_SECONDS);
+    expect(sim.me.sold.tiles).toBeGreaterThan(0);
+    expect(sim.me.sold.export).toBeGreaterThan(0);
+  });
+
+  it('zakład przemysłowy rośnie do szóstego poziomu, a farma i sklep do trzeciego', () => {
+    rich();
+    const works = map.places.find((p) => p.type === 'snackworks')!.id;
+    for (const id of [works, 'farm1', 'store1']) {
+      if (sim.site(id).owner !== ME) expect(sim.buySite(id)).toBe(true);
+      let n = 0;
+      while (sim.upgradePrice(id) !== null && n++ < 9) {
+        expect(sim.upgrade(id)).toBe(true);
+        sim.step((UPGRADE_DAYS + 1) * DAY_SECONDS);
+      }
+      expect(sim.site(id).level).toBe(id === works ? 6 : 3);
+    }
+    // szósta linia działa tak samo jak pierwsza i może robić coś innego
+    const near = (level: number) => sim.rate(works, level);
+    expect(near(6)).toBeGreaterThan(near(3) * 2);
+    sim.setLine(works, 5, 2);
+    expect(sim.def(works).makes).toContain('sweets');
+    Object.assign(sim.site(works).stock, { grain: 60, rawmilk: 60 });
+    sim.step(3 * DAY_SECONDS);
+    expect(sim.site(works).stock.sweets).toBeGreaterThan(0);
+  });
+
+  it('zapis sprzed szóstego poziomu dostaje miejsce na nowe linie i towary', () => {
+    const old = JSON.parse(JSON.stringify(sim.state));
+    old.version = 16;
+    for (const st of Object.values(old.sites) as { lines: number[]; sown: number[]; runs: number[]; models: string[] }[]) for (const k of ['lines', 'sown', 'runs', 'models'] as const) st[k].length = 3;
+    for (const id of Object.keys(old.sites)) if (/^(snackworks|buildhall|buildstore)/.test(id)) delete old.sites[id];
+    for (const c of old.cities) delete c.local.chips;
+    const next = new Sim(map, upgradeSave(old));
+    for (const st of Object.values(next.state.sites)) expect([st.lines.length, st.sown.length, st.runs.length, st.models.length]).toEqual([6, 6, 6, 6]);
+    expect(next.site(map.places.find((p) => p.type === 'buildhall')!.id).owner).toBeLessThan(0);
+    next.step(month);
+    expect(next.state.cities[0]!.local.chips).toBeGreaterThan(0);
+  });
+
   it('restauracja zamienia produkty na posiłki i sprzedaje je na miejscu', () => {
     rich();
     const id = map.places.find((p) => p.type === 'restaurant')!.id;
@@ -635,7 +686,7 @@ describe('projekty towarów i usługi', () => {
     Object.assign(old.sites[lot], { stock: { car: 5 }, cars: { suv: 3, mini: 2 } });
     for (const c of old.companies) Object.assign(c, { designs: { mini: 0, suv: 12 }, soldCars: { suv: 7 } });
     const next = new Sim(map, upgradeSave(old));
-    expect(next.state.version).toBe(16);
+    expect(next.state.version).toBe(17);
     expect(next.design(ME, 'suv')).toMatchObject({ product: 'car', form: 'suv', day: 12, sold: 7 });
     expect(Object.fromEntries(next.kindsAt(lot, 'car'))).toEqual({ suv: 3, mini: 2 });
   });

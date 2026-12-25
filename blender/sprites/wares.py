@@ -622,9 +622,14 @@ BOXES = {  # towar -> (wymiary kartonu, kolor kartonu, kolor nadruku)
 }
 
 
+LOOSE = {}  # towary układane po swojemu, a nie w kartonach
+
+
 def goods_on(g, p, x0, y0, x1, y1, z, h):
     """Towar `p` ułożony na palecie o podanym obrysie."""
     r = g.r
+    if p in LOOSE:
+        return LOOSE[p](g, x0, y0, x1, y1, z, h)
     if p == "paper":
         q = min(h / 2, (x1 - x0) / 4)
         for k in range(2):

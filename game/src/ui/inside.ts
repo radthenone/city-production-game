@@ -75,7 +75,7 @@ export class Inside {
         this.art = await InsideArt.load(sim.me.color, small());
         this.artColor = sim.me.color;
       }
-      await this.art.need(groupsOf(sim.type(id), !!sim.def(id).pull));
+      await this.art.need(groupsOf(sim.type(id), !!sim.def(id).pull, sim.site(id).trade));
     } catch {
       if (run === this.loading) $('roomWait').textContent = 'Nie udało się pobrać obrazków wnętrza. Sprawdź połączenie i wejdź jeszcze raz.';
       return;
@@ -359,8 +359,8 @@ export class Inside {
     const swatches = (what: 'floor' | 'wall') => `<div class="styles">${this.styles().filter((s) => s.what === what).map((s) => `<button data-in="${what}" data-a="${s.style}" aria-pressed="${(this.trial[what] ?? room[what]) === s.style}"><b>${s.name}</b><small>${room[what] === s.style ? 'teraz' : zl(s.price)}</small></button>`).join('')}</div>`;
     const bad = st.blocked.filter(Boolean).length;
     const farm = sim.type(id) === 'farm';
-    const hint = farm ? 'na podwórzu. Zbiory z pól trafiają na płyty magazynowe' : isYard(sim.type(id)) ? 'w oborze. Z każdym stanowiskiem udojowym jest więcej mleka' : shop ? 'w sali. Regały i palety z zapasem stoją na zapleczu' : 'w hali. Maszyna pracuje na tej linii, na której odcinku stoi, a z tyłu jest magazyn';
-    return `${shop ? '' : this.on.lines(id)}<p class="hint">Wybierz przedmiot i wskaż mu miejsce. To, co już stoi, możesz przestawić, obrócić albo sprzedać: kliknij je ${hint}.</p>
+    const hint = farm ? 'na podwórzu. Zbiory z pól trafiają na płyty magazynowe' : isYard(sim.type(id)) ? 'w oborze. Z każdym stanowiskiem udojowym jest więcej mleka' : shop && !hasHalls(sim.type(id)) ? 'w sali. Regały i palety z zapasem stoją na zapleczu' : 'w hali. Maszyna pracuje na tej linii, na której odcinku stoi, a z tyłu jest magazyn';
+    return `${sim.def(id).recipe ? this.on.lines(id) : ''}<p class="hint">Wybierz przedmiot i wskaż mu miejsce. To, co już stoi, możesz przestawić, obrócić albo sprzedać: kliknij je ${hint}.</p>
       ${bad ? `<p class="warn">${many(bad, 'przedmiot jest zastawiony', 'przedmioty są zastawione', 'przedmiotów jest zastawionych')} i nie działa. Zostaw przejście od wejścia.</p>` : ''}
       <div class="items">${list.filter((k) => !isDecor(k)).map(card).join('')}</div>
       <h3>Wygoda i wystrój <span>+${pct1(shop ? st.charm : st.charm * 0.4)}</span></h3><div class="items">${list.filter(isDecor).map(card).join('')}</div>
@@ -375,7 +375,7 @@ export class Inside {
     const have = sim.staff(id);
     return `<h3 class="first">Pracownicy</h3>
       <div class="stepper"><button data-in="staff" data-a="-1" aria-label="Zwolnij jedną osobę" ${have > 0 ? '' : 'disabled'}>${ICONS.minus}</button><b>${have} <small>z ${need} potrzebnych</small></b><button data-in="staff" data-a="1" aria-label="Zatrudnij jedną osobę" ${have < need ? '' : 'disabled'}>${ICONS.plus}</button></div>
-      ${sim.def(id).pull ? '<p class="hint">Pierwszy pracownik obsługuje kasę, drugi wykłada towar z zaplecza. Każdy poziom daje jeszcze jedną osobę.</p>' : sim.type(id) === 'farm' ? '<p class="hint">Jedna osoba nosi zbiory na płytę, a każde pole ma swojego pracownika z ciągnikiem.</p>' : ''}
+      ${sim.def(id).pull && !sim.def(id).recipe ? '<p class="hint">Pierwszy pracownik obsługuje kasę, drugi wykłada towar z zaplecza. Każdy poziom daje jeszcze jedną osobę.</p>' : sim.type(id) === 'farm' ? '<p class="hint">Jedna osoba nosi zbiory na płytę, a każde pole ma swojego pracownika z ciągnikiem.</p>' : ''}
       ${st.staff === null ? '<p class="hint">Pełna obsada: gdy dostawisz sprzęt, potrzebni ludzie przyjdą sami.</p>' : '<button class="second" data-in="staff" data-a="full">Zatrudniaj zawsze tylu, ilu trzeba</button>'}
       <h3>Pensja ${live(() => zl(st.wage), 'num')}</h3>
       <input type="range" data-wage min="${WAGE_RANGE[0]}" max="${WAGE_RANGE[1]}" step="100" value="${st.wage}" aria-label="Pensja miesięczna na osobę">

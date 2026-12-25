@@ -349,7 +349,7 @@ export class InsideView {
     const def = sim.def(id);
     const type = sim.type(id) as Works;
     const pool = (q: Item): Product[] => {
-      if (def.pull) return def.accepts;
+      if (def.pull && !this.halls) return def.accepts;
       const recipe = def.recipes![Math.min(sectionOf(type, q), sim.site(id).level - 1)]!;
       return this.halls && q.y >= STORE_DEPTH ? [recipe.out] : [...(Object.keys(recipe.in) as Product[]), recipe.out];
     };
@@ -677,7 +677,8 @@ export class InsideView {
       const p = isShelf(i.kind) ? (i.kind as Retail) : null;
       const part = p ? (st.stock[p] ?? 0) / sim.capacity(id, p) : 1;
       // sam wykrzyknik, jeden na wszystkie regały z tym samym towarem; pełny opis jest w panelu obok
-      const bad = blocked[n] || (p && part < 0.004 && room.items.findIndex((q) => q.kind === i.kind) === n);
+      const sold = !this.halls || sim.def(id).makes!.includes(p as Product); // w hali ekspozycja innej linii nie jest błędem
+      const bad = blocked[n] || (p && sold && part < 0.004 && room.items.findIndex((q) => q.kind === i.kind) === n);
       if (!bad) return;
       const r = 11 * z;
       g.beginPath();

@@ -226,9 +226,12 @@ function expand(sim: Sim, c: Company): boolean {
   return false;
 }
 
+/** Sklep, do którego można dowieźć towar; hala budowlana sprzedaje tylko to, co sama zrobi. */
+const buys = (sim: Sim, id: string, p: Retail) => !!sim.def(id).sells?.includes(p) && sim.def(id).accepts.includes(p);
+
 function bestShop(sim: Sim, c: Company, p: Retail, from: string): string | undefined {
   return sim.map.places
-    .filter((q) => sim.site(q.id).owner < 0 && sim.isOpen(q.id) && sim.def(q.id).sells?.includes(p) && sim.def(q.id).price < c.money && sim.inReach(from, q.id))
+    .filter((q) => sim.site(q.id).owner < 0 && sim.isOpen(q.id) && buys(sim, q.id, p) && sim.def(q.id).price < c.money && sim.inReach(from, q.id))
     .map((q) => {
       const rivals = sim.retailIn(q.city).reduce((a, id) => a + (sim.site(id).owner >= 0 && sim.def(id).sells?.includes(p) ? sim.pull(id, p) : 0), 0);
       const pull = sim.def(q.id).pull!;
@@ -299,7 +302,7 @@ function design(sim: Sim, c: Company, product: Retail): Plan | null {
   if (!factory) return null;
   // usługa sprzedaje się na miejscu
   if (isService(product)) return plan;
-  const shop = sim.sitesOf(c.id).find((q) => sim.def(q.id).sells?.includes(product))?.id ?? bestShop(sim, c, product, factory);
+  const shop = sim.sitesOf(c.id).find((q) => buys(sim, q.id, product))?.id ?? bestShop(sim, c, product, factory);
   if (!shop) return null;
   add(shop);
   leg(factory, shop, product);

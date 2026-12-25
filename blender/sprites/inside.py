@@ -18,6 +18,7 @@ import goods
 import hall
 import store
 import wares  # przed odczytem SHELVES, bo dopisuje tam swoje półki
+import daily  # noqa: F401  (dopisuje półki, palety i maszyny tak samo jak wares)
 from shop import PLAIN, SHELVES, clear, trolley
 
 ap = argparse.ArgumentParser()
@@ -1113,7 +1114,7 @@ def flooring(name):
     bpy.data.objects.remove(ob, do_unlink=True)
 
 
-TURNS = {**{n: 1 for n in store.STORE if n.startswith("pallet")}, **{f"rack_{n}": 2 for n in wares.PACKED}, **{n: 2 if n == "mall_bench" else 1 for n in hall.ITEMS}, "yard_trough": 2, "yard_barn": 1, "yard_house": 1, "yard_silo": 1, "yard_scarecrow": 1, "yard_bale": 2, "yard_fence": 2, "yard_tree": 1, "yard_crates": 1, "slab": 1, **{f"load_{n}": 1 for n in ("grain", "rye", "potato", "veg", "none")}, "yard_flowers": 2, "yard_hedge": 2, **{f"field_{k}": 2 for k in FIELDS}}  # reszta w czterech obrotach
+TURNS = {**{n: 1 for n in store.STORE if n.startswith("pallet")}, **{f"rack_{n}": 2 for n in [*wares.PACKED, *daily.MORE]}, **{n: 2 if n == "mall_bench" else 1 for n in hall.ITEMS}, "yard_trough": 2, "yard_barn": 1, "yard_house": 1, "yard_silo": 1, "yard_scarecrow": 1, "yard_bale": 2, "yard_fence": 2, "yard_tree": 1, "yard_crates": 1, "slab": 1, **{f"load_{n}": 1 for n in ("grain", "rye", "potato", "veg", "none")}, "yard_flowers": 2, "yard_hedge": 2, **{f"field_{k}": 2 for k in FIELDS}}  # reszta w czterech obrotach
 jobs = [("item", n, (t, f)) for n in ITEMS for t in range(TURNS.get(n.partition(".")[0], 4)) for f in range(FRAMES[n])]
 jobs += [("wall", f"wall_{s}_{side}_{k}", (s, side, k)) for s in WALLS for side in (0, 1) for k in ("plain", "window", "door", "back", "clock", "board", "safety", *(("pipes",) if s in ("steel", "brick") else GLASS))]
 jobs += [("floor", f, 0) for f in FLOORS] + [("person", p, 0) for p in PEOPLE] + [("carts", "cart_sheet", 0), ("lifts", "lift_sheet", 0)] + [("beast", b, 0) for b in BEASTS]
