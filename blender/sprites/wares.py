@@ -116,6 +116,29 @@ def exercise_bike(g, x, y, c=KEY):
         g.box(x + k * 0.16 - 0.05, y + 0.6 + k * 0.1, 0.24 + k * 0.08, x + k * 0.16 + 0.05, y + 0.8 + k * 0.1, 0.28 + k * 0.08, dark)
 
 
+def vespa(g, x, y, c):
+    """Skuter w stylu retro, przodem w lewo."""
+    m, dark, steel = flat(c, 0.25), flat("#23272b", 0.6), flat("#d5dadd", 0.2, 0.9)
+    for k in (-0.62, 0.56):
+        disc(g, x + k, y - 0.055, y + 0.055, 0.2, 0.2, dark, 24)
+        disc(g, x + k, y - 0.06, y + 0.06, 0.2, 0.1, steel, 18)
+    ball(g, x + 0.45, y, 0.44, 0.3, m, 22, 0.62, 0.85)
+    ball(g, x + 0.2, y, 0.42, 0.2, m, 20, 0.85, 0.95)
+    g.box(x - 0.42, y - 0.15, 0.22, x + 0.2, y + 0.15, 0.29, m, dark)
+    ball(g, x - 0.62, y, 0.32, 0.18, m, 20, 0.62, 0.8)
+    g.quad([(x - 0.42, y - 0.2, 0.26), (x - 0.42, y + 0.2, 0.26), (x - 0.5, y + 0.17, 0.92), (x - 0.5, y - 0.17, 0.92)], m)
+    g.quad([(x - 0.47, y + 0.2, 0.26), (x - 0.47, y - 0.2, 0.26), (x - 0.55, y - 0.17, 0.92), (x - 0.55, y + 0.17, 0.92)], m)
+    g.beam((x - 0.5, y, 0.4), (x - 0.42, y, 1.02), 0.08, m)
+    g.beam((x - 0.4, y - 0.3, 1.04), (x - 0.4, y + 0.3, 1.04), 0.045, dark)
+    ball(g, x - 0.46, y, 1.02, 0.1, m, 16)
+    ball(g, x - 0.54, y, 1.02, 0.06, flat("#fff6d8", 0.1), 14)
+    for k in (-0.22, 0.22):
+        g.beam((x - 0.4, y + k, 1.05), (x - 0.36, y + k * 1.3, 1.2), 0.02, steel)
+        ball(g, x - 0.36, y + k * 1.3, 1.22, 0.05, steel, 12)
+    g.box(x + 0.08, y - 0.14, 0.7, x + 0.68, y + 0.14, 0.79, flat("#5a3a28", 0.6))
+    g.box(x + 0.7, y - 0.1, 0.5, x + 0.74, y + 0.1, 0.6, flat("#d8463a", 0.3))
+
+
 def tent_bag(g, x, y, z, w, q, c):
     roll(g, y, x, x + w, z + q, q, flat(c, 0.8), flat("#2c3136", 0.8), 16)
     for k in (0.25, 0.75):
@@ -288,7 +311,7 @@ def mopeds(g, fill):
     n = 3 if fill >= 1 else 1 if fill > 0 else 0
     s = g.r.randint(0, 5)
     for k in range(n):
-        g.model("delivery-moped", 0.55 + k * 0.95, 1.0, 20, 0.92, 0.1, PAINT[(k + s) % 6])
+        vespa(g, 0.95 + (k % 2) * 0.75, 0.35 + k * 0.5, PAINT[(k + s) % 6])
     g.beam((2.85, 1.85, 0.1), (2.85, 1.85, 1.3), 0.04, flat("#2c3136"))
     g.box(2.5, 1.83, 1.0, 2.95, 1.87, 1.5, flat(KEY, 0.5))
 
@@ -749,7 +772,7 @@ def scooters(g):
 
 @good
 def mopeds(g):
-    g.model("delivery-moped", 0, 0, 60, 1.0, 0, "#c8322b")
+    vespa(g, 0, 0, "#c8322b")
 
 
 @good
@@ -805,19 +828,17 @@ _models(
     furniture_chair=[("dining-chair", -0.3, 0, 200, 1.0, 0, KEY), ("dining-chair", 0.35, 0.1, 160, 1.0, 0, KEY)],
     furniture_table=[("dining-table", 0, 0, 0, 1.0, 0, KEY), ("dining-chair", -0.4, -0.55, 180), ("dining-chair", 0.4, -0.55, 180)],
     furniture_bed=[("hotel-king-bed", 0, 0, 0, 1.0, 0, KEY)],
-    furniture_wardrobe=[("wardrobe", 0, 0, 0, 1.0, 0, KEY)],
-    bikes_city=[("city-bicycle", 0, 0, 60, 1.0, 0, KEY)],
-    bikes_kids=[("kid-s-bmx-bike", 0, 0, 60, 1.0, 0, KEY)],
+    bikes_city=[("city-bicycle", 0, 0, 90, 1.0, 0, KEY)],
+    bikes_kids=[("kid-s-bmx-bike", 0, 0, 90, 1.0, 0, KEY)],
     bikes_trail=[("trail-bike-on-a", 0, 0, 0, 1.0, 0, KEY)],
     scooters_kick=[("scooter", 0, 0, 0, 1.0, 0, KEY)],
-    mopeds_city=[("delivery-moped", 0, 0, 60, 1.0, 0, KEY)],
+    mopeds_box=[("delivery-moped", 0, 0, 90, 1.0, 0, KEY)],
     kayaks_lake=[("lake-kayak", 0, 0, 75, 1.0, 0, KEY)],
     kayaks_sea=[("sea-kayak", 0, 0, 75, 1.0, 0, KEY)],
     kayaks_canoe=[("wooden-canoe", 0, 0, 75, 1.0, 0, KEY)],
     tents_dome=[("dome-tent", 0, 0, 0, 1.0, 0, KEY)],
     tents_ridge=[("canvas-ridge-tent", 0, 0, 30, 1.0, 0, KEY)],
     agd_microwave=[("microwave-oven", 0, 0, 0, 1.0, 0, KEY)],
-    agd_fridge=[("fridge-freezer", 0, 0, 0, 1.0, 0, KEY)],
     agd_coffee=[("espresso-machine", 0, 0, 0, 1.0, 0, KEY), ("coffee-cup", 0.5, -0.2, 0, 1.0)],
 )
 
@@ -844,9 +865,9 @@ def toys_rocket(g):
 
 @form
 def bikes_electric(g):
-    g.model("city-bicycle", 0, 0, 60, 1.0, 0, KEY)
-    g.box(-0.13, -0.18, 0.4, 0.16, 0.02, 0.62, flat("#23272b", 0.4))
-    g.box(-0.1, -0.185, 0.52, 0.0, -0.178, 0.57, glow("#7fe0a0", 1.5))
+    g.model("city-bicycle", 0, 0, 90, 1.0, 0, KEY)
+    g.box(-0.2, -0.09, 0.4, 0.1, 0.09, 0.62, flat("#23272b", 0.4))
+    g.box(-0.16, -0.097, 0.52, -0.04, -0.09, 0.57, glow("#7fe0a0", 1.5))
 
 
 @form
@@ -968,7 +989,35 @@ def games_puzzle(g):
             g.cyl(x + 0.113, y + 0.056, 0.002, 0.031, 0.024, flat([KEY, "#5ab0d0", "#f0bd2e", "#6fa04a"][(i + j * 2) % 4], 0.5), n=12)
 
 
-FORMS["mopeds_retro"] = lambda g: (g.model("delivery-moped", 0, 0, 60, 0.92, 0, KEY), ball(g, 0.75, -0.35, 0.17, 0.19, flat(KEY, 0.25), 24, 1.1, 0.9))
+FORMS["mopeds_retro"] = lambda g: vespa(g, 0, 0, KEY)
+
+
+@form
+def mopeds_electric(g):
+    vespa(g, 0, 0, KEY)
+    g.box(-0.1, -0.18, 0.2, 0.2, 0.18, 0.31, flat("#23272b", 0.4))
+    g.box(-0.04, -0.186, 0.23, 0.14, -0.18, 0.28, glow("#7fe0a0", 1.5))
+
+
+@form
+def furniture_wardrobe(g):
+    wood = mat("wood", "#b98a56")
+    g.box(-0.6, -0.3, 0.06, 0.6, 0.3, 2.0, wood)
+    g.box(-0.57, -0.27, 0, 0.57, 0.27, 0.06, flat("#3a332c", 0.7))
+    for x in (-0.57, 0.01):
+        g.box(x, -0.325, 0.12, x + 0.56, -0.3, 1.94, flat(KEY, 0.45))
+    for x in (-0.07, 0.05):
+        g.box(x, -0.35, 0.95, x + 0.025, -0.325, 1.2, flat("#e8c04a", 0.3, 0.6))
+
+
+@form
+def agd_fridge(g):
+    g.box(-0.32, -0.28, 0.05, 0.32, 0.32, 1.9, flat(KEY, 0.35))
+    g.box(-0.3, -0.26, 0, 0.3, 0.3, 0.05, flat("#23272b", 0.6))
+    for z0, z1 in ((0.08, 1.2), (1.23, 1.87)):
+        g.box(-0.31, -0.32, z0, 0.31, -0.28, z1, flat(KEY, 0.3))
+        g.box(0.2, -0.36, z0 + (0.6 if z0 < 1 else 0.08), 0.235, -0.32, z0 + (1.0 if z0 < 1 else 0.4), flat("#d5dadd", 0.2, 0.8))
+    g.box(-0.16, -0.326, 0.78, 0.06, -0.32, 1.06, flat("#23272b", 0.2))
 FORMS["fitness_treadmill"] = lambda g: treadmill(g, -0.4, -0.8)
 FORMS["fitness_bike"] = lambda g: exercise_bike(g, 0, -0.5)
 FORMS["fitness_bench"] = lambda g: bench_press(g, -0.57, -0.7)

@@ -2,7 +2,7 @@
 import math
 
 from firms import FRAME, KEY, flag, item, key, pylon, sign
-from kit import Wall, bush, cornice, flat_roof, hip, lot, mat, parking, rooftop, tree, walls
+from kit import Wall, bush, cornice, driveway, flat_roof, hip, lot, mat, parking, rooftop, tree, walls
 from works import hall, stack, tank, yard_edge
 
 
@@ -223,6 +223,7 @@ def reel(g, x, y, z, q, w, c="#f4f1e6"):
 def papermill(g, k):
     """Papiernia: stosy kłód, warniki, komin i długa hala maszyny papierniczej z rolami przed bramą."""
     lot(g, 3, 3, "asphalt")
+    driveway(g, 3)
     wall = mat("siding", "#cfd8d2")
     hall(g, (2.6, 20, 33.4, 33.4), 8.5, wall, mat("seam", "#5f8278", 0.5), "gable")
     Wall(g, (2.6, 20, 33.4, 33.4), "S").slab(0, 7.3, 30.8, 8.2, 0.12, key())
@@ -239,8 +240,8 @@ def papermill(g, k):
     g.beam((22, 17, 15.4), (30.8, 17, 12.6), 0.6, steel)
     stack(g, 31.4, 30.4, 25, 1.1)
     for z in range(4):  # kłody pod ścianą
-        for i in range(8 - z):
-            y = 4.4 + (i + z / 2) * 1.12
+        for i in range(6 - z):
+            y = 8.4 + (i + z / 2) * 1.12
             n = 10
             c = [(y + 0.55 * math.cos(2 * math.pi * q / n), 0.55 + z * 0.95 + 0.55 * math.sin(2 * math.pi * q / n)) for q in range(n)]
             for q in range(n):
@@ -251,18 +252,17 @@ def papermill(g, k):
     for i in range(4):
         reel(g, 15.0 + (i % 2) * 2.7, 13.4 + (i // 2) * 2.9, 0, 1.25, 2.4)
     reel(g, 16.35, 13.4, 2.2, 1.25, 2.4)
-    g.model("delivery-truck", 14.5, 8, 90, 1, 0.03, KEY)
-    g.model("delivery-truck", 20.4, 8, 90, 1, 0.03, KEY)
-    parking(g, 2, 2, 11.5, 7, 0.7)
-    for x, y in ((1.3, 9), (1.3, 12), (22.8, 1.6), (34.8, 1.6)):
+    parking(g, 2, 7.8, 12.4, 12.6, 0.7)
+    for x, y in ((1.3, 14.5), (1.3, 18.5), (34.8, 18)):
         tree(g, x, y, 5.6)
-    yard_edge(g, 3, 3, (13, 22))
+    yard_edge(g, 3, 3)
 
 
 @item(3, 3)
 def printer(g, k):
     """Drukarnia: jasna hala z pasem okien, biuro ze szkła, role papieru i palety gotowych książek."""
     lot(g, 3, 3, "asphalt")
+    driveway(g, 3)
     white, fr = mat("seam", "#e9e6de", 1.1), flat("#39434a", 0.4)
     b = (2.6, 15, 33.4, 33.4)
 
@@ -293,9 +293,81 @@ def printer(g, k):
     for i in range(2):
         reel(g, 18.75 + i * 2.7, 11.6, 2.2, 1.25, 2.4)
     bales(g, 26.4, 10.4, 3, 2, 2, "#c79a63")
-    g.model("delivery-truck", 24.4, 5.6, 0, 1, 0.03, KEY)
-    g.model("delivery-truck", 31, 5.6, 0, 1, 0.03, KEY)
-    parking(g, 2, 1.4, 18, 6.4, 0.75)
-    for x, y in ((20, 2), (34.8, 2), (1.3, 9), (1.3, 13)):
+    for x, y in ((1.5, 9), (1.5, 13), (34.8, 9)):
         tree(g, x, y, 5.6)
-    yard_edge(g, 3, 3, (20, 33))
+    yard_edge(g, 3, 3)
+
+
+@item(2, 2)
+def sportshop(g, k):
+    """Sklep sportowy: łukowy dach, ścianka wspinaczkowa, a przed wejściem kajaki, namiot i hulajnogi."""
+    lot(g, 2, 2, "pave")
+    b = (2, 9, 22.2, 22.4)
+    white, fr = mat("seam", "#eef0ee", 1.2), flat("#2f383d", 0.4)
+
+    def side(W):
+        if W.side in "SE":
+            n = max(3, round(W.w / 3.2))
+            for i in range(n):
+                W.pane(W.w * i / n, 0.2, W.w * (i + 1) / n, 5.6, 0.12, fr, 1, 2, mat("glass", "#5d8696", 2))
+        else:
+            W.quad(0, 0, W.w, 5.6, white)
+        W.slab(0, 5.6, W.w, 7.4, 0.35, key())
+    walls(g, b, 0, side)
+    n, x0, x1 = 16, b[0] - 0.4, b[2] + 0.4
+    arc = [(x0 + (x1 - x0) * i / n, 7.4 + 3.6 * math.sin(math.pi * i / n)) for i in range(n + 1)]
+    roof = mat("seam", "#4f7f8f", 0.8)
+    for (xa, za), (xb, zb) in zip(arc, arc[1:]):
+        g.quad([(xa, b[1] - 0.8, za), (xb, b[1] - 0.8, zb), (xb, b[3] + 0.4, zb), (xa, b[3] + 0.4, za)], roof)
+        for y in (b[1], b[3]):
+            g.quad([(xa, y, 7.4), (xb, y, 7.4), (xb, y, zb), (xa, y, za)], mat("glass", "#5d8696", 2) if y == b[1] else white)
+        g.beam((xa, b[1] - 0.8, za), (xb, b[1] - 0.8, zb), 0.3, key())
+    sign(Wall(g, b, "S"), 5.2, 5.2, 15, 7.9, 0.8)
+    g.box(18.2, 7.2, 0, 22, 9, 12.4, flat("#d9c39a", 0.8))  # ścianka wspinaczkowa
+    for i in range(34):
+        u, z = g.r.uniform(18.5, 21.7), g.r.uniform(0.6, 12)
+        g.box(u - 0.17, 7.0, z - 0.14, u + 0.17, 7.2, z + 0.14, flat(g.r.choice(["#d8463a", "#2f7fc0", "#f0bd2e", "#48a860"]), 0.5))
+        v, z = g.r.uniform(7.4, 8.8), g.r.uniform(0.6, 12)
+        g.box(22, v - 0.17, z - 0.14, 22.2, v + 0.17, z + 0.14, flat(g.r.choice(["#d8463a", "#2f7fc0", "#f0bd2e", "#48a860"]), 0.5))
+    for i, c in enumerate(("#e0a526", "#c8322b", "#2a7f9e")):
+        g.model("lake-kayak", 3.4 + i * 1.7, 4.4, 0, 1.5, 0.35, c)
+    for y in (3.2, 5.8):
+        g.box(2.4, y - 0.12, 0, 8, y + 0.12, 0.4, mat("wood", "#8a6238"))
+    g.box(9.6, 1.4, 0, 14.8, 6.6, 0.08, mat("grass", "#6f9a48"))
+    g.model("canvas-ridge-tent", 12.2, 4, 20, 1.45, 0.06, KEY)
+    for i in range(4):
+        g.model("scooter", 16.4 + i * 1.2, 3, 80, 1.7, 0, ["#3d8b57", "#c8322b", "#e0a526", "#2a7f9e"][i])
+    for x in (15.8, 22.6):
+        tree(g, x, 5.4 if x < 20 else 1.6, 4.8)
+
+
+@item(3, 3)
+def sportworks(g, k):
+    """Fabryka sprzętu sportowego: hala z szedowym dachem, regał z kajakami i plac prób."""
+    lot(g, 3, 3, "asphalt")
+    driveway(g, 3)
+    wall = mat("seam", "#dfe5e2", 1.0)
+    b = (2.6, 17, 33.4, 33.4)
+    hall(g, b, 8, wall, mat("seam", "#4f7f8f", 0.6), "saw")
+    Wall(g, b, "S").slab(0, 6.9, 30.8, 7.8, 0.14, key())
+    Wall(g, b, "E").slab(0, 6.9, 16.4, 7.8, 0.14, key())
+    o = (2.6, 9, 12, 17)
+    walls(g, o, 0, lambda W: W.curtain(0, 7.6, mat("curtain", "#2b5260", "#b8d6de"), flat("#39434a", 0.4), 3.7, 1.6, 0.15))
+    flat_roof(g, o, 7.6, wall, 0.6)
+    sign(Wall(g, o, "S"), 1.0, 5.2, 8.4, 7.4, 0.35)
+    c = ["#e0a526", "#c8322b", "#2a7f9e", "#3d8b57"]
+    for x in (15, 21.4):  # regał z kajakami
+        for y in (10.4, 14.2):
+            g.box(x - 0.12, y - 0.12, 0, x + 0.12, y + 0.12, 4.6, flat("#3a4046", 0.5))
+        for z in (0.5, 1.9, 3.3):
+            g.box(x - 0.1, 10.4, z - 0.14, x + 0.1, 14.2, z, flat("#dd7f26", 0.5))
+    for i in range(9):
+        g.model("lake-kayak", 18.2, 11 + (i % 3) * 1.35, 90, 1.7, (0.5, 1.9, 3.3)[i // 3], c[(i * 3 + i // 3) % 4])
+    g.box(24.2, 8.4, 0, 34, 16, 0.08, mat("grass", "#6f9a48"))
+    g.model("dome-tent", 27, 13, 0, 1.25, 0.06, KEY)
+    g.model("canvas-ridge-tent", 31.4, 12.2, 15, 1.15, 0.06, KEY)
+    for i in range(4):
+        g.model("scooter", 25.4 + i * 1.2, 9.4, 80, 1.6, 0.06, c[i])
+    for x, y in ((34.6, 8.6), (1.4, 8.6), (1.4, 15)):
+        tree(g, x, y, 5.2)
+    yard_edge(g, 3, 3)

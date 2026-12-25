@@ -45,7 +45,7 @@ FRAME = 0  # klatka ruchu, którą właśnie rysuje przedmiot z animacją
 
 
 class Kit(Mesh):
-    """Każdy kolejny klocek jest o włos większy, żeby stykające się ściany nie migotały."""
+    """Każdy kolejny klocek jest o włos większy, żeby stykające się ściany nie migotały; co 24 od nowa, bo na półkach są ich setki."""
     n = 0
 
     def __init__(self, seed=0):
@@ -54,7 +54,7 @@ class Kit(Mesh):
 
     def box(self, x0, y0, z0, x1, y1, z1, *a):
         self.n += 1
-        e = self.n * 0.00025
+        e = self.n % 24 * 0.00025
         super().box(x0 - e, y0 - e, z0, x1 + e, y1 + e, z1 + e, *a)
 
 
@@ -86,6 +86,8 @@ def glow(c, power=1.6):
 FILLS = {"": 1, ".half": 0.5, ".empty": 0}  # końcówka nazwy obrazka: ile towaru leży na półkach
 for _n, (_w, _d, _fn) in {**SHELVES, **store.STORE}.items():
     for _k, _q in FILLS.items():
+        if "~" in _n and not _q:
+            continue  # pusta półka wygląda tak samo jak w pierwszym zestawie
         ITEMS[_n + _k], FRAMES[_n + _k] = (_w, _d, lambda g, fn=_fn, q=_q: fn(g, q)), 1
 for _n, (_w, _d, _fn) in {**PLAIN, **store.PLAIN}.items():
     ITEMS[_n], FRAMES[_n] = (_w, _d, _fn), 1
