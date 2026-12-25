@@ -4,6 +4,7 @@ python pack_inside.py <katalog z renderem> <game/public/assets>
 """
 import json
 import os
+import re
 import sys
 
 import numpy as np
@@ -27,8 +28,9 @@ def clean(img, low=26):
 
 
 COWS = ("milking", "feeder", "rack_milk", "cow", "yard_trough")
+STOCK = re.compile(r"(rack|pallet)_\d")  # zwykłe regały i palety stoją też na zapleczu sklepów
 WORKS = ("rack_", "pallet", "lift_sheet")
-FARM = ("yard_", "field_", "harvester", "tractor", "farmer", "floor_grass", "floor_dirt", "floor_cobble")
+FARM = ("slab", "load_", "yard_", "field_", "harvester", "tractor", "farmer", "floor_grass", "floor_dirt", "floor_cobble")
 SHOP = ("bread", "milk_", "greens", "spuds", "soap", "toys", "tools", "bikes", "tv", "agd", "furniture", "checkout", "desk", "trolleys", "cart_sheet", "guest", "clerk", "seller")
 MALL = ("mall_",)
 HALL = ("wall", "floor", "rack", "plant", "vending", "poster", "lounge")
@@ -36,6 +38,8 @@ HALL = ("wall", "floor", "rack", "plant", "vending", "poster", "lounge")
 
 def group(name):
     """Do czego należy obrazek: gra pobiera i trzyma w pamięci tylko grupy potrzebne w danym budynku."""
+    if STOCK.match(name):
+        return "hall"
     for g, heads in (("mall", MALL), ("cows", COWS), ("works", WORKS), ("farm", FARM), ("cars", ("car_",)), ("shop", SHOP), ("hall", HALL)):
         if name.startswith(heads):
             return g

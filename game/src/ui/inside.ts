@@ -349,7 +349,7 @@ export class Inside {
     const effect = (k: ItemKind) => {
       const { charm, crew } = ITEMS[k];
       if (charm) return `${shop ? 'klienci' : 'zapał załogi'} +${pct1(shop ? charm : charm * 0.4)}`;
-      if (k === 'rack') return 'magazyn +20 t';
+      if (k === 'rack' || k === 'slab') return 'magazyn +20 t';
       if (k === 'pallet') return 'magazyn +5 t';
       if (isShelf(k)) return 'więcej towaru i klientów';
       return k === 'checkout' ? 'krótsza kolejka' : `${many(crew, 'pracownik', 'pracowników', 'pracowników')}`;
@@ -359,7 +359,7 @@ export class Inside {
     const swatches = (what: 'floor' | 'wall') => `<div class="styles">${this.styles().filter((s) => s.what === what).map((s) => `<button data-in="${what}" data-a="${s.style}" aria-pressed="${(this.trial[what] ?? room[what]) === s.style}"><b>${s.name}</b><small>${room[what] === s.style ? 'teraz' : zl(s.price)}</small></button>`).join('')}</div>`;
     const bad = st.blocked.filter(Boolean).length;
     const farm = sim.type(id) === 'farm';
-    const hint = farm ? 'na podwórzu. Z każdym ciągnikiem praca na polach idzie szybciej' : isYard(sim.type(id)) ? 'w oborze. Z każdym stanowiskiem udojowym jest więcej mleka' : shop ? 'w sali' : 'w hali. Maszyna pracuje na tej linii, na której odcinku stoi, a z tyłu jest magazyn';
+    const hint = farm ? 'na podwórzu. Zbiory z pól trafiają na płyty magazynowe' : isYard(sim.type(id)) ? 'w oborze. Z każdym stanowiskiem udojowym jest więcej mleka' : shop ? 'w sali. Regały i palety z zapasem stoją na zapleczu' : 'w hali. Maszyna pracuje na tej linii, na której odcinku stoi, a z tyłu jest magazyn';
     return `${shop ? '' : this.on.lines(id)}<p class="hint">Wybierz przedmiot i wskaż mu miejsce. To, co już stoi, możesz przestawić, obrócić albo sprzedać: kliknij je ${hint}.</p>
       ${bad ? `<p class="warn">${many(bad, 'przedmiot jest zastawiony', 'przedmioty są zastawione', 'przedmiotów jest zastawionych')} i nie działa. Zostaw przejście od wejścia.</p>` : ''}
       <div class="items">${list.filter((k) => !isDecor(k)).map(card).join('')}</div>
@@ -375,6 +375,7 @@ export class Inside {
     const have = sim.staff(id);
     return `<h3 class="first">Pracownicy</h3>
       <div class="stepper"><button data-in="staff" data-a="-1" aria-label="Zwolnij jedną osobę" ${have > 0 ? '' : 'disabled'}>${ICONS.minus}</button><b>${have} <small>z ${need} potrzebnych</small></b><button data-in="staff" data-a="1" aria-label="Zatrudnij jedną osobę" ${have < need ? '' : 'disabled'}>${ICONS.plus}</button></div>
+      ${sim.def(id).pull ? '<p class="hint">Pierwszy pracownik obsługuje kasę, drugi wykłada towar z zaplecza. Każdy poziom daje jeszcze jedną osobę.</p>' : sim.type(id) === 'farm' ? '<p class="hint">Jedna osoba nosi zbiory na płytę, a każde pole ma swojego pracownika z ciągnikiem.</p>' : ''}
       ${st.staff === null ? '<p class="hint">Pełna obsada: gdy dostawisz sprzęt, potrzebni ludzie przyjdą sami.</p>' : '<button class="second" data-in="staff" data-a="full">Zatrudniaj zawsze tylu, ilu trzeba</button>'}
       <h3>Pensja ${live(() => zl(st.wage), 'num')}</h3>
       <input type="range" data-wage min="${WAGE_RANGE[0]}" max="${WAGE_RANGE[1]}" step="100" value="${st.wage}" aria-label="Pensja miesięczna na osobę">
@@ -393,7 +394,7 @@ export class Inside {
     if (def.recipe) {
       return `${money}<h3>Produkcja</h3>${def.recipes!.map(({ out }, k) => `<div class="stock"><span>${swatch(out)}${PRODUCTS[out].name}</span>${live(() => `${sim.unitRate(id, k).toFixed(1).replace('.', ',')} t dziennie`, 'num')}${bar(() => st.runs[k]!, 'work')}</div>`).join('')}
         <p class="hint">${live(() => `Wykorzystanie mocy: ${pct(st.running)}.`)}</p>
-        <dl><dt>Maszyny</dt><dd>${s.machines}</dd><dt>Tempo pracy załogi</dt><dd>${live(() => pct(sim.service(id)))}</dd></dl>`;
+        <dl>${s.machines ? `<dt>Maszyny</dt><dd>${s.machines}</dd>` : ''}<dt>Tempo pracy załogi</dt><dd>${live(() => pct(sim.service(id)))}</dd></dl>`;
     }
     const goods = def.accepts as Retail[];
     return `${money}<h3>Sprzedaż miesięcznie</h3><table><tr><th></th><th>Ilość</th><th>Przychód</th><th>Udział w mieście</th></tr>${goods.map((p) => `<tr><td>${swatch(p as Product)}${PRODUCTS[p].name}</td><td>${live(() => tons((st.sales[p] ?? 0) * DAYS_PER_MONTH))}</td><td>${live(() => zl((st.sales[p] ?? 0) * DAYS_PER_MONTH * sim.priceOf(id, p) * (1 + sim.adBoost(city, ME))))}</td><td>${live(() => pct(sim.share(city, p, ME)))}</td></tr>`).join('')}</table>

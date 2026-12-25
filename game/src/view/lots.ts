@@ -35,6 +35,7 @@ interface Truck {
   back: Path; // od miejsca, w którym zawraca, do postoju; jedzie nią tyłem
   out: Path | null;
   join: number; // w którym miejscu trasy wyjazd łączy się z drogą
+  road?: { path: Path; end: string }; // trasa, na którą wyjeżdża
 }
 
 class Lot {
@@ -240,7 +241,10 @@ export class Lots {
       const p = this.spot(t);
       this.leave(slot);
       // stoi już u celu albo jest w drodze: rysunek dogania go od miejsca, w którym włączył się do ruchu
-      if (t.join) this.chase.add(sim, v, p, t.join);
+      if (!t.join || !t.road) return;
+      // gdy w symulacji zaczął już następny odcinek, najpierw dojeżdża tym, na który wyjechał
+      if (sim.path(v) === t.road.path) this.chase.add(sim, v, p, t.join);
+      else this.chase.follow(v.id, t.road.path, t.join, t.road.end);
     }
   }
 
@@ -249,6 +253,7 @@ export class Lots {
     const { gate, lane, round, at } = lot;
     const pts: Point[] = [[gate - 1.4 - slot.side * round, lane], [gate - 1.4, lane], [gate - 1.4, 0]].map((p) => at(p as Point));
     const path = sim.path(v);
+    t.road = { path, end: v.leg[1] };
     const [a, b] = [path.at(0), path.at(6.5)];
     const [gx, gy] = [(lot.place.gate[0] + 0.5) * TILE, (lot.place.gate[1] + 0.5) * TILE];
     t.join = Math.hypot(a.x - gx, a.y - gy) < TILE && path.length > 12 ? 6.5 : 0;

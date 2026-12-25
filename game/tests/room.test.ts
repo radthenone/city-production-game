@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defOf } from '../src/sim/config';
-import { catalogue, extend, findPlace, fits, FITS, footprint, layout, MACHINES, rebuild, standard, statsOf, tradeOf, typeOf, type Fit, type Room } from '../src/sim/room';
+import { BACK, catalogue, extend, findPlace, fits, FITS, footprint, isStore, layout, MACHINES, rebuild, renew, standard, statsOf, tradeOf, typeOf, type Fit, type Room } from '../src/sim/room';
 import type { Works } from '../src/world/catalog';
 
 const types = FITS;
@@ -21,7 +21,8 @@ describe('wnętrza', () => {
       const s = statsOf(r);
       expect(s.blocked.some(Boolean)).toBe(false);
       r.items.forEach((i, k) => expect(fits(r, i, k)).toBe(true));
-      if (type in MACHINES) expect(s.machines).toBe(statsOf(layout(type, 1)).machines * (type === 'farm' || type === 'dairy' ? 1 : level) + (type === 'farm' || type === 'dairy' ? level - 1 : 0));
+      if (type === 'farm') expect(r.items.filter((i) => i.kind === 'slab').length).toBe(level);
+      else if (type in MACHINES) expect(s.machines).toBe(statsOf(layout(type, 1)).machines * (type === 'dairy' ? 1 : level) + (type === 'dairy' ? level - 1 : 0));
       else {
         for (const p of accepts(type)) expect(s.shelves[p as 'bread']).toBeGreaterThan(0);
         expect(s.checkouts * 6).toBeGreaterThanOrEqual(s.stands);
@@ -62,8 +63,31 @@ describe('wnętrza', () => {
 
   it('załoga odpowiada wielkości punktu', () => {
     expect(standard('kiosk', 1).crew).toBe(2);
-    expect(standard('supermarket', 1).crew).toBeGreaterThan(standard('unit:play', 1).crew);
+    for (const type of ['farm', ...FITS.filter((f) => !(f in MACHINES))] as Fit[]) for (const level of [1, 2, 3]) expect(standard(type, level).crew).toBe(level + 1);
     expect(standard('carplant', 1).crew).toBe(6);
     expect(Object.keys(MACHINES).every((t) => standard(t as Works, 1).crew > 0)).toBe(true);
+  });
+
+  it.each(types.filter((f) => layout(f, 1).gap !== undefined))('%s: zaplecze mieści regały, a sala towar i kasy', (type) => {
+    for (const level of [1, 2, 3]) {
+      const r = layout(type, level);
+      expect(r.items.filter((i) => i.kind === 'rack').length).toBeGreaterThanOrEqual(level + 1);
+      for (const i of r.items) expect(isStore(i.kind) ? i.y < BACK - 1 : i.y >= BACK).toBe(true);
+      expect(findPlace(r, 'rack')?.y ?? 0).toBeLessThan(BACK - 1);
+    }
+    expect(fits(layout(type, 1), { kind: 'plant', x: layout(type, 1).gap!, y: BACK, turn: 0 })).toBe(false);
+  });
+
+  it('dawny sklep dostaje zaplecze, a farma płytę; ustawienie gracza zostaje', () => {
+    const shop: Room = { w: 8, d: 6, floor: 'firm', wall: 'wood', items: [{ kind: 'bread', x: 0, y: 0, turn: 0 }, { kind: 'rack', x: 2, y: 0, turn: 0 }, { kind: 'checkout', x: 4, y: 3, turn: 0 }] };
+    const now = renew('kiosk', 1, shop);
+    expect([now.room.d, now.room.floor, now.room.wall, now.refund]).toEqual([6 + BACK, 'firm', 'wood', 0]);
+    expect(now.room.items).toContainEqual({ kind: 'bread', x: 0, y: BACK, turn: 0 });
+    expect(now.room.items.filter((i) => i.kind === 'rack').length).toBe(3);
+    expect(statsOf(now.room).blocked.some(Boolean)).toBe(false);
+    const yard = { w: 11, d: 7, floor: 'cobble', wall: 'wood', items: [0, 1, 2].map((k) => ({ kind: 'tractor', x: k * 3, y: 0, turn: 0 })) } as unknown as Room;
+    const farm = renew('farm', 1, yard);
+    expect(farm.refund).toBe(14_000);
+    expect(farm.room.items.map((i) => i.kind)).toEqual(['slab']);
   });
 });

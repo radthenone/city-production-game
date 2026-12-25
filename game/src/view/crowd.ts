@@ -204,7 +204,7 @@ export class Crowd {
       }
     }
     const crew = this.people.filter((p) => !p.guest);
-    const staff = sim.staff(id);
+    const staff = type === 'farm' ? 0 : sim.staff(id); // na farmie ludzi prowadzi yard.ts
     const sheets = type === 'carshop' ? ['seller1', 'seller2'] : def.pull ? ['clerk1', 'clerk2'] : RURAL.includes(type) ? ['farmer1', 'farmer2'] : ['worker1', 'worker2'];
     while (crew.length < staff) {
       const p = this.person(sheets[crew.length % 2]!, false);
@@ -212,7 +212,8 @@ export class Crowd {
       this.people.push(p);
     }
     for (const p of crew.slice(staff)) p.leaving = true;
-    const posts = def.pull ? tills.map((k) => [k, 0] as const) : this.kinds((i) => isMachine(i.kind)).flatMap((k) => Array.from({ length: ITEMS[room.items[k]!.kind].crew }, (_, n) => [k, n] as const));
+    // w sklepie na zmianę: kasjer, wykładacz, kasjer; przy pozostałych kasach klienci kasują się sami
+    const posts = def.pull ? tills.slice(0, type === 'carshop' ? 1 : Math.ceil(staff / 2)).map((k) => [k, 0] as const) : this.kinds((i) => isMachine(i.kind)).flatMap((k) => Array.from({ length: ITEMS[room.items[k]!.kind].crew }, (_, n) => [k, n] as const));
     crew.slice(0, staff).forEach((p, n) => {
       const [post, slot] = posts[n] ?? [-1, 0];
       if (post === p.post && slot === p.slot) return;
