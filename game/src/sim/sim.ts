@@ -1,7 +1,7 @@
 // Symulacja gospodarki i transportu wielu firm. Nie zna WebGL ani DOM, więc da się ją testować.
 import {
-  ADS, AD_DAYS, BOX, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, COLORS, DAY_SECONDS, DAYS_PER_MONTH, IMPORT_MARKUP, IMPORTS, LEVELS, LEVELS_AI, LOAD_SPEED, LOAN_MAX, LOAN_RATE, LOAN_STEP, LOCAL_PULL,
-  FACELIFT, WAGONS_MAX, CARGO, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SELL_BACK, SITES, isService, START_MONEY, TEST_MONEY, LINES, REACH, UNITS, SOW_DAYS, defOf, VEHICLES, WORKS_STORE, type Difficulty, type Product, type Recipe, type Retail, type SiteDef, type VehicleKind, UNIT_TRADES, tradesOf, type Trade,
+  ADS, AD_DAYS, BOX, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, COLORS, DAY_SECONDS, DAYS_PER_MONTH, IMPORT_MARKUP, IMPORTS, MAKERS, LEVELS, LEVELS_AI, LOAD_SPEED, LOAN_MAX, LOAN_RATE, LOAN_STEP, LOCAL_PULL,
+  FACELIFT, WAGONS_MAX, CARGO, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SELL_BACK, SITES, isService, START_MONEY, TEST_MONEY, LINES, REACH, UNITS, SOW_DAYS, defOf, topLevel, VEHICLES, WORKS_STORE, type Difficulty, type Product, type Recipe, type Retail, type SiteDef, type VehicleKind, UNIT_TRADES, tradesOf, type Trade,
 } from './config';
 import { CITIES, isHq, isHub, MALL_UNITS, spread, type Hub, type SiteType, type Works } from '../world/catalog';
 import type { City, MapData, Place, Spot } from '../world/gen';
@@ -118,7 +118,7 @@ export interface News {
   text: string;
 }
 export interface State {
-  version: 17;
+  version: 18;
   world: number; // numer świata: z niego powstaje cała mapa
   layout: number; // układ świata z chwili założenia gry (LAYOUT w gen.ts)
   day: number;
@@ -178,6 +178,17 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
   const cash = START_MONEY * LEVELS_AI[f.difficulty].money;
   // konkurenci mają już małe biura w różnych miastach; gracz wybiera miejsce sam
   const homes = map.cities.map((c) => c.id).sort((a, b) => map.cities[b]!.radius - map.cities[a]!.radius);
+  const port = map.places.find((p) => p.id === 'port')!.gate;
+  const byPort = (id: number) => Math.hypot(map.cities[id]!.x - port[0], map.cities[id]!.y - port[1]);
+  /** W dużym kraju firma, która zaczyna od surowca z importu, szuka większego miasta blisko portu. */
+  const settle = (r: (typeof RIVALS)[number], i: number): number => {
+    const { type, line } = MAKERS[r.focus[0]!];
+    if (homes.length <= 12 || !['steel', 'plastic'].some((q) => q in defOf(type, line).recipe!.in)) return homes[i]!;
+    const [best] = homes.filter((id, k) => k >= i && map.cities[id]!.radius >= 12).sort((a, b) => byPort(a) - byPort(b));
+    homes.splice(homes.indexOf(best!), 1);
+    homes.splice(i, 0, best!);
+    return best!;
+  };
   const office = (city: number) => map.places.filter((p) => p.type === 'hq' && p.city === city)[1]!.id;
   const company = (id: number, name: string, color: string, logo: string, home: number, focus: Retail[] | null): Company => ({
     id, name, color, logo, home, hq: home < 0 ? null : office(home), ai: focus ? { focus: [...focus], next: 1 + id * 2 } : null, money: focus ? cash : f.rich || f.lesson ? TEST_MONEY : START_MONEY, loan: 0,
@@ -187,7 +198,7 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
   const companies = [company(ME, f.name, f.color, f.logo, -1, null)];
   for (let i = 0; i < Math.min(f.rivals, RIVALS.length); i++) {
     const r = RIVALS[(first + i) % RIVALS.length]!;
-    companies.push(company(i + 1, r.name, colors[i]!, r.logo, homes[i]!, r.focus));
+    companies.push(company(i + 1, r.name, colors[i]!, r.logo, settle(r, i), r.focus));
   }
   const sites: Record<string, SiteState> = {};
   for (const p of map.places) {
@@ -195,7 +206,7 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
     sites[p.id] = blank(p, owner);
   }
   return {
-    version: 17, world: map.seed, layout: map.layout, day: 0, difficulty: f.difficulty, companies,
+    version: 18, world: map.seed, layout: map.layout, day: 0, difficulty: f.difficulty, companies,
     cities: map.cities.map((c) => ({ population: CITIES[c.kind].population, coming: 0, local: perRetail((p) => RETAIL[p].ref), served: perRetail(() => 0) })),
     sites, vehicles: [], trains: [], ads: [], orders: [], abroad: {}, nextId: 1, exportMod: Object.fromEntries(PRODUCT_IDS.map((p) => [p, 1])) as Record<Product, number>,
     goals: f.rich || f.lesson ? ['worth'] : [], lesson: f.lesson ? 0 : null, news: [], seed: map.seed ^ 0x5bd1e995,
@@ -256,7 +267,7 @@ export function upgradeSave(s: State): State {
   // dawniej punkt mógł wysyłać towar wszędzie: dostaje poziom, który pozwala obsłużyć dotychczasowe trasy
   if (s.version < 9) for (const [id, st] of Object.entries(s.sites)) {
     const to = new Set(s.vehicles.filter((v) => v.from === id && v.owner === st.owner).map((v) => v.to));
-    if (st.owner >= 0 && id !== 'port' && id !== 'airport') st.level = Math.max(st.level, Math.min(LEVELS.length, to.size));
+    if (st.owner >= 0 && id !== 'port' && id !== 'airport') st.level = Math.max(st.level, Math.min(3, to.size));
   }
   // przed wersją 11 zakład był jedną halą bez magazynu, a mleczarnia nie miała pastwisk
   if (s.version < 11) for (const [id, st] of Object.entries(s.sites)) {
@@ -290,8 +301,12 @@ export function upgradeSave(s: State): State {
     st.room = room;
     if (st.owner >= 0) s.companies[st.owner]!.money += refund;
   }
-  if (s.version < 17) for (const v of s.vehicles) v.halt ??= -1;
-  return Object.assign(s, { version: 17, layout: s.layout ?? 1, lesson: s.lesson ?? null });
+  // przed wersją 17 najwyższy był poziom trzeci, więc brakuje miejsca na dalsze linie
+  for (const st of Object.values(s.sites)) for (const [list, blank] of [[st.lines, 0], [st.sown, 0], [st.runs, 0], [st.models, '']] as [(number | string)[], number | string][]) {
+    while (list.length < UNITS) list.push(blank);
+  }
+  if (s.version < 18) for (const v of s.vehicles) v.halt ??= -1;
+  return Object.assign(s, { version: 18, layout: s.layout ?? 1, lesson: s.lesson ?? null });
 }
 
 export interface Goal {
@@ -713,7 +728,7 @@ export class Sim {
 
   upgradePrice(id: string): number | null {
     const { level } = this.site(id);
-    return level >= LEVELS.length || this.def(id).price === 0 ? null : Math.round(this.def(id).price * 0.7 * level);
+    return level >= topLevel(this.type(id)) || this.def(id).price === 0 ? null : Math.round(this.def(id).price * 0.7 * level);
   }
 
   exportPrice(p: Product): number {
@@ -1323,14 +1338,18 @@ export class Sim {
   }
 
   private turn = 0;
+  /** Stan punktów w kolejności `map.places`, bez szukania każdego po nazwie. */
+  private held: { sites: State['sites'] | null; list: SiteState[] } = { sites: null, list: [] };
   private substep(dt: number): void {
     const s = this.state;
     const days = dt / DAY_SECONDS;
     const month = Math.floor(s.day / DAYS_PER_MONTH);
     const today = Math.floor(s.day);
-    for (const p of this.map.places) {
-      const st = s.sites[p.id]!;
+    if (this.held.sites !== s.sites) this.held = { sites: s.sites, list: this.map.places.map((p) => s.sites[p.id]!) };
+    const { list } = this.held;
+    for (const [i, st] of list.entries()) {
       if (st.owner < 0) continue;
+      const p = this.map.places[i]!;
       if (st.build && s.day >= st.build.until) this.finish(p.id);
       if (!isHq(p.type)) this.produce(p.id, days);
       const cost = this.upkeep(p.id) * days;
@@ -1356,7 +1375,7 @@ export class Sim {
     if (Math.floor(s.day / DAYS_PER_MONTH) > month) this.closeMonth();
     if (s.goals.length === GOALS.length) return;
     this.owned = s.companies.map(() => []);
-    for (const p of this.map.places) if (!isHq(p.type) && s.sites[p.id]!.owner >= 0) this.owned[s.sites[p.id]!.owner]!.push(p);
+    for (const [i, st] of list.entries()) if (st.owner >= 0 && !isHq(this.map.places[i]!.type)) this.owned[st.owner]!.push(this.map.places[i]!);
     for (const g of GOALS) {
       if (s.goals.includes(g.id) || !g.done(this)) continue;
       s.goals.push(g.id);

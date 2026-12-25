@@ -6,7 +6,7 @@ import { troubles } from '../src/sim/trouble';
 import type { SiteType, Works } from '../src/world/catalog';
 import { generate } from '../src/world/gen';
 
-const map = generate(12);
+const map = generate(12, 2); // mniejsza mapa wystarcza do zasad i liczy się szybciej
 const day = DAY_SECONDS;
 let sim: Sim;
 const goodsIn = (v: Vehicle[]) => v.reduce((a, q) => a + q.cargo, 0);
@@ -53,8 +53,9 @@ describe('każdy towar na każdą półkę', () => {
       send(from, shop, p);
     }
     sim.step(90 * day);
-    const { sells } = sim.def(shop);
-    const sold = sells!.filter((p) => !((sim.site(shop).sales[p] ?? 0) > 0));
+    const { sells, makes } = sim.def(shop);
+    // hala z jedną linią ma na sprzedaż tylko to, co ta linia robi
+    const sold = sells!.filter((p) => (!makes || makes.includes(p)) && !((sim.site(shop).sales[p] ?? 0) > 0));
     expect(sold).toEqual([]);
   });
 

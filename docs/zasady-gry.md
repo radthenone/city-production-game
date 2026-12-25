@@ -15,7 +15,7 @@ Wszystkie liczby są w `game/src/sim/config.ts`. Tu jest opis tego, co z nich wy
 
 ## Punkty: poziomy, pola i linie
 
-- Każdy punkt ma trzy poziomy. Od poziomu zależy zasięg samochodów (`REACH`), a nie liczba odbiorców. Port, lotnisko i pociągi nie mają ograniczenia.
+- Zakłady przemysłowe rosną do poziomu 6, a farmy, sklepy, restauracje i hotele do 3 (`topLevel`). Od poziomu zależy zasięg samochodów (`REACH`), a nie liczba odbiorców. Zasięg kończy się na poziomie 3, wyższe dają już tylko wydajność. Port, lotnisko i pociągi nie mają ograniczenia.
 - Farma ma tyle kwadratowych pól, ile wynosi poziom. Na każdym polu rośnie osobna uprawa, a zmiana uprawy kosztuje i trzeba poczekać 25 dni na plony.
 - Zakład ma tyle linii, ile wynosi poziom. Każda linia ma własne maszyny i może robić inny produkt (`LINES`). Maszyna pracuje na tej linii, na której odcinku hali stoi. Każdy poziom dokłada halę produkcyjną i magazynową, więc na poziomie 2 są dwie i dwie.
 - Farma mleczna ma na każdym poziomie jedno pastwisko i stado oraz kolejną część obory. Tempo zależy od liczby stanowisk udojowych, a karmidła podnoszą zapał.
@@ -35,6 +35,8 @@ Wszystkie liczby są w `game/src/sim/config.ts`. Tu jest opis tego, co z nich wy
 - Towar przyjeżdża na zaplecze nawet wtedy, gdy półki nie ma albo jest zastawiona. Sprzedaje się tylko z dostępnej półki.
 - Samochody sprzedają tylko salony. Sklep bez towaru ma puste półki i nie sprzedaje.
 - Drewno idzie też do papierni, a papier do drukarni, która robi książki, gry planszowe i artykuły papiernicze. Sprzedaje je księgarnia.
+- Zakład spożywczy robi chipsy z ziemniaków, napoje z warzyw i plastiku oraz słodycze ze zboża i mleka prosto z farm, więc pakowanie nie jest potrzebne. Kosmetyki to trzecia linia zakładu chemicznego. Towar idzie do supermarketów, kiosków, sklepów w centrum i drogerii.
+- Hala budowlana (`buildhall`) robi płytki, deski podłogowe i dachówkę. Ma przepis i jednocześnie `pull`, więc ludzie kupują w niej na miejscu, a reszta jedzie do sklepów budowlanych i portu.
 - Fabryka sprzętu sportowego robi hulajnogi, skutery, sprzęt do ćwiczeń, kajaki i namioty. Sprzedaje je sklep sportowy. Sklep z zabawkami ma zabawki, gry i rowery.
 
 ## Usługi

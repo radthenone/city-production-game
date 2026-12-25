@@ -5,6 +5,8 @@ import { follow, followAll, lanePath, TILE, type Cell, type Path, type Pose } fr
 export const ROAD_LANE = 1.8;
 export const RAIL_LANE = 2.3;
 const ALL_DIRECT = 12; // do tylu miast pociąg jeździ między każdą parą bez przesiadki
+/** Tyle metrów jazdy warto nadłożyć, żeby nie czekać na następny pociąg. */
+const CHANGE = 3500;
 const LINES_MAX = 14;
 
 /** Przystanek na linii: miasto i droga od początku linii. */
@@ -114,20 +116,38 @@ export class Network {
     }));
   }
 
+  private direct: Float64Array | null = null;
+  /** Najkrótsza jazda jednym pociągiem między miastami w metrach; Infinity, gdy trzeba się przesiąść. */
+  ride(a: number, b: number): number {
+    const n = this.map.cities.length;
+    if (!this.direct) {
+      this.direct = new Float64Array(n * n).fill(Infinity);
+      for (const { ways } of this.lines) for (const { stops } of ways) stops.forEach((p, i) => {
+        for (const q of stops.slice(i + 1)) this.direct![p.city * n + q.city] = Math.min(this.direct![p.city * n + q.city]!, q.s - p.s);
+      });
+    }
+    return this.direct[a * n + b]!;
+  }
+
   private readonly rides = new Map<number, number[]>();
-  /** Dokąd jechać pociągiem z miasta a, żeby dostać się do b: od razu do b albo do miasta, w którym trzeba się przesiąść. */
+  /** Dokąd jechać pociągiem z miasta a, żeby jak najszybciej dostać się do b: od razu do b albo do miasta, w którym trzeba się przesiąść. */
   hop(a: number, b: number): number {
     let to = this.rides.get(b);
     if (!to) {
-      // od celu wstecz: każde miasto pamięta, dokąd z niego jechać
-      to = this.map.cities.map(() => -1);
+      // od celu wstecz (Dijkstra): każde miasto pamięta, dokąd z niego jechać
+      const n = this.map.cities.length;
+      to = Array.from({ length: n }, () => -1);
+      const far = to.map(() => Infinity);
+      const open = new Set(to.keys());
       to[b] = b;
-      const queue = [b];
-      for (const c of queue) for (const { ways } of this.lines) for (const { stops } of ways) {
-        const k = stops.reduce((last, q, i) => (q.city === c ? i : last), -1);
-        for (let i = 0; i < k; i++) if (to[stops[i]!.city]! < 0) {
-          to[stops[i]!.city] = c;
-          queue.push(stops[i]!.city);
+      far[b] = 0;
+      while (open.size) {
+        let c = -1;
+        for (const i of open) if (c < 0 || far[i]! < far[c]!) c = i;
+        open.delete(c);
+        for (const i of open) {
+          const d = far[c]! + this.ride(i, c) + (c === b ? 0 : CHANGE);
+          if (d < far[i]!) [far[i], to[i]] = [d, c];
         }
       }
       this.rides.set(b, to);

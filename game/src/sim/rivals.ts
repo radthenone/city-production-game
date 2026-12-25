@@ -226,9 +226,12 @@ function expand(sim: Sim, c: Company): boolean {
   return false;
 }
 
+/** Sklep, do którego można dowieźć towar; hala budowlana sprzedaje tylko to, co sama zrobi. */
+const buys = (sim: Sim, id: string, p: Retail) => !!sim.def(id).sells?.includes(p) && sim.def(id).accepts.includes(p);
+
 function bestShop(sim: Sim, c: Company, p: Retail, from: string): string | undefined {
   return sim.map.places
-    .filter((q) => sim.site(q.id).owner < 0 && sim.isOpen(q.id) && sim.def(q.id).sells?.includes(p) && sim.def(q.id).price < c.money && sim.inReach(from, q.id))
+    .filter((q) => sim.site(q.id).owner < 0 && sim.isOpen(q.id) && buys(sim, q.id, p) && sim.def(q.id).price < c.money && sim.inReach(from, q.id))
     .map((q) => {
       const rivals = sim.retailIn(q.city).reduce((a, id) => a + (sim.site(id).owner >= 0 && sim.def(id).sells?.includes(p) ? sim.pull(id, p) : 0), 0);
       const pull = sim.def(q.id).pull!;
@@ -263,10 +266,12 @@ function chain(sim: Sim, c: Company): void {
 function design(sim: Sim, c: Company, product: Retail): Plan | null {
   const plan: Plan = { buy: [], lines: {}, legs: [], cost: 0, broken: false };
   const home = c.hq!;
-  const free = (type: Works, near: string) =>
+  const imported = (q: Product) => c.money < 500_000 && (q === 'steel' || q === 'plastic');
+  // fabryka na surowiec z importu ma stać w rozsądnej odległości od portu, bo w dużym kraju dowóz trwa tygodniami
+  const free = (type: Works, near: string, port: boolean) =>
     sim.map.places
       .filter((q) => q.type === type && !plan.buy.includes(q.id) && sim.isOpen(q.id) && sim.site(q.id).owner < 0)
-      .sort((a, b) => sim.far(near, a.id) - sim.far(near, b.id))[0]?.id;
+      .sort((a, b) => sim.far(near, a.id) - sim.far(near, b.id) + (port ? sim.far('port', a.id) - sim.far('port', b.id) : 0))[0]?.id;
   const add = (id: string) => {
     if (sim.site(id).owner === c.id || plan.buy.includes(id)) return;
     plan.buy.push(id);
@@ -281,14 +286,14 @@ function design(sim: Sim, c: Company, product: Retail): Plan | null {
   };
   const build = (p: Product, near: string): string | null => {
     const { type, line } = MAKERS[p];
-    const id = free(type, near);
+    const needs = Object.keys(defOf(type, line).recipe!.in) as Product[];
+    const id = free(type, near, needs.some(imported));
     if (!id) return null;
     add(id);
     plan.lines[id] = line;
-    for (const q of Object.keys(defOf(type, line).recipe!.in) as Product[]) {
+    for (const q of needs) {
       // gdy własna kopalnia za droga albo zajęta, surowiec płynie z importu
-      const cheap = c.money < 500_000 && IMPORTS.includes(q) && (q === 'steel' || q === 'plastic');
-      const src = cheap ? null : build(q, id);
+      const src = imported(q) ? null : build(q, id);
       if (src) leg(src, id, q);
       else if (IMPORTS.includes(q)) leg('port', id, q);
       else return null;
@@ -299,7 +304,7 @@ function design(sim: Sim, c: Company, product: Retail): Plan | null {
   if (!factory) return null;
   // usługa sprzedaje się na miejscu
   if (isService(product)) return plan;
-  const shop = sim.sitesOf(c.id).find((q) => sim.def(q.id).sells?.includes(product))?.id ?? bestShop(sim, c, product, factory);
+  const shop = sim.sitesOf(c.id).find((q) => buys(sim, q.id, product))?.id ?? bestShop(sim, c, product, factory);
   if (!shop) return null;
   add(shop);
   leg(factory, shop, product);

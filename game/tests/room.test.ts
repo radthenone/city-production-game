@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { defOf } from '../src/sim/config';
-import { BACK, catalogue, extend, findPlace, fits, FITS, footprint, isStore, layout, MACHINES, rebuild, renew, standard, statsOf, tradeOf, typeOf, type Fit, type Room } from '../src/sim/room';
+import { BACK, catalogue, extend, findPlace, fits, FITS, footprint, hasHalls, isStore, layout, MACHINES, rebuild, renew, standard, statsOf, tradeOf, typeOf, type Fit, type Room } from '../src/sim/room';
 import { isService, type SiteType, type Works } from '../src/world/catalog';
 
 const types = FITS;
@@ -16,7 +16,7 @@ export const draw = (r: Room) => {
 
 describe('wnętrza', () => {
   it.each(types)('%s: całe wyposażenie jest na miejscu i da się do niego dojść na każdym poziomie', (type) => {
-    for (const level of [1, 2, 3]) {
+    for (const level of hasHalls(type as SiteType) ? [1, 2, 3, 4, 5, 6] : [1, 2, 3]) {
       const r = layout(type, level);
       const s = statsOf(r);
       expect(s.blocked.some(Boolean)).toBe(false);

@@ -6,7 +6,7 @@ import { Crowd } from '../src/view/crowd';
 import type { SiteType } from '../src/world/catalog';
 import { generate } from '../src/world/gen';
 
-const map = generate(12);
+const map = generate(12, 2); // mniejsza mapa wystarcza do zasad i liczy się szybciej
 const DT = 1 / 30;
 
 function hall(type: SiteType, level: number, full: boolean): Crowd {
