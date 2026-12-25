@@ -88,7 +88,16 @@ Wszystkie liczby są w `game/src/sim/config.ts`. Tu jest opis tego, co z nich wy
 
 ## Konkurenci
 
-- Do pięciu firm. Kupują, wożą, sprzedają i bankrutują według tych samych zasad co gracz (`rivals.ts`), także projektują modele i prowadzą usługi. Ostatniego sklepu nie sprzedają, gdy brakuje im pieniędzy. Ich punkty można odkupić.
+- Do pięciu firm. Kupują, wożą, sprzedają i bankrutują według tych samych zasad co gracz (`rivals.ts`), także projektują modele i prowadzą usługi. Ostatniego sklepu nie sprzedają, gdy brakuje im pieniędzy.
+
+## Licytacje i odkupywanie punktów
+
+Zasady są w `sim/market.ts`, okno w `ui/auction.ts`.
+
+- Punkt konkurenta można kupić od ręki za cenę właściciela (`askingPrice`) albo zaproponować mniej. Właściciel zgadza się, schodzi z ceny albo się obraża. Po trzech próbach nie rozmawia przez 60 dni.
+- Licytacja trwa 30 dni, a po każdej ofercie zostaje co najmniej 6 dni na przebicie. Kwotę wpłaca się od razu, a przebity dostaje ją z powrotem. Punktu pod młotkiem nie da się kupić od ręki.
+- Konkurenci wystawiają słabe sklepy ze stratą i fabryki, z których nic nie jeździ. Zakład w łańcuchu zawsze ma stratę, bo zarabia sklep, więc strata zakładu nie jest powodem do sprzedaży. Licytują głównie punkty ze swojej branży i nie wydają na to więcej niż część gotówki.
+- Gracz też może wystawić swój punkt. Czasem konkurent sam proponuje kupno punktu gracza, a gracz ma 45 dni na odpowiedź.
 
 ## Rodzaje gry
 

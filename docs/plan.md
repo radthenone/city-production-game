@@ -16,13 +16,14 @@ Każda część to osobny PR i nowa wersja do zagrania. Po skończeniu przenieś
 - Chipsy, napoje, słodycze i kosmetyki, hala i sklep z materiałami budowlanymi, zakłady do poziomu 6.
 - Duży świat: 720 na 720 pól, 109 miast, setki farm, zakłady na wsi, kolej z przesiadkami.
 - Hodowla świń, bydła i owiec, ubojnie, zakłady mięsne, włókiennicze i odzieżowe, sklepy z mięsem i ubraniami.
+- Licytacje punktów, targowanie się o punkty konkurentów i ich oferty na punkty gracza.
 - Autostrady z koniczynami, węzłami, mostami, ruchem i billboardami.
 
 ## Dalej, w tej kolejności
 
 1. **Układ sklepów** bardziej prawdziwy: rząd kas przy wejściu, równe alejki, pełne ściany.
 2. **Branże jak w Capitalism.** Dalsze: osobne części elektroniczne, leki, biżuteria i inne.
-3. **Handel jak w Capitalism.** Mały sklep wystawia półki. Supermarket może się wyspecjalizować (meble, budowlany, spożywczy, odzież). Licytacje punktów wystawionych przez konkurentów i oferty wykupu, na które mogą się zgodzić.
+3. **Handel jak w Capitalism.** Mały sklep wystawia półki. Supermarket może się wyspecjalizować (meble, budowlany, spożywczy, odzież).
 4. **Żywsze i bogatsze miasta.** Statki na jeziorach, plaże, molo, główna ulica, hotele, luksusowe centrum, kina, teatr, parki, place, zabytki, atrakcje. Miasta portowe bardziej przemysłowe. Każde ma się czymś wyróżniać, a nazwy zostają losowe.
 
 ## Pomysły do wyboru

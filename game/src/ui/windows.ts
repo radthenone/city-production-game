@@ -1,4 +1,6 @@
 // Duże okna menu firmy: przegląd punktów, finanse, konkurencja, rynek, towary, transport, cele i pomoc.
+import { asking } from '../sim/market';
+import { auctionWindow, marketKey } from './auction';
 import { ADS, AD_DAYS, AD_KINDS, HQ, CITY_ROLE, DAYS_PER_MONTH, IMPORTS, LINES, LOAN_MAX, LOAN_STEP, MAKERS, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SITES, VEHICLES, defOf, isService, type Product, type Retail } from '../sim/config';
 import { GOALS, ME, total, type Company, type Ledger, type Sim } from '../sim/sim';
 import { ordersOf, type Deal } from '../sim/trade';
@@ -14,11 +16,12 @@ const byInterest = (sim: Sim) => {
   return [...sim.map.cities].sort((a, b) => Number(mine.has(b.id)) - Number(mine.has(a.id)));
 };
 
-export type Tab = 'firm' | 'money' | 'rivals' | 'market' | 'goods' | 'transport' | 'trade' | 'projects' | 'ads' | 'goals' | 'help';
+export type Tab = 'firm' | 'money' | 'rivals' | 'auctions' | 'market' | 'goods' | 'transport' | 'trade' | 'projects' | 'ads' | 'goals' | 'help';
 export const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'firm', name: 'Firma', icon: ICONS.firm },
   { id: 'money', name: 'Finanse', icon: ICONS.money },
   { id: 'rivals', name: 'Konkurencja', icon: ICONS.rivals },
+  { id: 'auctions', name: 'Licytacje', icon: ICONS.hammer },
   { id: 'market', name: 'Rynek', icon: ICONS.market },
   { id: 'goods', name: 'Towary', icon: ICONS.goods },
   { id: 'transport', name: 'Transport', icon: ICONS.truck },
@@ -61,6 +64,7 @@ export function windowOf(sim: Sim, c: Choice, n: Names): { key: string; html: ()
     case 'firm': return { key: own, html: () => firmWindow(sim, n) };
     case 'money': return { key: `${month}|${sim.me.loan}|${sim.me.money > 0}`, html: () => moneyWindow(sim) };
     case 'rivals': return { key: `${c.company}|${month}|${sim.changes}|${Math.floor(sim.me.money / 20_000)}|${s.news.length ? s.news.at(-1)!.day : 0}`, html: () => (c.company < 0 ? rivalsWindow(sim) : companyWindow(sim, sim.company(c.company), n)) };
+    case 'auctions': return { key: `${sim.changes}|${month}|${marketKey(sim)}`, html: () => auctionWindow(sim, n) };
     case 'market': return { key: `${c.city}|${sim.changes}|${Math.floor(s.day / 5)}`, html: () => marketWindow(sim, c.city) };
     case 'goods': return { key: String(sim.changes), html: () => goodsWindow(sim) };
     case 'transport': return { key: own, html: () => transportWindow(sim, n) };
@@ -142,12 +146,12 @@ const ago = (days: number) => (days < 1.5 ? 'dzisiaj' : `${Math.round(days)} dni
 
 function companyWindow(sim: Sim, c: Company, n: Names): string {
   const about = RIVALS.find((r) => r.name === c.name)?.text ?? '';
-  const sites = sim.sitesOf(c.id).sort((a, b) => sim.askingPrice(a.id) - sim.askingPrice(b.id));
+  const sites = sim.sitesOf(c.id).sort((a, b) => asking(sim, a.id) - asking(sim, b.id));
   return `<button class="link" data-do="company" data-a="-1">Wróć do rankingu</button>
     <div class="who">${badge(c)}<div><h2>${esc(c.name)}</h2><p>${c.id === ME ? 'To Twoja firma.' : about} ${c.hq ? `${HQ[sim.hqLevel(c.id) - 1]!.name} w mieście ${sim.map.cities[c.home]!.name}.` : ''}</p></div></div>
     <div class="tiles"><div><b>${live(() => short(sim.worth(c.id)))}</b><small>wartość firmy</small></div><div><b>${live(() => short(total(c.lastMonth)))}</b><small>zysk w zeszłym miesiącu</small></div><div><b>${sites.length}</b><small>punkty</small></div></div>
     <div class="cols"><div><h3>Punkty</h3>${sites.length ? `<table class="grid"><tr><th>Punkt</th><th>${c.id === ME ? 'Wartość' : 'Odda za'}</th><th></th></tr>${sites.map((p) => {
-      const price = c.id === ME ? sim.value(p.id) : sim.askingPrice(p.id);
+      const price = c.id === ME ? sim.value(p.id) : asking(sim, p.id);
       return `<tr><td>${go(p.id, n.site(p.id))}</td><td>${short(price)}</td><td>${c.id === ME ? '' : `<button class="small" data-do="offer" data-a="${p.id}" ${sim.me.money >= price ? '' : 'disabled'}>Kup</button>`}</td></tr>`;
     }).join('')}</table>` : '<p class="hint">Ta firma nie ma teraz żadnego punktu.</p>'}</div>
     <div><h3>Ostatnie ruchy</h3>${news(sim, (q) => q === c.id)}</div></div>`;

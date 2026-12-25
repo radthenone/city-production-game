@@ -8,6 +8,7 @@ import type { City, MapData, Place, Spot } from '../world/gen';
 import { TILE, type Path, type Pose } from '../world/route';
 import { Network } from './network';
 import { baseOf, designDays, DESIGNS_MAX, draftPrice, firstDesigns, FORMS, isDesigned, NAME_MAX, PLAIN, specOf, tasteOf, validDraft, type Design, type Designed, type Draft, type Spec } from './projects';
+import { auctionOf, callOff, leave, marketDay, marketMonth, type Auction, type Proposal, type Talk } from './market';
 import { think } from './rivals';
 import { fill, freeBoxes, hubOf, tradeDay, type Order } from './trade';
 import { nextTrain, partsOf, pathOf, runTrains, startTrains, type Train } from './trains';
@@ -118,7 +119,7 @@ export interface News {
   text: string;
 }
 export interface State {
-  version: 18;
+  version: 19;
   world: number; // numer świata: z niego powstaje cała mapa
   layout: number; // układ świata z chwili założenia gry (LAYOUT w gen.ts)
   day: number;
@@ -130,6 +131,10 @@ export interface State {
   trains: Train[]; // powstają z linii kolejowych, gdy lista jest pusta
   ads: Ad[];
   orders: Order[];
+  auctions: Auction[];
+  /** Rozmowy gracza o punktach konkurentów i ich oferty na punkty gracza (`market.ts`). */
+  talks: Record<string, Talk>;
+  proposals: Proposal[];
   /** Tony z ostatnich zleceń u partnerów; im więcej, tym gorsza cena. */
   abroad: Record<string, number>;
   nextId: number;
@@ -208,9 +213,9 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
     sites[p.id] = blank(p, owner);
   }
   return {
-    version: 18, world: map.seed, layout: map.layout, day: 0, difficulty: f.difficulty, companies,
+    version: 19, world: map.seed, layout: map.layout, day: 0, difficulty: f.difficulty, companies,
     cities: map.cities.map((c) => ({ population: CITIES[c.kind].population, coming: 0, local: perRetail((p) => RETAIL[p].ref), served: perRetail(() => 0) })),
-    sites, vehicles: [], trains: [], ads: [], orders: [], abroad: {}, nextId: 1, exportMod: Object.fromEntries(PRODUCT_IDS.map((p) => [p, 1])) as Record<Product, number>,
+    sites, vehicles: [], trains: [], ads: [], orders: [], auctions: [], talks: {}, proposals: [], abroad: {}, nextId: 1, exportMod: Object.fromEntries(PRODUCT_IDS.map((p) => [p, 1])) as Record<Product, number>,
     goals: f.rich || f.lesson ? ['worth'] : [], lesson: f.lesson ? 0 : null, news: [], seed: map.seed ^ 0x5bd1e995,
   };
 }
@@ -319,7 +324,8 @@ export function upgradeSave(s: State): State {
     while (list.length < UNITS) list.push(blank);
   }
   if (s.version < 18) for (const v of s.vehicles) v.halt ??= -1;
-  return Object.assign(s, { version: 18, layout: s.layout ?? 1, lesson: s.lesson ?? null });
+  if (s.version < 19) Object.assign(s, { auctions: [], talks: {}, proposals: [] });
+  return Object.assign(s, { version: 19, layout: s.layout ?? 1, lesson: s.lesson ?? null });
 }
 
 export interface Goal {
@@ -795,6 +801,7 @@ export class Sim {
     let sum = c.money - c.loan;
     for (const p of this.sitesOf(who)) sum += this.value(p.id) * 0.8;
     if (c.hq) sum += this.hqValue(c.hq) * 0.8;
+    for (const a of this.state.auctions) if (a.leader === who) sum += a.bid;
     for (const v of this.state.vehicles) if (v.owner === who) sum += VEHICLES[v.kind].price * v.count * SELL_BACK;
     return Math.round(sum + c.boxes * BOX.price * SELL_BACK);
   }
@@ -1185,10 +1192,10 @@ export class Sim {
 
   /** Większa liczba punktów wymaga większej centrali. */
   hasRoom(who: number): boolean {
-    return this.sitesOf(who).length < this.siteLimit(who);
+    return this.sitesOf(who).length + this.state.auctions.filter((a) => a.leader === who).length < this.siteLimit(who);
   }
 
-  private slot(who: number): boolean {
+  slot(who: number): boolean {
     if (this.hasRoom(who)) return true;
     if (who === ME) this.notices.push({ text: this.me.hq ? `Twoja centrala obsłuży najwyżej ${this.siteLimit(who)} punktów. Najpierw ją rozbuduj.` : 'Najpierw kup centralę firmy.', tone: 'bad' });
     return false;
@@ -1207,23 +1214,32 @@ export class Sim {
   }
 
   /** Odkupienie punktu od konkurenta; jego pojazdy z tym punktem na trasie idą do sprzedaży. */
-  takeOver(id: string, who = ME): boolean {
-    const st = this.site(id);
-    const seller = st.owner;
-    const price = this.askingPrice(id);
-    if (seller < 0 || seller === who || seller === ME || isHq(this.type(id)) || !this.slot(who) || !this.spend(who, price, 'invest')) return false;
+  takeOver(id: string, who = ME, price = this.askingPrice(id)): boolean {
+    const seller = this.site(id).owner;
+    if (seller < 0 || seller === who || seller === ME || isHq(this.type(id)) || auctionOf(this, id) || !this.slot(who) || !this.spend(who, price, 'invest')) return false;
     this.book(seller, 'invest', price);
-    this.dropRoutes(id, seller);
-    // projekty zostają u sprzedawcy, a zapas idzie dalej jako zwykły towar
-    Object.assign(st, { owner: who, kinds: {}, models: trio('') });
-    this.changes++;
+    this.hand(id, who);
     this.report(who, `odkupuje od firmy ${this.company(seller).name}: ${this.name(id)}`);
     return true;
+  }
+
+  /** Punkt przechodzi z firmy do firmy. Projekty zostają u sprzedawcy, a zapas idzie dalej jako zwykły towar. */
+  hand(id: string, to: number): void {
+    const st = this.site(id);
+    this.dropRoutes(id, st.owner);
+    Object.assign(st, { owner: to, kinds: {}, models: trio('') });
+    delete this.state.talks[id];
+    this.state.proposals = this.state.proposals.filter((q) => q.id !== id);
+    this.changes++;
   }
 
   sellSite(id: string, who = ME): boolean {
     const st = this.site(id);
     if (st.owner !== who || this.def(id).price === 0) return false;
+    if (who === ME && (auctionOf(this, id)?.bids ?? 0) > 0) {
+      this.notices.push({ text: 'Ten punkt jest licytowany i ma już ofertę.', tone: 'bad' });
+      return false;
+    }
     this.dropRoutes(id, who);
     this.book(who, 'invest', this.value(id) * SELL_BACK);
     this.free(id);
@@ -1232,6 +1248,8 @@ export class Sim {
   }
 
   private free(id: string): void {
+    callOff(this, id);
+    delete this.state.talks[id];
     Object.assign(this.site(id), { owner: -1, ...wild(id) });
     this.rooms.delete(id);
     this.changes++;
@@ -1384,8 +1402,14 @@ export class Sim {
       c.ai.next = s.day + LEVELS_AI[s.difficulty].pace * (0.7 + 0.6 * this.random());
       think(this, c);
     }
-    if (Math.floor(s.day) > today) this.cityWorks();
-    if (Math.floor(s.day / DAYS_PER_MONTH) > month) this.closeMonth();
+    if (Math.floor(s.day) > today) {
+      this.cityWorks();
+      marketDay(this);
+    }
+    if (Math.floor(s.day / DAYS_PER_MONTH) > month) {
+      this.closeMonth();
+      marketMonth(this);
+    }
     if (s.goals.length === GOALS.length) return;
     this.owned = s.companies.map(() => []);
     for (const [i, st] of list.entries()) if (st.owner >= 0 && !isHq(this.map.places[i]!.type)) this.owned[st.owner]!.push(this.map.places[i]!);
@@ -1624,6 +1648,7 @@ export class Sim {
     c.boxes = 0;
     this.state.orders = this.state.orders.filter((o) => o.owner !== c.id);
     this.dropAds((a) => a.owner === c.id);
+    leave(this, c.id);
   }
 
   random(): number {

@@ -13,6 +13,8 @@ import { CITIES, isHq, isHub, isService, type SiteType, type Works } from '../wo
 import { hasRoom, isYard, WAGE } from '../sim/room';
 import { troubles } from '../sim/trouble';
 import { giveUp, hubOf, place as sign, wayOf, type Deal, type Way } from '../sim/trade';
+import { asking, auctionOf, talkOf } from '../sim/market';
+import { auctionAct, auctionBox, putUpBox, talkBox } from './auction';
 import { adjust, hubBox, NEW_DEAL, suggest } from './trade';
 import { Inside } from './inside';
 import { blankDraft, editDraft, produceAll } from './projects';
@@ -210,7 +212,12 @@ export class Hud {
       }
       case 'offer': {
         const from = sim.company(sim.site(a).owner).name;
-        if (sim.takeOver(a)) this.toast({ text: `${from} sprzedaje Ci punkt: ${this.name(a)}`, tone: 'good' });
+        if (sim.takeOver(a, ME, asking(sim, a))) this.toast({ text: `${from} sprzedaje Ci punkt: ${this.name(a)}`, tone: 'good' });
+        break;
+      }
+      case 'bid': case 'propose': case 'putUp': case 'answer': {
+        const said = auctionAct(sim, what, a);
+        if (said) this.toast(said);
         break;
       }
       case 'sellSite': {
@@ -434,7 +441,7 @@ export class Hud {
         color = c.color;
         state = 'own';
         const bad = owner === ME && troubles(sim, id).length > 0;
-        html = `<b>${logo(c.logo)}<i>${def.name}</i></b><small>${esc(c.name)}</small>${bad ? '<em title="Coś tu nie działa, kliknij">!</em>' : ''}`;
+        html = `<b>${logo(c.logo)}<i>${def.name}</i></b><small>${esc(c.name)}</small>${bad ? '<em title="Coś tu nie działa, kliknij">!</em>' : ''}${auctionOf(sim, id) ? `<em class="lot" title="Licytacja">${ICONS.hammer}</em>` : ''}`;
       } else {
         state = def.price === 0 ? 'public' : 'sale';
         const units = p.type === 'mall' ? this.units(id) : [];
@@ -604,10 +611,11 @@ export class Hud {
     const here = sim.state.vehicles.filter((v) => v.owner === ME && (v.from === id || v.to === id));
     const afford = (n: number) => me.money >= n;
     const up = sim.upgradePrice(id);
-    const ask = st.owner > 0 ? sim.askingPrice(id) : 0;
+    const ask = st.owner > 0 ? asking(sim, id) : 0;
+    const lot = auctionOf(sim, id);
     const bad = mine ? troubles(sim, id) : [];
     const { host } = sim.place(id);
-    const key = ['site', id, st.trade, bad.join(), mine ? this.held(id).join() + sim.leftovers(id).join() : '', sim.changes, st.level, !!st.build, sim.isOpen(id), sim.hasRoom(ME), here.map((v) => v.id).join(), afford(def.price), afford(ask), Math.round(ask / 5000), up !== null && afford(up), isHub(type) && sim.hubGoods(type).join(), ...[0, 1, 2].map((k) => sim.linePrice(id, k)), hasRoom(type) ? sim.stats(id).lines.join() : 0, me.money >= (LINES[type as Works]?.price ?? 0), this.quit, VEHICLE_KINDS.map((k) => afford(VEHICLES[k].price)).join(), this.selling].join('|');
+    const key = ['site', id, lot ? `${lot.bid}/${Math.floor(me.money / 5000)}` : '', talkOf(sim, id)?.tries, st.trade, bad.join(), mine ? this.held(id).join() + sim.leftovers(id).join() : '', sim.changes, st.level, !!st.build, sim.isOpen(id), sim.hasRoom(ME), here.map((v) => v.id).join(), afford(def.price), afford(ask), Math.round(ask / 5000), up !== null && afford(up), isHub(type) && sim.hubGoods(type).join(), ...[0, 1, 2].map((k) => sim.linePrice(id, k)), hasRoom(type) ? sim.stats(id).lines.join() : 0, me.money >= (LINES[type as Works]?.price ?? 0), this.quit, VEHICLE_KINDS.map((k) => afford(VEHICLES[k].price)).join(), this.selling].join('|');
     this.setPanel(key, () => {
       const owner = st.owner < 0 ? null : sim.company(st.owner);
       let h = this.head(sim.place(id).sprite, def.name, def.text, owner?.color);
@@ -631,13 +639,14 @@ export class Hud {
       if (!mine) {
         const price = owner ? ask : def.price;
         if (host && !owner) h += `<h3>Co tu sprzedawać?</h3>${this.trades(id)}`;
-        h += `<dl>${owner ? `<dt>Wartość punktu</dt><dd>${zl(sim.value(id))}</dd>` : ''}<dt>${owner ? 'Właściciel odda za' : 'Cena zakupu'}</dt><dd>${zl(price)}</dd><dt>Utrzymanie</dt><dd>${zl(def.upkeep * DAYS_PER_MONTH)} miesięcznie</dd><dt>Pensje załogi (${sim.crew(id)})</dt><dd>${zl(sim.crew(id) * WAGE)} miesięcznie</dd></dl>
+        h += `<dl>${owner ? `<dt>Wartość punktu</dt><dd>${zl(sim.value(id))}</dd>` : ''}${lot ? '' : `<dt>${owner ? 'Właściciel odda za' : 'Cena zakupu'}</dt><dd>${zl(price)}</dd>`}<dt>Utrzymanie</dt><dd>${zl(def.upkeep * DAYS_PER_MONTH)} miesięcznie</dd><dt>Pensje załogi (${sim.crew(id)})</dt><dd>${zl(sim.crew(id) * WAGE)} miesięcznie</dd></dl>
           ${sim.hasRoom(ME) ? '' : `<p class="hint">Twoja centrala obsługuje najwyżej ${sim.siteLimit(ME)} punktów.</p><button class="second" data-do="site" data-a="${me.hq}">Rozbuduj centralę</button>`}
-          <button class="go" data-do="${owner ? 'offer' : 'buy'}" data-a="${id}" ${afford(price) && sim.hasRoom(ME) ? '' : 'disabled'}>${afford(price) ? `${owner ? 'Odkup' : 'Kup'} za ${zl(price)}` : `Brakuje ${zl(price - me.money)}`}</button>`;
+          ${lot ? auctionBox(sim, id) : `<button class="go" data-do="${owner ? 'offer' : 'buy'}" data-a="${id}" ${afford(price) && sim.hasRoom(ME) ? '' : 'disabled'}>${afford(price) ? `${owner ? 'Odkup' : 'Kup'} za ${zl(price)}` : `Brakuje ${zl(price - me.money)}`}</button>${owner ? talkBox(sim, id) : ''}`}`;
         if (owner && def.pull) h += `<h3>Ceny w tym sklepie</h3><dl>${def.sells!.map((p) => `<dt>${PRODUCTS[p].name}</dt><dd>${live(() => ((st.stock[p] ?? 0) > 0.1 ? zl(sim.priceOf(id, p)) : 'brak towaru'))}</dd>`).join('')}</dl>`;
         else if (def.pull) h += this.marketTable(city.id, def.sells);
         return `${h}</div>`;
       }
+      h += auctionBox(sim, id);
       if (bad.length) h += `<ul class="warn">${bad.map((t) => `<li>${t}</li>`).join('')}</ul>`;
       if (hasRoom(type)) h += `<button class="go" data-do="inside" data-a="${id}">${type === 'farm' ? 'Podwórze i pole' : isYard(type) ? 'Obora i pastwiska' : 'Wejdź do środka'}</button>`;
       h += `<dl><dt>Wynik w tym miesiącu</dt><dd>${live(() => signed(st.month))}</dd><dt>W poprzednim</dt><dd>${live(() => signed(st.last))}</dd></dl>`;
@@ -649,6 +658,7 @@ export class Hud {
       if (st.build) h += `<h3>Rozbudowa ${live(() => pct(1 - (st.build ? st.build.until - sim.state.day : 0) / UPGRADE_DAYS), 'num')}</h3>${bar(() => 1 - (st.build ? st.build.until - sim.state.day : 0) / UPGRADE_DAYS, 'work')}`;
       else if (up !== null) h += `<button class="second" data-do="upgrade" data-a="${id}" ${afford(up) ? '' : 'disabled'}>${def.recipe ? `Rozbuduj: ${sim.rate(id, st.level + 1).toFixed(1).replace('.', ',')} t dziennie ${type === 'farm' ? `, ${st.level === 1 ? 'drugie' : 'trzecie'} pole` : type === 'packer' ? '' : `, ${NTH[st.level]} linia`}${isService(type) || !REACH[st.level] ? '' : ` i dostawy do ${km(REACH[st.level]!)}`}` : 'Powiększ sklep, przyjdzie więcej klientów,'} za ${zl(up)}</button>`;
       if (host) h += `<h3>Zmiana branży</h3>${this.trades(id)}<p class="hint">Kosztuje ${zl(sim.tradePrice(id))} razem z nowym wyposażeniem. Stary towar pójdzie na tani skup.</p>`;
+      if (!lot) h += putUpBox(sim, id);
       const back = zl(sim.value(id) * SELL_BACK);
       h += `<button class="plainer" data-do="sellSite" data-a="${id}">${this.selling === id ? `Na pewno sprzedać za ${back}? Kliknij jeszcze raz` : `Sprzedaj punkt za ${back}`}</button>`;
       return `${h}</div>`;

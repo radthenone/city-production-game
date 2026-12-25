@@ -12,7 +12,7 @@ Vite i TypeScript bez frameworka. Mapa to własny renderer WebGL 2, wnętrza to 
 | `game/src/sim/trouble.ts` | co w punkcie nie działa, pełnymi zdaniami |
 | `game/src/sim/tutorial.ts` | kroki samouczka i to, kiedy są zaliczone |
 | `game/src/sim/room.ts` | wyposażenie i układ wnętrz oraz co z nich wynika |
-| `game/src/sim/trains.ts`, `trade.ts`, `rivals.ts` | ogólne pociągi, handel zagraniczny, decyzje konkurentów |
+| `game/src/sim/trains.ts`, `trade.ts`, `market.ts`, `rivals.ts` | ogólne pociągi, handel zagraniczny, licytacje i odkupywanie punktów, decyzje konkurentów |
 | `game/src/view/scene.ts`, `gl.ts`, `town.ts` | co i w jakiej kolejności narysować na mapie, rosnące miasta |
 | `game/src/view/ambient.ts`, `fleet.ts`, `flight.ts`, `farm.ts` | ruch uliczny, przechodnie, statki, pojazdy firm, samolot, praca na polach |
 | `game/src/view/cranes.ts`, `freight.ts` | przeładunek: suwnice w porcie; hangary w barwach firm, ciężarówki pod rampami, tragarze i wózki w porcie, na lotnisku i stacjach |
@@ -36,7 +36,7 @@ Vite i TypeScript bez frameworka. Mapa to własny renderer WebGL 2, wnętrza to 
 
 ## Zapis
 
-- Stan jest w `localStorage` jako JSON, z polem `version`. Obecnie wersja 18. Tablice linii (`lines`, `sown`, `runs`, `models`) mają zawsze `UNITS` miejsc.
+- Stan jest w `localStorage` jako JSON, z polem `version`. Obecnie wersja 19. Tablice linii (`lines`, `sown`, `runs`, `models`) mają zawsze `UNITS` miejsc.
 - Do zapisu nie trafiają punkty, których nikt nie ruszył (`slim`); po wczytaniu dostają je z powrotem jako wolne.
 - Zmiana kształtu stanu: podnieś wersję i dopisz przejście ze starszych w `upgradeSave` (`sim.ts`) razem z testem.
 - W zapisie jest numer świata i układu (`world`, `layout`), a nie mapa, więc mapa musi dać się odtworzyć bez zmian.
