@@ -191,13 +191,13 @@ export class Freight {
     for (const v of sim.state.vehicles) {
       if (v.kind === 'wagon') continue;
       alive.set(v.id, v);
-      const end = this.lots.host(v.phase === 'loading' || v.phase === 'toPickup' ? v.from : v.to);
+      const end = this.lots.host(v.leg[1]);
       if (this.lots.known(end) && (v.phase === 'loading' || v.phase === 'unloading' || sim.path(v).length - v.s < 90)) {
         const l = coming.get(end);
         if (l) l.push(v);
         else coming.set(end, [v]);
       }
-      const id = v.phase === 'loading' ? v.from : v.phase === 'unloading' ? v.to : '';
+      const id = v.phase === 'loading' || v.phase === 'unloading' ? v.leg[1] : '';
       if (id !== 'port' && id !== 'airport') continue;
       const l = here.get(id);
       if (l) l.push(v);
@@ -270,7 +270,7 @@ export class Freight {
     } else if (t.stage === 'dock') {
       t.wait += dt * pace;
       const id = yard.place.id;
-      const busy = v && ((v.phase === 'loading' && v.from === id) || (v.phase === 'unloading' && v.to === id));
+      const busy = v && (v.phase === 'loading' || v.phase === 'unloading') && v.leg[1] === id;
       if (busy) t.loads = v.phase === 'loading';
       if (t.wait > t.stay && !busy && !yard.moving) t.stage = 'out';
     } else {

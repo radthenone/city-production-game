@@ -29,7 +29,7 @@ export class Chase {
   add(sim: Sim, v: Vehicle, from: { x: number; y: number }, s = 0): void {
     const path = sim.path(v);
     const q = path.at(s);
-    this.late.set(v.id, { path, s, dx: from.x - q.x, dy: from.y - q.y, end: v.phase === 'toDropoff' || v.phase === 'unloading' ? v.to : v.from });
+    this.late.set(v.id, { path, s, dx: from.x - q.x, dy: from.y - q.y, end: v.leg[1] });
   }
 
   /** Dalej jedzie starą trasą do punktu `end`. */

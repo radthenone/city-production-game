@@ -1,4 +1,5 @@
 // Ekran wnętrza: panel z wyposażeniem, towarem, załogą i wynikami oraz tryb budowy na podłodze sali.
+import { troubles } from '../sim/trouble';
 import { DAYS_PER_MONTH, PRODUCTS, SELL_BACK, type Product, type Retail } from '../sim/config';
 import { catalogue, findPlace, fits, FLOORS, floorsOf, hasHalls, isYard, STORE_DEPTH, footprint, hasRoom, isDecor, isShelf, ITEMS, WAGE, WAGE_RANGE, WALLS, type FloorStyle, type Item, type ItemKind, type Room, type Turn, type WallStyle } from '../sim/room';
 import { ME, type Sim } from '../sim/sim';
@@ -301,10 +302,11 @@ export class Inside {
     const st = sim.site(id);
     const list = catalogue(sim.fit(id), sim.def(id).accepts);
     const can = list.map((k) => (money >= ITEMS[k].price ? 1 : 0)).join('');
-    const key = [this.tab, id, this.version, st.level, !!st.build, this.selected, !!this.view, this.tab === 'items' ? `${can}${this.trial.floor}${this.trial.wall}${sim.def(id).pull ? '' : `${sim.changes}${[0, 1, 2].map((k) => sim.linePrice(id, k))}${money >= 10_000}`}` : '', this.tab === 'goods' ? sim.changes + sim.state.vehicles.length : ''].join('|');
+    const bad = this.tab === 'goods' || this.tab === 'items' ? troubles(sim, id) : [];
+    const key = [this.tab, id, this.version, bad.join(), st.level, !!st.build, this.selected, !!this.view, this.tab === 'items' ? `${can}${this.trial.floor}${this.trial.wall}${sim.def(id).pull ? '' : `${sim.changes}${[0, 1, 2].map((k) => sim.linePrice(id, k))}${money >= 10_000}`}` : '', this.tab === 'goods' ? sim.changes + sim.state.vehicles.length : ''].join('|');
     this.panel.set(key, () => `<div class="roomhead"><div><h2>${this.on.name(id)}</h2><p>${live(() => `Wynik w tym miesiącu: ${signed(st.month)}`)}</p></div><button class="exit" data-in="exit">${ICONS.close}<span>Na mapę</span></button></div>
       <div class="tabs" role="tablist">${TABS.map(([t, n]) => `<button role="tab" data-in="tab" data-a="${t}" aria-selected="${t === this.tab}">${n}</button>`).join('')}</div>
-      <div class="scroll">${this.tab === 'items' ? this.items(list) : this.tab === 'goods' ? this.on.goods(id) : this.tab === 'crew' ? this.crew() : this.result()}</div>`, force);
+      <div class="scroll">${bad.length ? `<ul class="warn">${bad.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}${this.tab === 'items' ? this.items(list) : this.tab === 'goods' ? this.on.goods(id) : this.tab === 'crew' ? this.crew() : this.result()}</div>`, force);
     this.toolbar(force);
   }
 

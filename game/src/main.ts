@@ -91,6 +91,23 @@ async function start(): Promise<void> {
   });
 
   let series = 0;
+  /** Odbiorcy towaru z zaznaczonego punktu albo pojazdu; na mapie dostają kolor firmy. */
+  let lit = new Map<string, number>();
+  let litKey = '';
+  const highlight = () => {
+    const s = hud.selection;
+    const v = s?.kind === 'vehicle' ? sim.vehicle(s.id) : undefined;
+    const from = founding ? '' : s?.kind === 'site' && (sim.usable(s.id, ME)) ? s.id : v?.owner === ME ? v.from : '';
+    const key = from && `${series}.${from}.${sim.changes}.${sim.site(from).level}`;
+    if (key === litKey) return;
+    litKey = key;
+    lit = new Map();
+    // lokal świeci razem ze swoim centrum; własne punkty mocniej niż te do kupienia
+    if (from) for (const id of sim.receivers(from)) {
+      const at = sim.place(id).host ?? id;
+      lit.set(at, Math.max(lit.get(at) ?? 0, sim.site(id).owner === ME ? 1.3 : 1.17));
+    }
+  };
   const owner = (id: string) => {
     const o = sim.site(id).owner;
     return o < 0 ? null : sim.company(o).color;
@@ -106,7 +123,9 @@ async function start(): Promise<void> {
       return { sprite: HQ[st.level - 1]!.sprite, turn: p.turn, color };
     }
     const stage = sim.stage(p.id);
-    return stage === 0 ? null : stage < 3 ? works(stage === 2) : { sprite: p.sprite, turn: p.turn, color };
+    if (stage === 0) return null;
+    if (stage < 3) return works(stage === 2);
+    return lit.has(p.id) ? { sprite: p.sprite, turn: p.turn, color: sim.me.color, wash: lit.get(p.id)! } : { sprite: p.sprite, turn: p.turn, color };
   };
   const adColor = (spot: string) => {
     const a = sim.ad(spot);
@@ -127,8 +146,9 @@ async function start(): Promise<void> {
   let mapped = -1;
   let mappedAt = 0;
   const rebuild = () => {
+    highlight();
     const now = performance.now();
-    const done = scene.refresh(now, sim.state.day, sim.state.cities.map((c) => c.population), `${series}.${sim.changes}.${phases()}`, look, adColor);
+    const done = scene.refresh(now, sim.state.day, sim.state.cities.map((c) => c.population), `${series}.${sim.changes}.${phases()}.${litKey}`, look, adColor);
     if (done.ground) renderer.ground.set(scene.ground.data, scene.ground.n);
     if (done.objects) renderer.shadows.set(scene.shadows.data, scene.shadows.n);
     if (mapped !== scene.version && now - mappedAt > 4000) {

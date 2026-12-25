@@ -7,8 +7,8 @@ export const HW = 96;
 export const HH = 48;
 /**
  * Liczb na jeden obrazek: x, y, szer., wys., u, v, szer. i wys. w atlasie, warstwa, krycie, jasność, kolor firmy (r, g, b) i tryb.
- * Tryb 0: zwykły obrazek, 1: elementy firmowe przemalowane na kolor firmy, 2: obrys w tym kolorze
- * (wtedy zamiast krycia i jasności: przesunięcie paska w obrazku i pełna szerokość obrazka).
+ * Tryb 0: zwykły obrazek, 1: elementy firmowe przemalowane na kolor firmy, od 1.1 do 1.5: do tego cały obrazek nim zabarwiony, 2: obrys w tym kolorze
+ * (dla obrysu zamiast krycia i jasności: przesunięcie paska w obrazku i pełna szerokość obrazka).
  */
 export const STRIDE = 15;
 
@@ -79,6 +79,11 @@ void main() {
     float top = max(p.r, p.b);
     float key = clamp((min(p.r, p.b) - p.g) / max(top, 0.01) / 0.476, 0.0, 1.0);
     c.rgb = clamp(p + key * top * (vTint.rgb * 1.15 - vec3(0.95, 0.476, 1.0)), 0.0, 1.0) * c.a;
+  }
+  if (vTint.a > 1.1) {
+    // punkt, do którego można stąd wozić: cały w kolorze firmy, ale ze swoim światłem i cieniem
+    float lum = dot(c.rgb, vec3(0.3, 0.59, 0.11));
+    c.rgb = mix(c.rgb, clamp(vTint.rgb * (0.35 * c.a + 1.15 * lum), 0.0, 1.0) * c.a, (vTint.a - 1.0) * 2.0);
   }
   o = vec4(c.rgb * vMisc.y, c.a) * vMisc.x;
 }`;

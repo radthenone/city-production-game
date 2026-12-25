@@ -5,7 +5,7 @@ Każda część to osobny PR i nowa wersja do zagrania. Po skończeniu przenieś
 ## Zrobione
 
 - Świat, miasta, drogi i kolej; firma, centrala, konkurenci, menu; wnętrza z trybem budowy; port, lotnisko, zlecenia zagraniczne; rosnące miasta, tramwaje, reklama.
-- Farmy z ludźmi i maszynami, mleczarnie, pakowalnie, liczba odbiorców zależna od poziomu.
+- Farmy z ludźmi i maszynami, mleczarnie, centra logistyczne, zasięg dostaw zależny od poziomu, pojazdy z przydziałem do sklepu.
 - Kwadratowe pola i linie produkcyjne według poziomu, nowe towary, wnętrza i ludzie zrobieni od nowa.
 - Dojazdy: ulica dochodzi do bramy, ciężarówki wjeżdżają na plac zakładu lub sklepu, stają do rozładunku, cofają i wyjeżdżają; reszta czeka w kolejce na drodze.
 - Przeładunek: suwnice, rampy z cofającymi ciężarówkami, tragarze, wózki widłowe i palety w kolorach firm.
