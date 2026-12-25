@@ -16,3 +16,4 @@
 - `npm run build` tworzy `game/dist`: same pliki statyczne, bez serwera.
 - `index.html` i nowe pliki `js` i `css` wgrywaj razem, bo mają w nazwach skróty treści. Stare usuń.
 - Ścieżki są względne, więc gra działa z dowolnego katalogu.
+- CI zapisuje `game/dist` jako artefakt `game-dist` na 7 dni, więc bez budowania u siebie: `gh run download <id> -n game-dist -D <katalog>`. Branch bez PR zbudujesz przez `gh workflow run ci.yml --ref <branch>` (działa, gdy ten wyzwalacz jest już w `main`).
