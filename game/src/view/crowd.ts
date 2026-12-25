@@ -47,13 +47,13 @@ export interface Person {
 }
 
 /** Kierunek patrzenia na przedmiot, gdy stoi się przed jego przodem. */
-const FACE: Record<Turn, number> = { 0: 6, 1: 4, 2: 2, 3: 0 };
+export const FACE: Record<Turn, number> = { 0: 6, 1: 4, 2: 2, 3: 0 };
 const RURAL = ['farm', 'dairy'];
-const GUESTS = 8;
+export const GUESTS = 8;
 const STRIDE = 1.5; // metrów na pełny cykl kroków
-const rnd = (a: number, b: number) => a + Math.random() * (b - a);
-const pickOne = <T>(list: readonly T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
-const near = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
+export const rnd = (a: number, b: number) => a + Math.random() * (b - a);
+export const pickOne = <T>(list: readonly T[]): T | undefined => list[Math.floor(Math.random() * list.length)];
+export const near = (a: number, b: number) => Math.atan2(Math.sin(a - b), Math.cos(a - b));
 export const eighth = (turn: number) => Math.round(turn / (Math.PI / 4)) & 7;
 
 /** Klatka w arkuszu postaci: 8 kroków, stanie, praca, 8 kroków z rękami przed sobą. */
@@ -65,15 +65,15 @@ export function frameOf(m: { walk: number; work: number }, p: { act: string; gon
 
 export class Crowd {
   readonly people: Person[] = [];
-  private spawn = 0;
-  private room!: Room;
-  private grid!: Uint8Array;
-  private seen!: Uint16Array;
+  protected spawn = 0;
+  protected room!: Room;
+  protected grid!: Uint8Array;
+  protected seen!: Uint16Array;
   private ok: boolean[] = [];
   /** Kolumna drzwi na zaplecze w tylnej ścianie. */
   back = -1;
 
-  constructor(private readonly sim: Sim, private readonly id: string) {}
+  constructor(protected readonly sim: Sim, protected readonly id: string) {}
 
   /** Po zmianie ustawienia wszyscy szukają drogi od nowa. */
   load(room: Room): void {
@@ -94,7 +94,7 @@ export class Crowd {
     }
   }
 
-  private free(x: number, y: number): boolean {
+  protected free(x: number, y: number): boolean {
     const { w, d } = this.room;
     return x >= 0 && y >= 0 && x < w && y < d && this.seen[y * w + x]! > 0;
   }
@@ -110,7 +110,7 @@ export class Crowd {
   }
 
   /** Droga po wolnych polach, wyprostowana wszędzie tam, gdzie widać następny punkt. */
-  private pathTo(tx: number, ty: number, p: Person): [number, number][] {
+  protected pathTo(tx: number, ty: number, p: Person): [number, number][] {
     const { w, d } = this.room;
     const [ax, ay, bx, by] = [p.x, p.y, tx, ty].map(Math.floor) as [number, number, number, number];
     const start = by * w + bx;
@@ -350,7 +350,7 @@ export class Crowd {
     else if (!first) p.wait = 0;
   }
 
-  private walk(p: Person, dt: number): void {
+  protected walk(p: Person, dt: number): void {
     const [tx, ty] = p.path[0]!;
     const [ex, ey] = [tx - p.x, ty - p.y];
     const far = Math.hypot(ex, ey);

@@ -33,3 +33,11 @@ Do każdego własnego punktu można wejść. Sklep to sala z dwiema ścianami, z
 2. Obrazek do okna: `inside.py --icons`, potem `pack_icons.py`.
 3. Wpis w `ITEMS` (`sim/room.ts`) i miejsce w `PLANS`.
 4. Grupa obrazków w `pack_inside.py`, jeśli nazwa nie pasuje do żadnej istniejącej.
+
+## Pasaż centrum handlowego
+
+- Rysuje go `view/passage.ts`, a dotyk i otwieranie obsługuje `ui/mall.ts` (`hud.mall`). Pasaż ma 44 x 35 m: duży lokal i lokale 2, 3 stoją przy tylnej ścianie, a lokale 4, 5, 6 przy lewej, obrócone o ćwierć (`moved`).
+- W kupionym lokalu widać prawdziwe ustawienie i towar z tego sklepu, w wolnym cenę na podłodze. Rzeczy, które wystają poza 9 m (duży lokal: 18 m) albo 8 m w głąb, nie są rysowane.
+- Pasaż wczytuje własny zestaw obrazków w neutralnym kolorze, bo jeden zestaw ma jeden kolor firmy. Barwy firm są na szyldach i progach. Po wyjściu zestaw jest zwalniany.
+- Podłoga, ściany i szyldy to jeden gotowy obraz (`paint`), malowany od nowa tylko po zmianie właściciela, branży albo ustawienia. Meble placu są w `blender/sprites/hall.py`, grupa `mall`.
+- Spacerowicze (`Strollers`) dziedziczą po `Crowd` szukanie drogi i chodzenie.
