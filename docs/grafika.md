@@ -30,6 +30,8 @@ for skrypt in render_all actors inside; do .venv/bin/python blender/sprites/$skr
 
 Pojedynczy budynek: `render_all.py build/obrazki --only tenement1 --force`, a potem `pack.py`.
 
+Wszystkie trzy skrypty pakujące mają opcję `--add`: katalog zawiera wtedy tylko nowe obrazki, a reszta atlasu zostaje bez zmian. Nie trzeba więc renderować wszystkiego od nowa. W `pack_inside.py` pakowane od nowa są całe grupy, które są w katalogu, więc grupa musi być kompletna.
+
 ## Skrypty
 
 | Miejsce | Co robi |
@@ -37,7 +39,7 @@ Pojedynczy budynek: `render_all.py build/obrazki --only tenement1 --force`, a po
 | `blender/sprites/city.py`, `works.py`, `nature.py` | projekty budynków, zakładów, pól, lasów, dróg i torów |
 | `blender/sprites/firms.py` | sklepy, siedziba i nowe fabryki; purpura oznacza miejsca malowane w grze na kolor firmy |
 | `blender/sprites/town.py` | centrale, place budowy, billboardy, przystanki, metro i tory tramwajowe |
-| `blender/sprites/inside.py` | maszyny, ściany, podłogi, farma i ludzie do wnętrz; `shop.py` to regały sklepów i salonu, `store.py` magazyn zakładu, karmidło i wózek widłowy |
+| `blender/sprites/inside.py` | maszyny, ściany, podłogi, farma i ludzie do wnętrz; `shop.py` to regały sklepów i salonu, `store.py` magazyn zakładu, karmidło i wózek widłowy; `leisure.py` półki księgarni i sklepu sportowego, zestawy mebli, kuchnia i hotel; `wares.py` regały i palety osobne dla każdego towaru |
 | `blender/sprites/goods.py` | obrazki towarów do okien gry |
 | `blender/sprites/rig.py`, `harvester.py` | układanie póz ludzi i krów, czerwony kombajn |
 | `blender/sprites/studio.py` | światło, kamera i skala wspólne dla wszystkich obrazków |

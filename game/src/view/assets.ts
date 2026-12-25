@@ -137,7 +137,13 @@ export class Thumbs {
     const had = this.done.get(key);
     if (had !== undefined) return had;
     const src = this.raw.get(name);
-    if (!src) return '';
+    if (!src) {
+      // formy z projektów nie leżą w atlasie: do czasu pobrania stoi pusty obrazek, inny dla każdej nazwy, żeby było co podmienić
+      const empty = `data:image/svg+xml,${encodeURIComponent(`<svg xmlns="http://www.w3.org/2000/svg" width="240" height="160"><!--${key}--></svg>`)}`;
+      this.done.set(key, empty);
+      void sharpen(name, color, empty, (url) => this.done.set(key, url));
+      return empty;
+    }
     const { width: w, height: h } = src;
     const img = src.getContext('2d')!.getImageData(0, 0, w, h);
     tint(img.data, color);

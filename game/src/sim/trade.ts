@@ -1,5 +1,5 @@
 // Handel zagraniczny: rozkład ogólnych statków i samolotów, zlecenia eksportu i importu, własne kontenery.
-import { AIR, BOX, CARS, EXPORT_DAYS, EXPORT_FINE, GLUT, PARTNERS, PLANES, PRODUCTS, SHIPS, type CarModel, type Partner, type Product } from './config';
+import { AIR, BOX, EXPORT_DAYS, EXPORT_FINE, GLUT, PARTNERS, PLANES, PRODUCTS, SHIPS, type Partner, type Product } from './config';
 import type { Hub } from '../world/catalog';
 import { ME, type Sim } from './sim';
 
@@ -96,15 +96,15 @@ export function place(sim: Sim, who: number, d: Deal): Order | null {
   return o;
 }
 
-/** Ciężarówka zostawia towar w porcie albo na lotnisku; zwraca, ile ton poszło na zlecenia. */
-export function fill(sim: Sim, who: number, hub: Hub, product: Product, q: number, model: CarModel | null): number {
+/** Ciężarówka zostawia towar w porcie albo na lotnisku; zwraca, ile ton poszło na zlecenia. `worth` to cena modelu względem zwykłego towaru. */
+export function fill(sim: Sim, who: number, hub: Hub, product: Product, q: number, worth: number): number {
   let left = q;
   for (const o of sim.state.orders) {
     if (left <= 0) break;
     if (o.owner !== who || o.phase !== 'open' || o.dir !== 'export' || o.product !== product || hubOf(o.way) !== hub) continue;
     const take = Math.min(left, o.qty - o.done);
     o.done += take;
-    o.worth += take * (model ? CARS[model].value : 1);
+    o.worth += take * worth;
     left -= take;
     if (o.done >= o.qty - 1e-6) {
       o.phase = 'ready';

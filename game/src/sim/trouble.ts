@@ -19,7 +19,7 @@ export function troubles(sim: Sim, id: string): string[] {
   const served = (p: Product) => coming.some((v) => (v.want ? v.want === p : v.product === p || sim.goodsOf(v.from, v.owner).includes(p)));
 
   if (hasRoom(type) && sim.staff(id) === 0) out.push('Nie ma tu ani jednego pracownika.');
-  if (pull) {
+  if (pull && !recipes) {
     const { shelves } = sim.stats(id);
     const blocked = accepts.filter((p) => !lacks(p) && !(shelves[p as Retail]! > 0));
     if (blocked.length) out.push(`Towar leży na zapleczu, bo nie ma półki albo nie da się do niej dojść: ${list(blocked)}.`);
@@ -40,7 +40,8 @@ export function troubles(sim: Sim, id: string): string[] {
       if (none.length) out.push(`Brakuje surowca i nikt go nie wozi: ${list(none)}.`);
       if (late.length && st.running < 0.12) out.push(`Czeka na dostawę: ${list(late)}.`);
     }
-    if (recipes && type !== 'packer') for (const p of makes!) if ((st.stock[p] ?? 0) >= sim.capacity(id, p) - 0.5) out.push(`${leaving.length ? 'Magazyn pełny, pojazdy nie nadążają' : 'Magazyn pełny, nikt nie odbiera towaru'}: ${list([p])}.`);
+    if (pull && !Object.values(sim.stats(id).shelves).some((n) => n! > 0)) out.push('Goście nie mają gdzie usiąść ani spać: dokup stoliki albo pokoje.');
+    if (recipes && type !== 'packer' && !pull) for (const p of makes!) if ((st.stock[p] ?? 0) >= sim.capacity(id, p) - 0.5) out.push(`${leaving.length ? 'Magazyn pełny, pojazdy nie nadążają' : 'Magazyn pełny, nikt nie odbiera towaru'}: ${list([p])}.`);
     const raw = accepts.filter((p) => type === 'packer' && (st.stock[p] ?? 0) >= sim.capacity(id, p) - 0.5);
     if (raw.length) out.push(`Magazyn pełny: ${list(raw)}. Wyślij stąd więcej aut albo rozbuduj punkt.`);
   }

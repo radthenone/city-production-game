@@ -14,9 +14,10 @@ Do każdego własnego punktu można wejść. Sklep to sala z dwiema ścianami, z
 ## Rysowanie
 
 - `view/inside.ts` rysuje salę, `view/yard.ts` farmę, `view/pasture.ts` pastwiska z krowami, a `view/lift.ts` prowadzi wózek widłowy między regałami a paletami. Gdy gracz zastawi alejkę, wózka nie ma. Regały mają obrazki pełne, do połowy i puste, zależnie od zapasu w magazynie punktu.
-- To, w czym zakład trzyma towar (kartony, beczki, kręgi blachy, węgiel), wybiera `skin` w `view/art.ts`. Regały i palety też mają obrazki pełne, do połowy i puste.
+- To, w czym leży towar w magazynie (kartony z rysunkiem, beczki, role papieru, węgiel), wybiera `storeArt` w `view/art.ts`. Każdy regał i paleta pokazuje jeden z towarów, które punkt naprawdę ma (`stored` w `view/inside.ts`). Obrazki są pełne, do połowy i puste.
+- Półki sklepu prowadzi `view/shelves.ts`. Każda ma poziom od 0 do 2, a ich suma wynika z zapasu. Klient zdejmuje towar, a obsługa go dokłada, i wtedy na pustej półce może stanąć inny zestaw (`books~b`, `furniture~beds`). Gdy sklep ma meble z projektów, stoją te formy, które są w zapasie.
 - Nie każdy styl ściany ma każdy rodzaj kawałka. Rysuj ściany przez `wallArt` (`view/art.ts`), które w razie braku bierze zwykłą ścianę albo okno.
-- Obrazki są podzielone na grupy (`hall`, `shop`, `cars`, `works`, `farm`, `cows`), a `view/art.ts` pobiera tylko te, które są potrzebne w danym budynku. Na telefonie oszczędza to pamięć.
+- Obrazki są podzielone na grupy (`hall`, `shop`, `cars`, `works`, `farm`, `cows`, `leisure`, `homes`, `depot`, `service`, `press`, `mall`), a `view/art.ts` pobiera tylko te, które są potrzebne w danym budynku. Na telefonie oszczędza to pamięć.
 - Farma ma trzy kwadratowe pola 12 na 12 m. Każde ma własny zegar prac: orka, wzrost, zbiór.
 
 ## Ludzie
@@ -29,7 +30,7 @@ Do każdego własnego punktu można wejść. Sklep to sala z dwiema ścianami, z
 
 ## Nowy przedmiot
 
-1. Model w `blender/sprites/inside.py`, `shop.py` albo `store.py` (magazyn i obora), potem render i `pack_inside.py`.
+1. Model w `blender/sprites/inside.py`, `shop.py`, `leisure.py`, `wares.py` albo `store.py` (magazyn i obora), potem render i `pack_inside.py`.
 2. Obrazek do okna: `inside.py --icons`, potem `pack_icons.py`.
 3. Wpis w `ITEMS` (`sim/room.ts`) i miejsce w `PLANS`.
 4. Grupa obrazków w `pack_inside.py`, jeśli nazwa nie pasuje do żadnej istniejącej.

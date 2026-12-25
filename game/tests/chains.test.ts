@@ -33,17 +33,28 @@ describe('każdy towar na każdą półkę', () => {
   for (const type of shops) it(`${SITES[type].name} sprzedaje wszystko, co przyjmuje`, () => {
     const shop = get(type);
     const { accepts } = sim.def(shop);
+    const works = new Map<SiteType, { id: string; used: number }[]>();
     for (const p of accepts) {
       const { type: maker, line } = MAKERS[p];
-      const from = get(maker, shop, line);
+      const mine = works.get(maker) ?? [];
+      works.set(maker, mine);
+      // na mapie bywa mniej fabryk niż towarów: wtedy kolejny towar dostaje następną linię w tej samej
+      const free = map.places.some((q) => q.type === maker && !q.grow && sim.site(q.id).owner < 0);
+      const from = free ? get(maker, shop, line) : mine.sort((a, b) => a.used - b.used)[0]!.id;
       sim.site(from).level = 3; // zasięg na cały kraj, tu sprawdzamy tylko, czy towar przechodzi
-      if (maker !== 'packer') sim.site(from).lines = [line, line, line];
+      const had = mine.find((q) => q.id === from);
+      if (had) sim.site(from).lines[had.used++] = line;
+      else {
+        mine.push({ id: from, used: 1 });
+        if (maker !== 'packer') sim.site(from).lines = [line, line, line];
+      }
       // surowce z importu albo z magazynu, bez budowania kopalni
       for (const q of sim.def(from).accepts) sim.site(from).stock[q] = 80;
       send(from, shop, p);
     }
     sim.step(90 * day);
-    const sold = accepts.filter((p) => !((sim.site(shop).sales[p as Retail] ?? 0) > 0));
+    const { sells } = sim.def(shop);
+    const sold = sells!.filter((p) => !((sim.site(shop).sales[p] ?? 0) > 0));
     expect(sold).toEqual([]);
   });
 
