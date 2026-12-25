@@ -301,7 +301,7 @@ export class Inside {
     const { money } = sim.me;
     const st = sim.site(id);
     const type = sim.type(id) as Works | Retailer;
-    const list = catalogue(type, sim.def(id).accepts);
+    const list = catalogue(type, sim.def(id).sells);
     const can = list.map((k) => (money >= ITEMS[k].price ? 1 : 0)).join('');
     const key = [this.tab, id, this.version, st.level, !!st.build, this.selected, !!this.view, this.tab === 'items' ? `${can}${this.trial.floor}${this.trial.wall}${sim.def(id).pull ? '' : `${sim.changes}${[0, 1, 2].map((k) => sim.linePrice(id, k))}${money >= 10_000}`}` : '', this.tab === 'goods' ? sim.changes + sim.state.vehicles.length : ''].join('|');
     this.panel.set(key, () => `<div class="roomhead"><div><h2>${this.on.name(id)}</h2><p>${live(() => `Wynik w tym miesiącu: ${signed(st.month)}`)}</p></div><button class="exit" data-in="exit">${ICONS.close}<span>Na mapę</span></button></div>

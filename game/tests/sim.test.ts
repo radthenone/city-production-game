@@ -1,5 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ADS, AD_DAYS, CARS, DESIGN_DAYS, DAY_SECONDS, EXPORT_DAYS, HQ, IMPORT_MARKUP, PARTNERS, PLANES, SELL_BACK, SHIPS, UPGRADE_DAYS, VEHICLES } from '../src/sim/config';
+import { ADS, AD_DAYS, CARS, DAY_SECONDS, EXPORT_DAYS, HQ, IMPORT_MARKUP, PARTNERS, PLANES, SELL_BACK, SHIPS, UPGRADE_DAYS, VEHICLES } from '../src/sim/config';
+import { designDays, type Draft } from '../src/sim/projects';
 import { DEFAULT_FOUNDING, ME, newState, Sim, total, upgradeSave, type State } from '../src/sim/sim';
 import { findPlace, ITEMS } from '../src/sim/room';
 import { abroad, deck, fill, freeBoxes, freight, giveUp, next, ordersOf, place, quote, shipPhase, type Deal } from '../src/sim/trade';
@@ -93,7 +94,7 @@ describe('gospodarka', () => {
     for (const c of old.companies) delete (c.sold as Partial<typeof c.sold>).greens;
     for (const p of map.places) if (p.type === 'packer') delete old.sites[p.id];
     sim = new Sim(map, upgradeSave(old));
-    expect(sim.state.version).toBe(11);
+    expect(sim.state.version).toBe(12);
     expect(sim.site('dairy1').stock).toEqual({ rawmilk: 12 });
     expect(sim.sitesOf(ME).filter((p) => p.type === 'packer')).toHaveLength(1);
     sim.step(4 * month);
@@ -478,28 +479,29 @@ describe('modele samochodów', () => {
     return { id, shop };
   };
   const feed = (id: string) => Object.assign(sim.site(id).stock, { steel: 80, plastic: 80 });
+  const suvDraft: Draft = { product: 'car', form: 'suv', name: '', grade: 'plain', color: '#c8322b', parts: [] };
 
   it('nowy model trzeba zaprojektować, a potem wybrać w fabryce', () => {
     const { id } = plant();
     expect(sim.setModel(id, 'suv')).toBe(false);
     const { money } = sim.me;
-    expect(sim.design('suv')).toBe(true);
+    const suv = sim.draw(suvDraft)!;
     expect(sim.me.money).toBe(money - CARS.suv.design);
-    expect(sim.design('suv')).toBe(false);
-    sim.step((DESIGN_DAYS + 1) * DAY_SECONDS);
-    expect(sim.setModel(id, 'suv')).toBe(true);
+    expect(sim.setModel(id, suv.id)).toBe(false);
+    sim.step((designDays('car') + 1) * DAY_SECONDS);
+    expect(sim.setModel(id, suv.id)).toBe(true);
     feed(id);
     sim.step(20 * DAY_SECONDS);
-    expect(Object.keys(sim.site(id).cars)).toContain('suv');
+    expect(Object.keys(sim.site(id).kinds.car!)).toContain(suv.id);
   });
 
   it('salon sprzedaje modele z taśmy, a droższy model daje większy przychód', () => {
     const { id, shop } = plant();
     send('truck_small', id, shop);
     const income = (m: 'mini' | 'sport') => {
-      sim.me.designs[m] = 0;
+      if (!sim.design(ME, m)) sim.me.designs.push({ ...suvDraft, form: m, id: m, day: 0, sold: 0 });
       sim.setModel(id, m);
-      Object.assign(sim.site(shop), { stock: { car: 40 }, cars: { [m]: 40 } });
+      Object.assign(sim.site(shop), { stock: { car: 40 }, kinds: { car: { [m]: 40 } } });
       const [a, b] = [sim.me.sold.car, sim.me.month.shop];
       sim.step(5 * DAY_SECONDS);
       return (sim.me.month.shop - b) / (sim.me.sold.car - a);
@@ -509,17 +511,18 @@ describe('modele samochodów', () => {
     feed(id);
     sim.step(3 * month);
     const st = sim.site(shop);
-    expect(sim.carsAt(shop).reduce((a, [, q]) => a + q, 0)).toBeCloseTo(st.stock.car ?? 0, 3);
-    expect(sim.me.soldCars.sport).toBeGreaterThan(0);
+    expect(sim.kindsAt(shop, 'car').reduce((a, [, q]) => a + q, 0)).toBeCloseTo(st.stock.car ?? 0, 3);
+    expect(sim.design(ME, 'sport')!.sold).toBeGreaterThan(0);
   });
 
   it('model się starzeje, a odświeżenie przywraca zainteresowanie', () => {
     sim.me.money = 1e6;
     sim.state.day = 900;
-    const old = sim.fresh('mini');
+    const mini = sim.design(ME, 'mini')!;
+    const old = sim.fresh(mini);
     expect(old).toBeLessThan(0.95);
-    expect(sim.design('mini')).toBe(true);
-    expect(sim.fresh('mini')).toBeGreaterThan(old);
+    expect(sim.redraw('mini')).toBe(true);
+    expect(sim.fresh(mini)).toBeGreaterThan(old);
   });
 });
 
@@ -556,7 +559,7 @@ describe('ogólne pociągi', () => {
     const next = new Sim(map, upgradeSave(old));
     expect(next.state.vehicles[0]).toMatchObject({ kind: 'wagon', count: 3, train: -1 });
     next.step(month);
-    expect(next.carReady('mini')).toBe(true);
+    expect(next.ready(next.design(ME, 'mini'))).toBe(true);
   });
 });
 

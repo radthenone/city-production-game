@@ -50,7 +50,9 @@ export class Chase {
       const end = l.path.length - (lots.open(l.end) ? NEAR : 0);
       const goal = same ? Math.min(v.s, end) : end;
       l.s = Math.min(goal, l.s + 17 * (1 + 1.3 * rush) * dt);
-      const k = Math.exp(-dt * 1.2);
+      // przesunięcie znika płynnie, ale nigdy szybciej, niż jeździ pojazd
+      const off = Math.hypot(l.dx, l.dy);
+      const k = off > 0 ? 1 - Math.min(off * (1 - Math.exp(-dt * 1.2)), 20 * (1 + 1.3 * rush) * dt) / off : 0;
       l.dx *= k;
       l.dy *= k;
       if (!same && l.s >= goal && lots.open(l.end)) {

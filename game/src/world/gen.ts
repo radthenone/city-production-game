@@ -1,5 +1,5 @@
 // Generator świata: morze, rzeka, jeziora, miasta z funkcjami, zakłady, drogi, kolej, pola i lasy.
-import { CITIES, CITY_ORDER, FOOT, KIOSKS, NAMES, RETAILERS, isHub, spread, type AdKind, type CityKind, type SiteType, type Works } from './catalog';
+import { CITIES, CITY_ORDER, FOOT, KIOSKS, NAMES, NEWCOMERS, RETAILERS, isHub, spread, type AdKind, type CityKind, type Newcomer, type SiteType, type Works } from './catalog';
 import { fbm, hash, Rng } from './rng';
 import { DIRS, findPath, type Cell } from './route';
 
@@ -673,7 +673,7 @@ function attempt(id: number, seed: number): MapData | null {
       ['farm', c], ...(c.kind === 'port' || c.kind === 'mining' ? [['dairy', c] as [Works, City]] : []),
     ]);
     const cleared = new Set<number>();
-    extra.forEach(([type, c], k) => {
+    const outside = ([type, c]: [Works, City], k: number) => {
       const start = hash(seed + 90, k, c.id) * 6.28;
       for (let r = c.radius + 2; r < c.radius + 24; r += 0.5) for (let i = 0; i < 36; i++) {
         const ang = start + (i / 36) * Math.PI * 2;
@@ -697,7 +697,8 @@ function attempt(id: number, seed: number): MapData | null {
         addPlace(type, c.id, x, y, w, d, { turn, gate });
         return;
       }
-    });
+    };
+    extra.forEach(outside);
     const lay = (p: Place, kind: Plot['kind'], sizes: Cell[]) => {
       let best: Plot | null = null;
       let score = Infinity;
@@ -714,6 +715,9 @@ function attempt(id: number, seed: number): MapData | null {
     for (const p of places) if (p.type === 'dairy') lay(p, 'pasture', meadow);
     // trzy kwadratowe pola na farmę: najpierw każda dostaje pierwsze, potem drugie i trzecie
     for (let pass = 0; pass < 3; pass++) for (const p of places) if (p.type === 'farm') lay(p, 'field', [[4, 4], [3, 3]]);
+    // papiernie, drukarnie i fabryki sprzętu sportowego dopiero po polach, żeby żadne pole się nie przesunęło
+    const NEAR: Partial<Record<CityKind, Works[]>> = { forest: ['papermill'], tech: ['printer'], industry: ['sportworks'], capital: ['printer'], port: ['sportworks', 'papermill'] };
+    cities.flatMap((c) => (NEAR[c.kind] ?? []).map((t): [Works, City] => [t, c])).forEach((e, k) => outside(e, extra.length + k));
     for (const f of plots) for (let j = f.y; j <= f.y + f.d; j++) for (let i = f.x; i <= f.x + f.w; i++) cleared.add(at(i, j));
     // drzewa tuż przed zakładem zasłoniłyby go
     for (const p of places) if (p.type in FOOT && !isHub(p.type) && !street[at(...p.gate)]) for (let j = p.y; j < p.y + p.d + 3; j++) for (let i = p.x; i < p.x + p.w + 3; i++) if (inside(i, j)) cleared.add(at(i, j));
@@ -729,6 +733,62 @@ function attempt(id: number, seed: number): MapData | null {
   }
   for (const p of places) if (p.type === 'hq' || p.type === 'hqbig') {
     for (const l of cities[p.city]!.lots) if (l.x + l.w > p.x && l.y + l.d > p.y && l.x < p.x + p.w + 3 && l.y < p.y + p.d + 3) l.low = true;
+  }
+  // --- nowsze sklepy i usługi: zajmują zwykłe działki przy ulicy, a reszta miasta się nie rusza ---------------
+  for (const c of cities) {
+    const { extra, population } = CITIES[c.kind];
+    const now = spread(c.kind, population);
+    const own = (x: number, y: number) => inside(x, y) && street[at(x, y)] === c.id + 1;
+    const door = (x: number, y: number): { turn: 0 | 1; gate: Cell } | null => (own(x + 1, y + 2) ? { turn: 0, gate: [x + 1, y + 2] } : own(x + 2, y + 1) ? { turn: 1, gate: [x + 2, y + 1] } : null);
+    const lotAt = new Map(c.lots.flatMap((l) => Array.from({ length: l.w * l.d }, (_, k) => [at(l.x + (k % l.w), l.y + Math.floor(k / l.w)), l] as const)));
+    /** Kwadrat 2 x 2 złożony z całych zwykłych działek; dużych nie ruszamy, bo na nich rosną wieżowce. */
+    const square = (x: number, y: number): Lot[] | null => {
+      const out = new Set<Lot>();
+      for (let k = 0; k < 4; k++) {
+        const l = lotAt.get(at(x + (k & 1), y + (k >> 1)));
+        if (!l || l.low || l.use !== 'mix' || l.w * l.d > 2 || l.x < x || l.y < y || l.x + l.w > x + 2 || l.y + l.d > y + 2) return null;
+        out.add(l);
+      }
+      return [...out];
+    };
+    const free = c.lots.flatMap((l) => {
+      const lots = square(l.x, l.y);
+      return lots && door(l.x, l.y) ? [{ x: l.x, y: l.y, lots, rank: lots.reduce((a, q) => a + q.rank, 0) / lots.length }] : [];
+    });
+    type Square = (typeof free)[number];
+    const take = (type: Newcomer, k: number, from: number, to: number, open: boolean) => {
+      const span = free.filter((l) => l.lots.every((q) => c.lots.includes(q)) && l.rank >= from && l.rank < to);
+      // z dala od takich samych punktów
+      const far = (l: Square) => Math.min(9, ...places.filter((p) => p.type === type && p.city === c.id).map((p) => Math.hypot(p.x - l.x, p.y - l.y)));
+      const score = (l: Square) => far(l) + hash(seed + 95, l.x + k * 7, l.y + NEWCOMERS.indexOf(type) * 13) * 5;
+      const l = span.sort((a, b) => score(b) - score(a))[0];
+      if (!l) return;
+      for (const q of l.lots) c.lots.splice(c.lots.indexOf(q), 1);
+      mark(l.x, l.y, 2, 2, PLACE);
+      const grow = open ? 0 : l.rank + 0.05;
+      const way = door(l.x, l.y)!;
+      addPlace(type, c.id, l.x, l.y, 2, 2, way, grow);
+      lead(at(...way.gate), grow);
+    };
+    /** Boczna ulica pod nowym sklepem musi powstać razem z nim, aż do najbliższej już otwartej. */
+    const lead = (from: number, grow: number) => {
+      const up = new Map<number, number>([[from, -1]]);
+      for (const q of up.keys()) {
+        if (paved[q]! <= grow) {
+          for (let o = up.get(q)!; o >= 0; o = up.get(o)!) paved[o] = grow;
+          return;
+        }
+        DIRS.forEach(([dx, dy], d) => {
+          const o = q + dx + dy * n;
+          if (road[q]! & (1 << d) && !up.has(o)) up.set(o, q);
+        });
+      }
+    };
+    for (const type of NEWCOMERS) {
+      const [first, later] = extra[type] ?? [0, 0];
+      for (let k = 0; k < first; k++) take(type, k, 0, now + 0.12, true);
+      for (let k = 0; k < later; k++) take(type, first + k, now + 0.04, 0.9, false);
+    }
   }
   return { seed: id, n, land, forest, road, rail, street, paved, used, cities, places, stations, spots, stops, fields, trees, plots, seaSide, quay };
 }

@@ -1,12 +1,13 @@
 // Symulacja gospodarki i transportu wielu firm. Nie zna WebGL ani DOM, więc da się ją testować.
 import {
   ADS, AD_DAYS, BOX, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, COLORS, DAY_SECONDS, DAYS_PER_MONTH, IMPORT_MARKUP, IMPORTS, LEVELS, LEVELS_AI, LOAD_SPEED, LOAN_MAX, LOAN_RATE, LOAN_STEP, LOCAL_PULL,
-  CARS, CAR_IDS, DESIGN_DAYS, FACELIFT, WAGONS_MAX, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SELL_BACK, SITES, START_MONEY, LINES, UNITS, SOW_DAYS, defOf, VEHICLES, WORKS_STORE, type CarModel, type Difficulty, type Product, type Retail, type SiteDef, type VehicleKind,
+  FACELIFT, WAGONS_MAX, CARGO, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SELL_BACK, SITES, isService, START_MONEY, LINES, UNITS, SOW_DAYS, defOf, VEHICLES, WORKS_STORE, type Difficulty, type Product, type Retail, type SiteDef, type VehicleKind,
 } from './config';
 import { CITIES, isHq, isHub, spread, type Hub, type Retailer, type SiteType, type Works } from '../world/catalog';
 import type { City, MapData, Place, Spot } from '../world/gen';
 import { TILE, type Path, type Pose } from '../world/route';
 import { Network } from './network';
+import { baseOf, designDays, DESIGNS_MAX, draftPrice, firstDesigns, FORMS, isDesigned, NAME_MAX, PLAIN, specOf, tasteOf, validDraft, type Design, type Designed, type Draft, type Spec } from './projects';
 import { think } from './rivals';
 import { fill, freeBoxes, hubOf, tradeDay, type Order } from './trade';
 import { nextTrain, partsOf, pathOf, runTrains, startTrains, type Train } from './trains';
@@ -26,8 +27,8 @@ export interface Vehicle {
   count: number;
   /** Pociąg, który ciągnie wagony; -1 = stoją na stacji. */
   train: number;
-  /** Jakie auta wiezie, gdy towarem są samochody. */
-  model: CarModel | null;
+  /** Jaki model wiezie, gdy towar ma projekty. */
+  model: string | null;
   cargo: number;
   phase: Phase;
   s: number; // przebyta droga na bieżącej trasie
@@ -39,10 +40,10 @@ export interface SiteState {
   owner: number; // -1 = do kupienia
   level: number;
   stock: Partial<Record<Product, number>>;
-  /** Podział zapasu samochodów na modele. */
-  cars: Partial<Record<CarModel, number>>;
+  /** Podział zapasu na modele: numer projektu, a przy zwykłym wyrobie `baseOf`. */
+  kinds: Partial<Record<Product, Record<string, number>>>;
   /** Punkt ma tyle czynnych linii (a farma pól), ile wynosi jego poziom; cztery listy niżej mają wpis dla każdej z trzech. */
-  models: CarModel[]; // model, który składa linia w fabryce samochodów
+  models: string[]; // projekt, który robi linia; pusty = zwykły wyrób
   lines: number[]; // co robi linia albo co rośnie na polu: numer z `LINES`
   sown: number[]; // dzień, w którym nowy zasiew zacznie dawać plony
   runs: number[]; // 0..1, wygładzone wykorzystanie mocy każdej linii
@@ -86,9 +87,8 @@ export interface Company {
   redMonths: number;
   bankrupt: boolean;
   sold: Record<Retail | 'export', number>;
-  /** Modele aut firmy: dzień, w którym projekt jest gotowy albo został odświeżony. */
-  designs: Partial<Record<CarModel, number>>;
-  soldCars: Partial<Record<CarModel, number>>;
+  /** Projekty firmy: auta i inne towary. */
+  designs: Design[];
   /** Własne kontenery, sprowadzony towar czekający na odbiór i liczba zakończonych umów eksportowych. */
   boxes: number;
   yard: Record<Hub, Partial<Record<Product, number>>>;
@@ -109,7 +109,7 @@ export interface News {
   text: string;
 }
 export interface State {
-  version: 11;
+  version: 12;
   world: number; // numer świata: z niego powstaje cała mapa
   day: number;
   difficulty: Difficulty;
@@ -148,7 +148,7 @@ export const total = (l: Ledger, invest = false): number => l.shop + l.export + 
 const perRetail = (v: (p: Retail) => number) => Object.fromEntries(RETAIL_IDS.map((p) => [p, v(p)])) as Record<Retail, number>;
 
 const trio = <T>(v: T): T[] => Array.from({ length: UNITS }, () => v);
-const idle = () => ({ level: 1, stock: {}, cars: {}, models: trio<CarModel>('mini'), lines: trio(0), sown: trio(0), runs: trio(0), running: 0, price: {}, sales: {}, month: 0, last: 0, build: null, room: null, staff: null, wage: WAGE });
+const idle = () => ({ level: 1, stock: {}, kinds: {}, models: trio(''), lines: trio(0), sown: trio(0), runs: trio(0), running: 0, price: {}, sales: {}, month: 0, last: 0, build: null, room: null, staff: null, wage: WAGE });
 const blank = (p: Place, owner = -1): SiteState => ({ owner, open: p.grow > 0 ? -1 : 0, ...idle() });
 
 export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
@@ -159,7 +159,7 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
   const office = (city: number) => map.places.filter((p) => p.type === 'hq' && p.city === city)[1]!.id;
   const company = (id: number, name: string, color: string, logo: string, home: number, focus: Retail[] | null): Company => ({
     id, name, color, logo, home, hq: home < 0 ? null : office(home), ai: focus ? { focus: [...focus], next: 1 + id * 2 } : null, money: focus ? cash : START_MONEY, loan: 0,
-    month: emptyLedger(), lastMonth: emptyLedger(), history: [], redMonths: 0, bankrupt: false, sold: { ...perRetail(() => 0), export: 0 }, designs: { mini: 0 }, soldCars: {}, boxes: 0, yard: { port: {}, airport: {} }, deals: 0,
+    month: emptyLedger(), lastMonth: emptyLedger(), history: [], redMonths: 0, bankrupt: false, sold: { ...perRetail(() => 0), export: 0 }, designs: firstDesigns(), boxes: 0, yard: { port: {}, airport: {} }, deals: 0,
   });
   const first = Math.floor(map.seed % RIVALS.length);
   const companies = [company(ME, f.name, f.color, f.logo, -1, null)];
@@ -173,7 +173,7 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
     sites[p.id] = blank(p, owner);
   }
   return {
-    version: 11, world: map.seed, day: 0, difficulty: f.difficulty, companies,
+    version: 12, world: map.seed, day: 0, difficulty: f.difficulty, companies,
     cities: map.cities.map((c) => ({ population: CITIES[c.kind].population, coming: 0, local: perRetail((p) => RETAIL[p].ref), served: perRetail(() => 0) })),
     sites, vehicles: [], trains: [], ads: [], orders: [], abroad: {}, nextId: 1, exportMod: Object.fromEntries(PRODUCT_IDS.map((p) => [p, 1])) as Record<Product, number>,
     goals: [], news: [], seed: map.seed ^ 0x5bd1e995,
@@ -183,15 +183,16 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
 /** Zapis ze starszej wersji: fabryczne wnętrza, jeden model auta, pociągi firm zamieniają się we własne wagony, a mleko z farmy czeka na pakowanie. */
 export function upgradeSave(s: State): State {
   // przed wersją 10 cały punkt robił jedno: wszystkie linie dostają to samo
-  type Old = Omit<SiteState, 'sown'> & { model?: CarModel; line?: number; sown?: number | number[] };
+  type Old = Omit<SiteState, 'sown'> & { model?: string; line?: number; sown?: number | number[]; cars?: Record<string, number> };
   for (const st of Object.values(s.sites) as Old[]) {
     const sown = st.sown ?? 0;
     Object.assign(st, {
-      room: st.room ?? null, staff: st.staff ?? null, wage: st.wage ?? WAGE, cars: st.cars ?? {},
+      room: st.room ?? null, staff: st.staff ?? null, wage: st.wage ?? WAGE, kinds: st.kinds ?? (st.cars ? { car: st.cars } : {}),
       models: st.models ?? trio(st.model ?? 'mini'), lines: st.lines ?? trio(st.line ?? 0), sown: Array.isArray(sown) ? sown : trio(sown), runs: st.runs ?? trio(st.running),
     });
     delete st.model;
     delete st.line;
+    delete st.cars;
   }
   for (const [id, st] of Object.entries(s.sites)) {
     if (!id.startsWith('dairy') || st.stock.milk === undefined) continue;
@@ -209,8 +210,14 @@ export function upgradeSave(s: State): State {
     c.boxes ??= 0;
     c.yard ??= { port: {}, airport: {} };
     c.deals ??= 0;
-    c.designs ??= { mini: 0 };
-    c.soldCars ??= {};
+    // przed wersją 12 projekty miały tylko auta, po jednym na formę
+    if (!Array.isArray(c.designs)) {
+      const old = c as unknown as { designs?: Record<string, number>; soldCars?: Record<string, number> };
+      const [days, sold] = [old.designs ?? { mini: 0 }, old.soldCars ?? {}];
+      const [base] = firstDesigns();
+      c.designs = Object.entries(days).map(([form, day]) => ({ ...base!, id: form, form, name: FORMS.car[form]!.name, day, sold: sold[form] ?? 0 }));
+      delete old.soldCars;
+    }
   }
   s.trains ??= [];
   s.orders ??= [];
@@ -237,7 +244,7 @@ export function upgradeSave(s: State): State {
     Object.assign(st, { room, staff: null });
     if (st.owner >= 0) s.companies[st.owner]!.money += refund;
   }
-  return Object.assign(s, { version: 11 });
+  return Object.assign(s, { version: 12 });
 }
 
 export interface Goal {
@@ -248,7 +255,7 @@ export interface Goal {
   done: (sim: Sim) => boolean;
 }
 export const GOALS: Goal[] = [
-  { id: 'works', text: 'Kup pierwszy zakład, na przykład farmę', reward: 0, show: 'farm', done: (s) => s.sitesOf(ME).some((p) => !!SITES[p.type as SiteType].recipe) },
+  { id: 'works', text: 'Kup pierwszy zakład, na przykład farmę', reward: 0, show: 'farm', done: (s) => s.sitesOf(ME).some((p) => !!SITES[p.type as SiteType].recipe && !SITES[p.type as SiteType].pull) },
   { id: 'shop', text: 'Kup sklep', reward: 5_000, show: 'kiosk', done: (s) => s.sitesOf(ME).some((p) => !!SITES[p.type as SiteType].pull) },
   { id: 'pack', text: 'Kup pakowalnię: mleko, ziemniaki i warzywa muszą przez nią przejść przed sklepem', reward: 10_000, show: 'packer', done: (s) => s.sitesOf(ME).some((p) => p.type === 'packer') },
   { id: 'route', text: 'Sprzedaj pierwszy towar we własnym sklepie', reward: 10_000, show: 'kiosk', done: (s) => RETAIL_IDS.some((p) => s.me.sold[p] > 0) },
@@ -262,7 +269,7 @@ export const GOALS: Goal[] = [
   { id: 'abroad', text: 'Zrealizuj zamówienie eksportowe', reward: 40_000, show: 'port', done: (s) => s.me.deals > 0 },
   { id: 'tv', text: 'Sprzedaj 50 ton telewizorów', reward: 60_000, show: 'electro', done: (s) => s.me.sold.tv >= 50 },
   { id: 'car', text: 'Sprzedaj 50 ton samochodów', reward: 100_000, show: 'carplant', done: (s) => s.me.sold.car >= 50 },
-  { id: 'model', text: 'Zaprojektuj drugi model samochodu', reward: 50_000, done: (s) => Object.keys(s.me.designs).length > 1 },
+  { id: 'model', text: 'Zaprojektuj własny model: mebel, rower, grę albo auto', reward: 50_000, done: (s) => s.me.designs.length > 1 },
   { id: 'tower', text: 'Postaw wieżowiec firmy', reward: 250_000, show: 'hqbig', done: (s) => s.hqLevel(ME) >= 5 },
   { id: 'first', text: 'Zostań najbogatszą firmą w kraju', reward: 0, done: (s) => s.state.day > 180 && s.state.companies.length > 1 && s.state.companies.every((c) => c.id === ME || s.worth(c.id) < s.worth(ME)) },
   { id: 'worth', text: 'Osiągnij 10 mln zł wartości firmy', reward: 0, done: (s) => s.worth(ME) >= 10_000_000 },
@@ -523,7 +530,7 @@ export class Sim {
     if (!hasRoom(this.type(id))) return WORKS_STORE;
     const [now, norm] = [this.stats(id), this.norm(id)];
     const base = (def.store ?? WORKS_STORE) * st.level;
-    const part = def.pull && p ? (now.shelves[p as Retail] ?? 0) / (norm.shelves[p as Retail] ?? 1) : 1;
+    const part = def.pull && p && def.sells!.includes(p as Retail) ? (now.shelves[p as Retail] ?? 0) / (norm.shelves[p as Retail] ?? 1) : 1;
     return Math.max(1, Math.round(base * part + (now.racks - norm.racks) * RACK_STORE));
   }
 
@@ -624,7 +631,7 @@ export class Sim {
     const recipe = defOf(this.type(id), st.lines[k]).recipe;
     if (!recipe || st.sown[k]! > this.state.day) return 0;
     const part = LEVELS[k]!.rate - (LEVELS[k - 1]?.rate ?? 0);
-    return recipe.rate * part * this.bonus(id) * this.gear(id, k) * this.service(id) * (recipe.out === 'car' ? CARS[st.models[k]!].pace : 1);
+    return recipe.rate * part * this.bonus(id) * this.gear(id, k) * this.service(id) * this.spec(st.owner, recipe.out, this.lineDesign(id, k)).pace;
   }
 
   /** Ile towaru punkt naprawdę teraz robi, w t dziennie. */
@@ -720,7 +727,7 @@ export class Sim {
     for (const [p, q] of Object.entries(this.company(who).yard[hub]) as [Product, number][]) if (q > 0.05) out.add(p);
     for (const o of this.state.orders) if (o.owner === who && o.dir === 'import' && hubOf(o.way) === hub) out.add(o.product);
     for (const v of this.state.vehicles) if (v.owner === who && v.from === hub) out.add(v.product);
-    return PRODUCT_IDS.filter((p) => out.has(p));
+    return CARGO.filter((p) => out.has(p));
   }
 
   /** Pojazdy czekają na własny import, zamiast dokupować ten sam towar na miejscu. */
@@ -735,7 +742,7 @@ export class Sim {
     const mine = this.map.places.filter((p) => this.usable(p.id, who));
     for (const a of mine) {
       if (only && a.id !== only) continue;
-      const goods = isHub(a.type) ? this.hubGoods(a.type, who) : (this.def(a.id).makes ?? []);
+      const goods = isHub(a.type) ? this.hubGoods(a.type, who) : (this.def(a.id).makes ?? []).filter((p) => !isService(p));
       for (const product of goods) for (const b of mine) {
         if (b === a || (isHub(a.type) && isHub(b.type)) || !this.def(b.id).accepts.includes(product) || (rail && a.city === b.city)) continue;
         out.push({ from: a.id, to: b.id, product });
@@ -785,43 +792,90 @@ export class Sim {
     return nextTrain(this, v) / DAY_SECONDS;
   }
 
-  // --- modele samochodów --------------------------------------------------------------
-  /** Dni od premiery albo odświeżenia; ujemne = projekt trwa, null = firma nie ma tego modelu. */
-  carAge(m: CarModel, who = ME): number | null {
-    const day = this.company(who).designs[m];
-    return day === undefined ? null : this.state.day - day;
+  // --- projekty aut i innych towarów ----------------------------------------------------
+  design(who: number, id: string): Design | undefined {
+    return this.state.companies[who]?.designs.find((d) => d.id === id);
   }
 
-  carReady(m: CarModel, who = ME): boolean {
-    return (this.carAge(m, who) ?? -1) >= 0;
+  /** Czynne projekty firmy, także te, nad którymi jeszcze pracuje. */
+  designsOf(p: Product, who = ME): Design[] {
+    return this.company(who).designs.filter((d) => d.product === p && !d.old);
+  }
+
+  /** Dni od premiery albo odświeżenia; ujemne = projekt trwa. */
+  age(d: Design): number {
+    return this.state.day - d.day;
+  }
+
+  ready(d: Design | undefined): d is Design {
+    return !!d && !d.old && this.age(d) >= 0;
   }
 
   /** Nowość przyciąga klientów przez rok, potem model się starzeje. */
-  fresh(m: CarModel, who = ME): number {
-    const months = Math.max(0, this.carAge(m, who) ?? 0) / DAYS_PER_MONTH;
+  fresh(d: Design): number {
+    const months = Math.max(0, this.age(d)) / DAYS_PER_MONTH;
     return Math.max(0.7, 1.1 - Math.max(0, months - 12) * 0.012);
   }
 
-  designPrice(m: CarModel, who = ME): number {
-    return this.carAge(m, who) === null ? CARS[m].design : Math.round((CARS[m].design * FACELIFT.cost) / 1000) * 1000;
+  spec(who: number, p: Product, id: string): Spec {
+    const d = this.design(who, id);
+    return d && d.product === p ? specOf(d) : PLAIN;
   }
 
-  /** Nowy projekt albo odświeżenie starszego modelu. */
-  design(m: CarModel, who = ME): boolean {
-    const age = this.carAge(m, who);
-    if (age !== null && age < FACELIFT.after) return false;
-    if (!this.spend(who, this.designPrice(m, who), 'invest')) return false;
-    this.company(who).designs[m] = age === null ? Math.floor(this.state.day) + DESIGN_DAYS : Math.floor(this.state.day);
+  /** Nowy projekt; zwraca go, jeśli firmę na niego stać. */
+  draw(draft: Draft, who = ME): Design | null {
+    const c = this.company(who);
+    if (!validDraft(draft) || this.designsOf(draft.product, who).length >= DESIGNS_MAX || !this.spend(who, draftPrice(draft), 'invest')) return null;
+    const name = draft.name.replace(/\s+/g, ' ').trim().slice(0, NAME_MAX) || FORMS[draft.product][draft.form]!.name;
+    const d: Design = { ...draft, parts: [...draft.parts], name, id: `p${this.state.nextId++}`, day: Math.floor(this.state.day) + designDays(draft.product), sold: 0 };
+    c.designs.push(d);
     this.changes++;
-    if (age !== null) this.report(who, `odświeża model: ${CARS[m].name.toLowerCase()}`);
+    return d;
+  }
+
+  redrawPrice(d: Design): number {
+    return Math.round((draftPrice(d) * FACELIFT.cost) / 100) * 100;
+  }
+
+  /** Odświeżenie starszego modelu: znów jest nowością. */
+  redraw(id: string, who = ME): boolean {
+    const d = this.design(who, id);
+    if (!this.ready(d) || this.age(d) < FACELIFT.after || !this.spend(who, this.redrawPrice(d), 'invest')) return false;
+    d.day = Math.floor(this.state.day);
+    this.changes++;
+    this.report(who, `odświeża model: ${d.name}`);
     return true;
   }
 
-  /** Model na jednej linii; bez numeru na wszystkich. */
-  setModel(id: string, m: CarModel, who = ME, k = -1): boolean {
+  /** Wycofany model znika z linii, a zapas sprzedaje się do końca. */
+  retire(id: string, who = ME): boolean {
+    const d = this.design(who, id);
+    if (!d || d.old || d.id === baseOf(d.product)) return false;
+    d.old = true;
+    for (const p of this.sitesOf(who)) {
+      const st = this.site(p.id);
+      st.models = st.models.map((m) => (m === id ? '' : m));
+    }
+    this.changes++;
+    return true;
+  }
+
+  /** Model, który naprawdę robi linia; projekt innego towaru się nie liczy. */
+  lineDesign(id: string, k: number): string {
     const st = this.site(id);
-    if (st.owner !== who || this.type(id) !== 'carplant' || k >= st.level || !this.carReady(m, who)) return false;
-    st.models = st.models.map((old, n) => (k < 0 || n === k || (k === 0 && n >= st.level) ? m : old));
+    const p = defOf(this.type(id), st.lines[k]).recipe!.out;
+    const d = this.design(st.owner, st.models[k]!);
+    return this.ready(d) && d.product === p ? d.id : baseOf(p);
+  }
+
+  /** Model na jednej linii; bez numeru na wszystkich, które robią ten towar. */
+  setModel(id: string, m: string, who = ME, k = -1): boolean {
+    const st = this.site(id);
+    const d = this.design(who, m);
+    const out = (n: number) => defOf(this.type(id), st.lines[n]).recipe?.out;
+    if (st.owner !== who || k >= st.level || (m && !this.ready(d))) return false;
+    if (d && !Array.from({ length: st.level }, (_, n) => n).some((n) => (k < 0 || n === k) && out(n) === d.product)) return false;
+    st.models = st.models.map((old, n) => ((k < 0 && (!d || out(n) === d.product)) || n === k ? m : old));
     this.changes++;
     return true;
   }
@@ -896,40 +950,46 @@ export class Sim {
     if (old.length) this.changes++;
   }
 
-  /** Zapas aut z podziałem na modele. */
-  carsAt(id: string): [CarModel, number][] {
+  /** Zapas towaru z podziałem na modele; to, czego nie opisano, jest zwykłym wyrobem. */
+  kindsAt(id: string, p: Product): [string, number][] {
     const st = this.site(id);
-    const list = CAR_IDS.map((m) => [m, st.cars[m] ?? 0] as [CarModel, number]).filter(([, q]) => q > 1e-6);
-    const rest = (st.stock.car ?? 0) - list.reduce((a, [, q]) => a + q, 0);
-    return rest > 1e-3 ? [...list.filter(([m]) => m !== 'mini'), ['mini', (st.cars.mini ?? 0) + rest]] : list;
+    const base = baseOf(p);
+    const list = Object.entries(st.kinds[p] ?? {}).filter(([, q]) => q > 1e-6);
+    const rest = (st.stock[p] ?? 0) - list.reduce((a, [, q]) => a + q, 0);
+    return rest > 1e-3 ? [...list.filter(([m]) => m !== base), [base, (st.kinds[p]?.[base] ?? 0) + rest]] : list;
   }
 
-  private addCars(id: string, m: CarModel, q: number): void {
-    const { cars } = this.site(id);
-    cars[m] = Math.max(0, (cars[m] ?? 0) + q);
+  private addKind(id: string, p: Product, m: string, q: number): void {
+    const kinds = (this.site(id).kinds[p] ??= {});
+    const now = (kinds[m] ?? 0) + q;
+    if (now > 1e-6) kinds[m] = now;
+    else delete kinds[m];
   }
 
-  /** Jak bardzo klienci z miasta chcą model tej firmy; 1 = zwykłe auto. */
-  appeal(m: CarModel, city: number, who: number): number {
-    return (CARS[m].taste[this.map.cities[city]!.kind] ?? 1) * this.fresh(m, who);
+  /** Jak bardzo klienci z miasta chcą model tej firmy; 1 = zwykły wyrób. */
+  appeal(p: Product, m: string, city: number, who: number): number {
+    const d = this.design(who, m);
+    return d && d.product === p ? tasteOf(d, this.map.cities[city]!.kind) * this.fresh(d) : 1;
   }
 
-  /** Oferta salonu: im bardziej lubiane modele i im większy wybór, tym więcej klientów. */
-  carPull(id: string): number {
-    const list = this.carsAt(id);
+  /** Oferta sklepu: im bardziej lubiane modele i im większy wybór, tym więcej klientów. */
+  offer(id: string, p: Product): number {
+    if (!isDesigned(p)) return 1;
+    const list = this.kindsAt(id, p);
     const sum = list.reduce((a, [, q]) => a + q, 0);
     const { city } = this.place(id);
-    const like = sum > 0 ? list.reduce((a, [m, q]) => a + q * this.appeal(m, city, this.site(id).owner), 0) / sum : 1;
-    return like * (1 + 0.08 * Math.max(0, list.filter(([, q]) => q > 0.5).length - 1));
+    const like = sum > 0 ? list.reduce((a, [m, q]) => a + q * this.appeal(p, m, city, this.site(id).owner), 0) / sum : 1;
+    return like * (1 + 0.08 * Math.min(5, Math.max(0, list.filter(([, q]) => q > 0.5).length - 1)));
   }
 
   /** Auta firm na ulicach: losuje markę według udziału w sprzedaży w mieście. */
-  street(city: number, r: number): { model: CarModel; color: string } | null {
+  street(city: number, r: number): { model: string; color: string } | null {
     for (const c of this.state.companies) {
       const part = this.share(city, 'car', c.id) * 0.7;
       if (r < part) {
-        const sold = CAR_IDS.filter((m) => (c.soldCars[m] ?? 0) > 0);
-        return sold.length ? { model: sold[Math.floor((r / part) * sold.length)]!, color: c.color } : null;
+        const sold = c.designs.filter((d) => d.product === 'car' && d.sold > 0);
+        const d = sold[Math.floor((r / part) * sold.length)];
+        return d ? { model: d.form, color: d.color || c.color } : null;
       }
       r -= part;
     }
@@ -1002,7 +1062,8 @@ export class Sim {
     if (seller < 0 || seller === who || seller === ME || isHq(this.type(id)) || !this.slot(who) || !this.spend(who, price, 'invest')) return false;
     this.book(seller, 'invest', price);
     this.dropRoutes(id, seller);
-    st.owner = who;
+    // projekty zostają u sprzedawcy, a zapas idzie dalej jako zwykły towar
+    Object.assign(st, { owner: who, kinds: {}, models: trio('') });
     this.changes++;
     this.report(who, `odkupuje od firmy ${this.company(seller).name}: ${this.name(id)}`);
     return true;
@@ -1141,7 +1202,7 @@ export class Sim {
     }
     st.level++;
     const k = st.level - 1;
-    if (k < UNITS) [st.lines[k], st.models[k], st.sown[k], st.runs[k]] = [st.lines[0]!, st.models[0]!, 0, 0];
+    if (st.lines[k] !== undefined) [st.lines[k], st.models[k], st.sown[k], st.runs[k]] = [st.lines[0]!, st.models[0]!, 0, 0];
     this.changes++;
     const city = this.place(id).city;
     if (!isHq(this.type(id))) {
@@ -1174,10 +1235,10 @@ export class Sim {
     }
     this.dropAds((a) => a.until <= s.day);
     tradeDay(this);
-    for (const c of s.companies) for (const m of CAR_IDS) {
-      if (c.designs[m] !== Math.floor(s.day)) continue;
-      if (this.sitesOf(c.id).some((p) => p.type === 'carplant')) this.report(c.id, `ma nowy model: ${CARS[m].name.toLowerCase()}`);
-      if (c.id === ME) this.notices.push({ text: `Projekt gotowy: ${CARS[m].name.toLowerCase()}. Wybierz go w fabryce samochodów.`, tone: 'good' });
+    for (const c of s.companies) for (const d of c.designs) {
+      if (d.old || !d.day || d.day !== Math.floor(s.day)) continue;
+      this.report(c.id, `ma nowy model: ${d.name}`);
+      if (c.id === ME) this.notices.push({ text: `Projekt gotowy: ${d.name}. Wybierz go na linii w swoim zakładzie.`, tone: 'good' });
       this.changes++;
     }
   }
@@ -1192,7 +1253,7 @@ export class Sim {
     const st = this.site(id);
     const { recipes } = this.def(id);
     if (!recipes) return;
-    const plan = recipes.map((recipe, k) => ({ recipe, k, want: this.unitRate(id, k) * days, use: recipe.out === 'car' ? CARS[st.models[k]!].material : 1 }));
+    const plan = recipes.map((recipe, k) => ({ recipe, k, want: this.unitRate(id, k) * days, use: this.spec(st.owner, recipe.out, this.lineDesign(id, k)).material }));
     // wspólny surowiec dzielą między siebie linie, które go potrzebują
     const need: Partial<Record<Product, number>> = {};
     for (const { recipe, want, use } of plan) for (const [p, q] of Object.entries(recipe.in) as [Product, number][]) need[p] = (need[p] ?? 0) + want * q * use;
@@ -1203,7 +1264,7 @@ export class Sim {
       const needs = Object.entries(recipe.in) as [Product, number][];
       const made = Math.max(0, Math.min(want * Math.min(1, ...needs.map(([p]) => share[p]!)), this.capacity(id, out) - (st.stock[out] ?? 0)));
       for (const [p, q] of needs) st.stock[p] = Math.max(0, (st.stock[p] ?? 0) - made * q * use);
-      if (out === 'car') this.addCars(id, st.models[k]!, made);
+      if (isDesigned(out)) this.addKind(id, out, this.lineDesign(id, k), made);
       st.stock[out] = (st.stock[out] ?? 0) + made;
       st.runs[k]! += ((want > 0 ? made / want : 0) - st.runs[k]!) * Math.min(1, days * 0.5);
       all += want;
@@ -1218,25 +1279,26 @@ export class Sim {
     const c = s.cities[city]!;
     const blend = Math.min(1, days * 0.2);
     let satisfaction = 0;
+    const open = this.shops[city]!.filter((id) => s.sites[id]!.owner >= 0);
     for (const p of RETAIL_IDS) {
       const { ref, weight } = RETAIL[p];
       const demand = this.demand(city, p);
       const draw = (id: string) => {
         const st = s.sites[id]!;
-        return st.owner >= 0 && (st.stock[p] ?? 0) > 0 ? this.pull(id, p) * (p === 'car' ? this.carPull(id) : 1) * (ref / this.priceOf(id, p)) ** 3 : 0;
+        return (st.stock[p] ?? 0) > 0 ? this.pull(id, p) * this.offer(id, p) * (ref / this.priceOf(id, p)) ** 3 : 0;
       };
-      const list = this.shops[city]!;
+      const list = open.filter((id) => (s.sites[id]!.stock[p] ?? 0) > 0 || (s.sites[id]!.sales[p] ?? 0) > 1e-9);
       const local = LOCAL_PULL * (ref / c.local[p]) ** 3;
-      const sum = local + list.reduce((a, id) => a + draw(id), 0);
+      const pulls = list.map(draw);
+      const sum = local + pulls.reduce((a, q) => a + q, 0);
       let served = 0;
-      for (const id of list) {
+      for (const [k, id] of list.entries()) {
         const st = s.sites[id]!;
-        if (st.owner < 0) continue;
         const price = this.priceOf(id, p);
         const stock = st.stock[p] ?? 0;
-        const sold = Math.min(stock, demand * (draw(id) / sum) * (ref / price) ** 0.8 * days);
+        const sold = Math.min(stock, demand * (pulls[k]! / sum) * (ref / price) ** 0.8 * days);
         if (sold > 0) {
-          const value = p === 'car' ? this.sellCars(id, sold) : 1;
+          const value = isDesigned(p) ? this.sellKinds(id, p, sold) : 1;
           st.stock[p] = stock - sold;
           const pay = sold * price * value * (1 + this.adBoost(city, st.owner));
           this.book(st.owner, 'shop', pay);
@@ -1250,10 +1312,10 @@ export class Sim {
       c.served[p] += (Math.min(1, demand > 0 ? served / demand : 0) - c.served[p]) * blend;
       satisfaction += weight * c.served[p];
     }
-    for (const id of this.shops[city]!) {
+    for (const id of open) {
       const st = s.sites[id]!;
-      if (st.owner < 0) continue;
       const goods = this.def(id).accepts;
+      if (this.def(id).recipe) continue;
       st.running = goods.filter((p) => (st.stock[p] ?? 0) > 0.1).length / goods.length;
     }
     // miasto rośnie samo powoli, a dużo szybciej, gdy jest dobrze zaopatrzone; zwalnia przy pełnej zabudowie
@@ -1266,12 +1328,11 @@ export class Sim {
     c.population += move;
   }
 
-  /** Klienci wybierają modele według upodobań; wynik to średnia wartość sprzedanych aut. */
-  private sellCars(id: string, sold: number): number {
+  /** Klienci wybierają modele według upodobań; wynik to średnia wartość sprzedanego towaru. */
+  private sellKinds(id: string, p: Designed, sold: number): number {
     const st = this.site(id);
     const { city } = this.place(id);
-    const list = this.carsAt(id).map(([m, q]) => ({ m, q, w: q * this.appeal(m, city, st.owner) }));
-    const { soldCars } = this.company(st.owner);
+    const list = this.kindsAt(id, p).map(([m, q]) => ({ m, q, w: q * this.appeal(p, m, city, st.owner) }));
     let value = 0;
     let left = sold;
     let weight = list.reduce((a, c) => a + c.w, 0);
@@ -1280,9 +1341,10 @@ export class Sim {
       const take = Math.min(c.q, weight > 0 ? (left * c.w) / weight : left);
       left -= take;
       weight -= c.w;
-      value += take * CARS[c.m].value;
-      st.cars[c.m] = c.q - take;
-      soldCars[c.m] = (soldCars[c.m] ?? 0) + take;
+      value += take * this.spec(st.owner, p, c.m).value;
+      const d = this.design(st.owner, c.m);
+      if (d) d.sold += take;
+      (st.kinds[p] ??= {})[c.m] = c.q - take;
     }
     return sold > 0 ? value / sold : 1;
   }
@@ -1423,12 +1485,12 @@ export class Sim {
     } else {
       const { stock } = this.site(v.from);
       q = Math.min(q, stock[v.product] ?? 0);
-      if (v.product === 'car') {
+      if (isDesigned(v.product)) {
         // jeden kurs to jeden model: ten, którego stoi najwięcej
-        const list = this.carsAt(v.from);
-        if (v.cargo < 1e-6) v.model = list.sort((a, b) => b[1] - a[1])[0]?.[0] ?? 'mini';
+        const list = this.kindsAt(v.from, v.product);
+        if (v.cargo < 1e-6) v.model = list.sort((a, b) => b[1] - a[1])[0]?.[0] ?? baseOf(v.product);
         q = Math.min(q, list.find(([m]) => m === v.model)?.[1] ?? 0);
-        this.addCars(v.from, v.model!, -q);
+        this.addKind(v.from, v.product, v.model!, -q);
       }
       stock[v.product] = (stock[v.product] ?? 0) - q;
     }
@@ -1447,14 +1509,15 @@ export class Sim {
     const hub = this.type(v.to);
     if (isHub(hub)) {
       // najpierw umowy eksportowe, a nadwyżkę skupuje port
-      const pay = (q - fill(this, v.owner, hub, v.product, q, v.model)) * this.exportPrice(v.product) * (v.model ? CARS[v.model].value : 1);
+      const worth = v.model ? this.spec(v.owner, v.product, v.model).value : 1;
+      const pay = (q - fill(this, v.owner, hub, v.product, q, worth)) * this.exportPrice(v.product) * worth;
       this.book(v.owner, 'export', pay);
       this.company(v.owner).sold.export += pay;
     } else {
       const { stock } = this.site(v.to);
       q = Math.max(0, Math.min(q, this.capacity(v.to, v.product) - (stock[v.product] ?? 0)));
       stock[v.product] = (stock[v.product] ?? 0) + q;
-      if (v.model) this.addCars(v.to, v.model, q);
+      if (v.model !== null) this.addKind(v.to, v.product, v.model, q);
     }
     v.cargo -= q;
     v.wait += dt;
