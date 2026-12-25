@@ -15,6 +15,7 @@ Vite i TypeScript bez frameworka. Mapa to własny renderer WebGL 2, wnętrza to 
 | `game/src/sim/trains.ts`, `trade.ts`, `market.ts`, `rivals.ts` | ogólne pociągi, handel zagraniczny, licytacje i odkupywanie punktów, decyzje konkurentów |
 | `game/src/view/scene.ts`, `gl.ts`, `town.ts` | co i w jakiej kolejności narysować na mapie, rosnące miasta |
 | `game/src/view/ambient.ts`, `fleet.ts`, `flight.ts`, `farm.ts` | ruch uliczny, przechodnie, statki, pojazdy firm, samolot, praca na polach |
+| `game/src/world/shore.ts`, `game/src/view/shore.ts` | miasta nad jeziorami: gdzie jest woda i bulwar, a w obrazie plaża, molo, łódki i spacerowicze |
 | `game/src/view/cranes.ts`, `freight.ts` | przeładunek: suwnice w porcie; hangary w barwach firm, ciężarówki pod rampami, tragarze i wózki w porcie, na lotnisku i stacjach |
 | `game/src/view/approach.ts` | łączy place portu, lotniska i stacji z prawdziwą drogą przed bramą |
 | `game/src/world/highway.ts`, `view/deck.ts`, `view/motorway.ts` | autostrady: przebieg i trasy, siatka jezdni i mostów dla karty graficznej, ruch w tle |

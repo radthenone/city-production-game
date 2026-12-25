@@ -18,13 +18,13 @@ Każda część to osobny PR i nowa wersja do zagrania. Po skończeniu przenieś
 - Hodowla świń, bydła i owiec, ubojnie, zakłady mięsne, włókiennicze i odzieżowe, sklepy z mięsem i ubraniami.
 - Licytacje punktów, targowanie się o punkty konkurentów i ich oferty na punkty gracza.
 - Autostrady z koniczynami, węzłami, mostami, ruchem i billboardami.
+- Żywsze miasta: jeziora z plażą, molem, przystanią i łódkami, kina, teatry, muzea, zamki, wesołe miasteczka, rynki i skwery; nazwy bez podpisu, z czego miasto żyje.
 
 ## Dalej, w tej kolejności
 
 1. **Układ sklepów** bardziej prawdziwy: rząd kas przy wejściu, równe alejki, pełne ściany.
 2. **Branże jak w Capitalism.** Dalsze: osobne części elektroniczne, leki, biżuteria i inne.
 3. **Handel jak w Capitalism.** Mały sklep wystawia półki. Supermarket może się wyspecjalizować (meble, budowlany, spożywczy, odzież).
-4. **Żywsze i bogatsze miasta.** Statki na jeziorach, plaże, molo, główna ulica, hotele, luksusowe centrum, kina, teatr, parki, place, zabytki, atrakcje. Miasta portowe bardziej przemysłowe. Każde ma się czymś wyróżniać, a nazwy zostają losowe.
 
 ## Pomysły do wyboru
 

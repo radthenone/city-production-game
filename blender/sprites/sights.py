@@ -539,45 +539,6 @@ def castle(g, k):
 FR = "#f0ede6"
 
 
-@item("gate", 2, 1)
-def gate(g, k):
-    """Stara brama miejska z kawałkiem muru i ulicą pod łukiem."""
-    lot(g, 2, 1, "pave")
-    br, st, roof = mat("brick", "#a5573f"), mat("stone", "#cbbfa8"), mat("tiles", "#4f5a5a")
-    for x0, x1 in ((0.4, 7), (17, 23.6)):
-        g.box(x0, 4.6, 0, x1, 6.4, 5.0, br)
-        battlement(g, x0, 4.8, x1, 4.8, 5.0, br)
-    for x in (8.4, 15.6):
-        g.cyl(x, 5.5, 0, 12, 2.0, br, 1.9, 22)
-        g.cyl(x, 5.5, 11.4, 12.4, 2.25, st, n=22)
-        g.cyl(x, 5.5, 12.4, 17.4, 2.4, roof, 0.02, 22)
-        ball(g, x, 5.5, 17.6, 0.25, flat("#e0b040", 0.3, 0.5), 8)
-        for a in (-1.57, 0.0):
-            for z in (4, 7.6):
-                g.box(x + 1.96 * math.cos(a) - 0.2, 5.5 + 1.96 * math.sin(a) - 0.2, z, x + 1.96 * math.cos(a) + 0.2, 5.5 + 1.96 * math.sin(a) + 0.2, z + 1.4, flat("#2b2622"))
-    for x0, x1 in ((9.6, 10.4), (13.6, 14.4)):
-        g.box(x0, 4.0, 0, x1, 7.0, 6.0, br)
-    g.box(9.6, 4.0, 6.0, 14.4, 7.0, 10.4, br)
-    for i in range(8):  # łuk
-        a, b = math.pi * i / 8, math.pi * (i + 1) / 8
-        g.beam((12 + 1.7 * math.cos(a), 3.95, 4.4 + 1.7 * math.sin(a)), (12 + 1.7 * math.cos(b), 3.95, 4.4 + 1.7 * math.sin(b)), 0.45, st)
-    g.box(10.4, 6.6, 0, 13.6, 6.8, 5.8, flat("#1f1b18"))
-    g.box(9.5, 3.9, 10.4, 14.5, 7.1, 10.8, st)
-    hip(g, (9.6, 4.0, 14.4, 7.0), 10.8, 2.2, roof, 0.2)
-    g.cyl(12, 3.92, 8.4, 8.4, 0.01, st)
-    for i in range(20):  # zegar
-        a, b = 2 * math.pi * i / 20, 2 * math.pi * (i + 1) / 20
-        g.quad([(12, 3.93, 8.3), (12 + 1.0 * math.cos(a), 3.93, 8.3 + math.sin(a)), (12 + 1.0 * math.cos(b), 3.93, 8.3 + math.sin(b))], flat("#fbf6e6", 0.4))
-    g.beam((12, 3.9, 8.3), (12, 3.9, 9.05), 0.1, flat("#222222"))
-    g.beam((12, 3.9, 8.3), (12.5, 3.9, 8.1), 0.1, flat("#222222"))
-    crowd(g, 8, 2, 0.6, 22, 3.4)
-    for x in (3, 20.6):
-        table(g, x, 2.2, "#2f7a55")
-        lamp(g, x + 2.4, 1.0)
-    for x, y in ((2, 9.4), (6, 9.8), (18, 9.8), (22, 9.4)):
-        tree(g, x, y, 5.6)
-
-
 @item("obelisk", 1, 1, 1)
 def obelisk(g, k):
     lot(g, 1, 1, "pave")

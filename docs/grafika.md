@@ -43,6 +43,7 @@ Wszystkie trzy skrypty pakujące mają opcję `--add`: katalog zawiera wtedy tyl
 | `blender/sprites/daily.py` | półki z chipsami, napojami, słodyczami i kosmetykami, ekspozycje hali budowlanej, linia spożywcza i piec tunelowy |
 | `blender/sprites/herd.py` | kojce, maści zwierząt (`COATS`), lady z mięsem, ubrania, buty, krosno, szwalnia, wędzarnia |
 | `blender/sprites/trades.py` | farma hodowlana, ubojnia, zakład mięsny, włókienniczy i odzieżowy, sklep mięsny i odzieżowy na mapę |
+| `blender/sprites/sights.py` | atrakcje miast (kino, teatr, muzeum, opera, zamek, wesołe miasteczko, aquapark, hotel, rynek, place), promenada, plaża, molo, przystań, kąpiący się i łódki |
 | `blender/sprites/stores.py` | zakład spożywczy, hala i sklep budowlany na mapę |
 | `blender/sprites/goods.py` | obrazki towarów do okien gry |
 | `blender/sprites/rig.py`, `harvester.py` | układanie póz ludzi i zwierząt, czerwony kombajn |
@@ -68,6 +69,13 @@ Wszystkie trzy skrypty pakujące mają opcję `--add`: katalog zawiera wtedy tyl
 - Tir na działce o szerokości 2 pól nie ma gdzie zawrócić, więc wjeżdża przodem i cofa na drogę (`astern` w `lots.ts`).
 - Aut i przechodniów jest tyle, ile dróg widać na ekranie, ważonych odległością od rynku i wielkością miasta (`traffic` w `ambient.ts`).
 - Zakłady, supermarket, salon i centrum handlowe mają wjazd od frontu: `driveway(g, w, lane)` z `kit.py` rysuje bramę i pas postojowy, a `LANES` w `view/lanes.ts` trzyma tę samą odległość pasa od drogi. Pas zostaje pusty, a przed nim nie stawiaj nic wysokiego, bo ciężarówki rysują się nad budynkiem. Brama działek o parzystej szerokości wypada gdzie indziej w obu obrotach (`gate_x`, `g.turn`).
+
+## Miasta nad wodą i atrakcje
+
+- Co stoi na brzegu, układa `quays` w `view/shore.ts`: promenada przy bulwarze, parasole na piasku, molo na przedłużeniu głównej ulicy, przystań i latarnia. Każdy kawałek ma `grow`, więc przybywa ich razem z miastem.
+- Obrazki plaży, kąpiących się, mola i przystani nie mają podłoża: piasek i wodę rysuje shader terenu. Piasek szerokiej plaży idzie trzecim kanałem tekstury mapy (`sandy`).
+- Łódki (`sailors`) krążą po każdym jeziorze, także w dawnych światach. Ich położenie i spacerowiczów (`strollers`) wynika z zegara, więc te poza ekranem nic nie kosztują.
+- Atrakcje rozdziela `sights` w `view/scene.ts` według rodzaju miasta (`ATTRACTIONS`). W obecnym układzie mają własne działki (`use: 'sight'`), w dawnych zajmują co najwyżej co trzecią dużą działkę. Skwery na pojedynczych polach to `SQUARES`.
 
 ## Modele
 
