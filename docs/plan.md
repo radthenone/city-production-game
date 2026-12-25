@@ -14,7 +14,7 @@ Każda część to osobny PR i nowa wersja do zagrania. Po skończeniu przenieś
 - Centra handlowe przy rynku, z lokalami do kupienia i wyborem branży.
 - Projekty modeli dla 13 towarów, papiernia, drukarnia i księgarnia, sklep z zabawkami, sport, hotel i restauracja, półki i kartony dopasowane do towaru.
 - Chipsy, napoje, słodycze i kosmetyki, hala i sklep z materiałami budowlanymi, zakłady do poziomu 6.
-- Duży świat: 480 na 480 pól, 48 miast, ponad 200 farm, zakłady na wsi, kolej z przesiadkami.
+- Duży świat: 720 na 720 pól, 109 miast, setki farm, zakłady na wsi, kolej z przesiadkami.
 
 ## Dalej, w tej kolejności
 

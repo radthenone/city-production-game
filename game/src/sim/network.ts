@@ -1,6 +1,6 @@
 // Trasy pojazdów po drogach i torach wygenerowanej mapy.
 import type { MapData, Place } from '../world/gen';
-import { follow, followAll, lanePath, TILE, type Cell, type Path, type Pose } from '../world/route';
+import { follow, tours, lanePath, TILE, type Cell, type Path, type Pose } from '../world/route';
 
 export const ROAD_LANE = 1.8;
 export const RAIL_LANE = 2.3;
@@ -58,21 +58,29 @@ export class Network {
     return this.cached(`tor${a}>${b}`, this.map.stops[a]!, this.map.stops[b]!, this.map.rail, RAIL_LANE);
   }
 
+  private get stations(): Map<number, number> {
+    return (this.platforms ??= new Map(this.map.stops.map(([x, y], i) => [y * this.map.n + x, i])));
+  }
+  private platforms: Map<number, number> | null = null;
+
   /** Stacje, które mija trasa, w kolejności jazdy. */
   private along(path: Path): Stop[] {
-    const out: Stop[] = [];
-    this.map.stops.forEach(([x, y], city) => {
-      let near = TILE * 0.9;
-      let at = -1;
-      let s = 0;
-      path.pts.forEach(([u, v], i) => {
-        const p = path.pts[i - 1];
-        if (p) s += Math.hypot(u - p[0], v - p[1]);
+    const { n } = this.map;
+    const city = this.stations;
+    const best = new Map<number, { near: number; s: number }>();
+    let s = 0;
+    path.pts.forEach(([u, v], i) => {
+      const p = path.pts[i - 1];
+      if (p) s += Math.hypot(u - p[0], v - p[1]);
+      const [cx, cy] = [Math.floor(u / TILE), Math.floor(v / TILE)];
+      for (let y = cy - 1; y <= cy + 1; y++) for (let x = cx - 1; x <= cx + 1; x++) {
+        const c = city.get(y * n + x);
+        if (c === undefined) continue;
         const d = Math.hypot(u - (x + 0.5) * TILE, v - (y + 0.5) * TILE);
-        if (d < near) [near, at] = [d, s];
-      });
-      if (at >= 0) out.push({ city, s: at });
+        if (d < (best.get(c)?.near ?? TILE * 0.9)) best.set(c, { near: d, s });
+      }
     });
+    const out: Stop[] = [...best].sort(([p], [q]) => p - q).map(([c, q]) => ({ city: c, s: q.s }));
     return out.sort((p, q) => p.s - q.s);
   }
 
@@ -82,12 +90,17 @@ export class Network {
     if (this.plan) return this.plan;
     const { stops, cities, rail } = this.map;
     const n = cities.length;
-    const city = new Map(stops.map(([x, y], i) => [y * this.map.n + x, i]));
+    const city = this.stations;
     // kolejne miasta na trasie z a do b
-    const tours = stops.map((from, a) => followAll(rail, this.map.n, from, stops.filter((_, b) => b !== a)).map((cells) => (cells ?? []).flatMap(([x, y]) => city.get(y * this.map.n + x) ?? [])));
-    const all: { ends: [number, number]; pairs: number[] }[] = [];
+    const named = new Uint8Array(rail.length);
+    for (const [q, i] of city) named[q] = i + 1;
+    const passed = stops.map((from) => tours(rail, this.map.n, from, named, n));
+    const all: { ends: [number, number]; pairs: Uint16Array }[] = [];
     for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
-      const pairs = [tours[a]![b - 1]!, tours[b]![a]!].flatMap((t) => t.flatMap((p, i) => t.slice(i + 1).map((q) => p * n + q)));
+      const both = [passed[a]![b]!, passed[b]![a]!];
+      const pairs = new Uint16Array(both.reduce((m, t) => m + (t.length * (t.length - 1)) / 2, 0));
+      let k = 0;
+      for (const t of both) for (let i = 0; i < t.length; i++) for (let j = i + 1; j < t.length; j++) pairs[k++] = t[i]! * n + t[j]!;
       all.push({ ends: [a, b], pairs });
     }
     const left = new Uint8Array(n * n).fill(1);
@@ -96,20 +109,28 @@ export class Network {
     const large = n > ALL_DIRECT;
     const worth = (k: number) => (large && (k % n < 2 || k < 2 * n) ? 6 : 1);
     const chosen: [number, number][] = [];
-    while (chosen.length < (large ? LINES_MAX : Infinity)) {
-      let best: (typeof all)[number] | null = null;
-      let most = 0;
-      for (const l of all) {
-        let gain = 0;
-        for (const k of l.pairs) if (left[k]) gain += worth(k);
-        if (gain > most) [best, most] = [l, gain];
+    const gain = (l: (typeof all)[number]) => {
+      let sum = 0;
+      for (const k of l.pairs) if (left[k]) sum += worth(k);
+      return sum;
+    };
+    // zysk linii może tylko maleć, więc wystarczy przeliczać tę, która ostatnio była najlepsza
+    const top = all.map(gain);
+    const fresh = all.map(() => 0);
+    while (chosen.length < (large ? (n > 60 ? 24 : LINES_MAX) : Infinity)) {
+      let i = 0;
+      for (let k = 1; k < top.length; k++) if (top[k]! > top[i]!) i = k;
+      if (!top[i]) break;
+      if (fresh[i] !== chosen.length) {
+        top[i] = gain(all[i]!);
+        fresh[i] = chosen.length;
+        continue;
       }
-      if (!best) break;
-      chosen.push(best.ends);
-      for (const k of best.pairs) left[k] = 0;
+      chosen.push(all[i]!.ends);
+      for (const k of all[i]!.pairs) left[k] = 0;
     }
     // miasto, którego nie mija żadna linia, dostaje własną do stolicy
-    if (large) for (let c = 2; c < n; c++) if (left[c * n + 1] && !chosen.some(([a, b]) => [...tours[a]![b - 1]!, ...tours[b]![a]!].includes(c))) chosen.push([1, c]);
+    if (large) for (let c = 2; c < n; c++) if (left[c * n + 1] && !chosen.some(([a, b]) => [...passed[a]![b]!, ...passed[b]![a]!].includes(c))) chosen.push([1, c]);
     return (this.plan = chosen.map(([a, b]) => {
       const [p, q] = [this.rails(a, b), this.rails(b, a)];
       return { ends: [a, b], ways: [{ path: p, stops: this.along(p) }, { path: q, stops: this.along(q) }] };

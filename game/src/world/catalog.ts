@@ -134,6 +134,11 @@ export const BIG_ORDER: CityKind[] = [
   'mining', 'farming', 'forest', 'mining', 'farming', 'forest', 'mining', 'farming', 'forest', 'mining', 'farming', 'forest', 'farming',
   ...Array<CityKind>(20).fill('town'),
 ];
+const times = (k: number, ...kinds: CityKind[]): CityKind[] => Array.from({ length: k }, () => kinds).flat();
+/** Miasta świata trzy na trzy: 108, w tym ponad połowa miasteczek. */
+export const HUGE_ORDER: CityKind[] = [
+  'port', 'capital', ...times(7, 'metro'), ...times(7, 'industry', 'tech', 'resort'), 'industry', ...times(7, 'mining', 'farming', 'forest'), ...times(57, 'town'),
+];
 /** Zakłady, które na dużej mapie dostaje każde miasto poza zwykłym zestawem. */
 export const BIG_SITES: Record<CityKind, Works[]> = {
   capital: ['farm', 'mill', 'sportworks', 'furniture'], metro: ['farm', 'farm', 'tools', 'sportworks'], port: ['farm', 'dairy', 'steel'], industry: ['farm', 'farm', 'iron', 'mill', 'chem'],
@@ -159,6 +164,16 @@ export const NAMES: Record<CityKind, string[]> = {
 export const MORE_NAMES: Partial<Record<CityKind, string[]>> = {
   industry: ['Wielki Piec', 'Tokarnia', 'Walcowo', 'Mechanów'], mining: ['Srebrna', 'Sztolnia', 'Kamionka', 'Łupków'], farming: ['Jęczmiennik', 'Owsianka', 'Ogrody', 'Pastewnik', 'Spichlerz'],
   forest: ['Bukowiec', 'Modrzewie', 'Grzybowo', 'Jagodno'], tech: ['Instytutowo', 'Biblin', 'Studencin'], resort: ['Pogodna', 'Solanka', 'Zacisze', 'Mineralna'],
+};
+
+/** Dalsze nazwy miasteczek dla świata trzy na trzy. */
+export const HUGE_NAMES: Partial<Record<CityKind, string[]>> = {
+  metro: ['Trójmoście', 'Wysokie'],
+  town: [
+    'Barcinek', 'Brzózka', 'Ceglanka', 'Dolna Wieś', 'Dzikowo', 'Gajówka', 'Gąski', 'Górki', 'Jabłonka', 'Jarzębina', 'Jaskółki', 'Jelonki', 'Kamyki', 'Karczma', 'Konary', 'Koziołki', 'Krzywa Wieś', 'Krynka', 'Kukułki',
+    'Leszczyna', 'Łąki', 'Łosie', 'Makowo', 'Malinówka', 'Mchy', 'Mostki', 'Nowa Wola', 'Orzechowo', 'Paproć', 'Piaski', 'Pniewki', 'Polana', 'Porzeczki', 'Potoki', 'Przystań', 'Rogatka', 'Rosochy', 'Ruczaj', 'Sady', 'Sarnówka',
+    'Sokółka', 'Stawki', 'Stodoły', 'Strumyk', 'Śliwice', 'Turza', 'Wiatraki', 'Wierzby', 'Wrzosowo', 'Zalesie', 'Zapiecek', 'Źródła',
+  ],
 };
 
 /** Jak daleko od rynku sięga zabudowa, w ułamku największego promienia miasta; ponad 1 miasto już tylko rośnie w górę. */

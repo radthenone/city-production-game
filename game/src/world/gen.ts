@@ -1,11 +1,12 @@
 // Generator świata: morze, rzeka, jeziora, miasta z funkcjami, zakłady, drogi, kolej, pola i lasy.
-import { BIG_ORDER, BIG_SITES, CITIES, CITY_ORDER, FOOT, KIOSKS, NAMES, NEWCOMERS, RETAILERS, MALL_UNITS, MORE_NAMES, RURAL, isHub, spread, type AdKind, type CityKind, type Newcomer, type SiteType, type Works } from './catalog';
+import { BIG_ORDER, HUGE_NAMES, HUGE_ORDER, BIG_SITES, CITIES, CITY_ORDER, FOOT, KIOSKS, NAMES, NEWCOMERS, RETAILERS, MALL_UNITS, MORE_NAMES, RURAL, isHub, spread, type AdKind, type CityKind, type Newcomer, type SiteType, type Works } from './catalog';
 import { fbm, hash, Rng } from './rng';
 import { DIRS, findPath, type Cell } from './route';
 
 /** Bok mapy w polach w dawnych układach (1 i 2) i w obecnym. */
 const SMALL = 240;
 const BIG = 480;
+const HUGE = 720;
 
 export interface Lot {
   x: number;
@@ -117,7 +118,7 @@ function keep<T>(list: T[], ok: (q: T) => boolean): void {
  * 3 = mapa cztery razy większa, czterdzieści miast i zakłady także na wsi między nimi.
  * Zmiana, która przesuwa miejsca, dostaje kolejny numer.
  */
-export const LAYOUT = 3;
+export const LAYOUT = 4;
 
 export function generate(seed: number, layout = LAYOUT): MapData {
   for (let k = 0; k < 40; k++) {
@@ -129,7 +130,9 @@ export function generate(seed: number, layout = LAYOUT): MapData {
 
 function attempt(id: number, seed: number, layout: number): MapData | null {
   const big = layout > 2;
-  const n = big ? BIG : SMALL;
+  const huge = layout > 3;
+  const n = huge ? HUGE : big ? BIG : SMALL;
+  const order = huge ? HUGE_ORDER : big ? BIG_ORDER : CITY_ORDER;
   const rng = new Rng(seed);
   const at = (x: number, y: number) => y * n + x;
   const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < n && y < n;
@@ -152,7 +155,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     if (v === undefined) known.set(a, (v = shore(a)));
     return v;
   };
-  const lakes = Array.from({ length: big ? rng.int(36, 48) : rng.int(9, 14) }, () => ({ x: rng.range(14, n - 14), y: rng.range(14, n - 14), r: big ? 3.5 + 11 * rng.next() ** 2 : rng.range(3.5, 8.5), s: rng.range(0.6, 1.5) }));
+  const lakes = Array.from({ length: huge ? rng.int(80, 106) : big ? rng.int(36, 48) : rng.int(9, 14) }, () => ({ x: rng.range(14, n - 14), y: rng.range(14, n - 14), r: big ? 3.5 + 11 * rng.next() ** 2 : rng.range(3.5, 8.5), s: rng.range(0.6, 1.5) }));
   const mouths: number[] = [];
   const riverDist = new Float32Array(n * n).fill(9);
   for (const [lo, hi] of big ? [[0.12, 0.42], [0.58, 0.88]] as const : [[0.25, 0.75]] as const) {
@@ -204,7 +207,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
   // --- położenie miast ----------------------------------------------------------------
   const sites: { kind: CityKind; x: number; y: number }[] = [];
   let quay = { x: 0, y: 0 };
-  for (const kind of big ? BIG_ORDER : CITY_ORDER) {
+  for (const kind of order) {
     const r = CITIES[kind].radius;
     let best: Cell | null = null;
     let score = -Infinity;
@@ -337,7 +340,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
       street[q] = 0;
       road[o]! &= ~(1 << opp(d));
     }
-    const city: City = { id, kind: s.kind, name: rng.pick((big ? [...NAMES[s.kind], ...(MORE_NAMES[s.kind] ?? [])] : NAMES[s.kind]).filter((q) => !cities.some((c) => c.name === q))), x: s.x, y: s.y, radius: R, lots: [], tram: [] };
+    const city: City = { id, kind: s.kind, name: rng.pick((big ? [...NAMES[s.kind], ...(MORE_NAMES[s.kind] ?? []), ...((huge && HUGE_NAMES[s.kind]) || [])] : NAMES[s.kind]).filter((q) => !cities.some((c) => c.name === q))), x: s.x, y: s.y, radius: R, lots: [], tram: [] };
     cities.push(city);
     // przedłużenia ulic zostają wolne, żeby drogi miały którędy wyjechać z miasta
     for (let y = s.y - R - 6; y <= s.y + R + 6; y++) for (let x = s.x - R - 6; x <= s.x + R + 6; x++) {
@@ -786,7 +789,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
         near[o] = near[q]! + 1;
         queue.push(o);
       }
-      for (let k = 0, built = 0; k < 6000 && built < 220; k++) {
+      for (let k = 0, built = 0; k < (huge ? 14_000 : 6000) && built < (huge ? 500 : 220); k++) {
         const [x, y] = [3 + Math.floor(hash(seed + 92, k, 1) * (n - 10)), 3 + Math.floor(hash(seed + 92, k, 2) * (n - 10))];
         const off = near[at(x, y)]!;
         if (off < 4 || off === 99) continue;

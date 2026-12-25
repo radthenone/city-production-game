@@ -254,6 +254,11 @@ export class Lots {
     } else if (t.stage === 'back') {
       t.s -= Math.max(0.8, Math.min(BACK, t.s * 1.2, (t.back.length - t.s) * 1.5 + 0.9)) * step;
       if (t.s > 0) return;
+      // przy bliskim sąsiedzie w symulacji zdążył już obrócić i znów tu jedzie: zostaje na placu
+      if (this.host(v.leg[1]) === lot.place.id) {
+        [t.stage, t.s, t.inn] = ['inn', 0, t.back];
+        return;
+      }
       if (t.astern) {
         this.leave(slot);
         return this.chase.turn(sim, v, t.back.at(0));

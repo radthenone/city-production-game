@@ -1,7 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { ADS, AD_DAYS, CARS, DAY_SECONDS, EXPORT_DAYS, HQ, IMPORT_MARKUP, PARTNERS, PLANES, REACH, SELL_BACK, SHIPS, SITES, TEST_MONEY, UNIT_TRADES, UPGRADE_DAYS, VEHICLES } from '../src/sim/config';
 import { designDays, type Draft } from '../src/sim/projects';
-import { DEFAULT_FOUNDING, ME, newState, Sim, total, upgradeSave, type State, type Vehicle } from '../src/sim/sim';
+import { DEFAULT_FOUNDING, ME, newState, Sim, slim, total, upgradeSave, type State, type Vehicle } from '../src/sim/sim';
 import { troubles } from '../src/sim/trouble';
 import { findPlace, ITEMS } from '../src/sim/room';
 import { abroad, deck, fill, freeBoxes, freight, giveUp, next, ordersOf, place, quote, shipPhase, type Deal } from '../src/sim/trade';
@@ -337,10 +337,16 @@ describe('konkurencja', () => {
 
   it('kupują punkty i zarabiają według tych samych zasad', () => {
     sim = begin(newState(map));
-    sim.step(12 * month);
+    sim.step(9 * month);
     const rivals = sim.state.companies.slice(1);
+    // dostawy przychodzą partiami, więc jeden miesiąc niewiele mówi: liczy się cały kwartał
+    const quarter = rivals.map(() => 0);
+    for (let m = 0; m < 3; m++) {
+      sim.step(month);
+      rivals.forEach((c, i) => (quarter[i] = quarter[i]! + total(c.lastMonth)));
+    }
     expect(rivals.filter((c) => !c.bankrupt && sim.sitesOf(c.id).length >= 3).length).toBeGreaterThanOrEqual(2);
-    expect(Math.max(...rivals.map((c) => total(c.lastMonth)))).toBeGreaterThan(20_000);
+    expect(Math.max(...quarter)).toBeGreaterThan(60_000);
     for (const v of sim.state.vehicles) expect(sim.usable(v.from, v.owner) && sim.usable(v.to, v.owner)).toBe(true);
     for (const p of map.places) if (!isHq(p.type)) expect(sim.site(p.id).owner).not.toBe(ME);
   });
@@ -420,7 +426,7 @@ describe('transport', () => {
   it('zapis i odczyt daje ten sam dalszy przebieg, także decyzji konkurentów', () => {
     sim = begin(newState(map));
     sim.step(2 * month);
-    const copy = new Sim(generate(sim.state.world, sim.state.layout), JSON.parse(JSON.stringify(sim.state)) as State);
+    const copy = new Sim(generate(sim.state.world, sim.state.layout), JSON.parse(JSON.stringify(slim(sim.state, map))) as State);
     sim.step(2 * month);
     copy.step(2 * month);
     expect(copy.state).toEqual(sim.state);

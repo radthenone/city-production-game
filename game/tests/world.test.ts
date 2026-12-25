@@ -6,9 +6,9 @@ import { DIRS, follow, TILE } from '../src/world/route';
 import { buildingsOn } from '../src/view/scene';
 
 const SEEDS = [1, 2, 3, 77, 4242, 999_999];
-/** Świat z dziesięcioma miastami, w którym grają starsze zapisy, i obecny z czterdziestoma ośmioma. */
+/** Świat z dziesięcioma miastami i z 48, w których grają starsze zapisy, i obecny ze 109. */
 const small = SEEDS.map((s) => generate(s, 2));
-const large = [12, 4242].map((s) => generate(s));
+const large = [generate(12, 3), generate(12), generate(4242)];
 const maps = [...small, ...large];
 const reach = (m: MapData, mask: Uint8Array, from: number) => {
   const seen = new Set<number>();
@@ -28,18 +28,19 @@ describe('generator świata', () => {
     expect(again.places).toEqual(maps[3]!.places);
     expect(again.road).toEqual(maps[3]!.road);
     expect(maps[0]!.places).not.toEqual(maps[1]!.places);
-    expect(generate(4242).places).toEqual(large[1]!.places);
+    expect(generate(4242).places).toEqual(large[2]!.places);
   });
 
-  it('duży świat ma 48 miast, najwięcej małych, a przy każdym farmy, centrum logistyczne i sklep w zasięgu', () => {
+  it('duży świat ma 48 albo 109 miast, najwięcej małych, a przy każdym farmy, centrum logistyczne i sklep w zasięgu', () => {
     for (const m of large) {
+      const many = m.n > 480 ? 109 : 48;
       const kinds = (k: string[]) => m.cities.filter((c) => k.includes(c.kind)).length;
-      expect(m.cities).toHaveLength(48);
-      expect(new Set(m.cities.map((c) => c.name)).size).toBe(48);
+      expect(m.cities).toHaveLength(many);
+      expect(new Set(m.cities.map((c) => c.name)).size).toBe(many);
       expect(kinds(['town'])).toBeGreaterThan(kinds(['capital', 'port', 'metro']) * 2);
-      expect(m.stations).toHaveLength(48);
-      expect(m.places.length).toBeGreaterThan(1100);
-      expect(m.places.filter((p) => p.type === 'farm').length).toBeGreaterThan(190);
+      expect(m.stations).toHaveLength(many);
+      expect(m.places.length).toBeGreaterThan(many * 23);
+      expect(m.places.filter((p) => p.type === 'farm').length).toBeGreaterThan(many * 4);
       for (const c of m.cities) {
         const here = m.places.filter((p) => p.city === c.id && !p.grow);
         expect(here.filter((p) => p.type === 'farm').length, c.name).toBeGreaterThanOrEqual(2);
