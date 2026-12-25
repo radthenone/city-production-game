@@ -304,7 +304,7 @@ export class Inside {
     const can = list.map((k) => (money >= ITEMS[k].price ? 1 : 0)).join('');
     const bad = this.tab === 'goods' || this.tab === 'items' ? troubles(sim, id) : [];
     const key = [this.tab, id, this.version, bad.join(), st.level, !!st.build, this.selected, !!this.view, this.tab === 'items' ? `${can}${this.trial.floor}${this.trial.wall}${sim.def(id).pull ? '' : `${sim.changes}${[0, 1, 2].map((k) => sim.linePrice(id, k))}${money >= 10_000}`}` : '', this.tab === 'goods' ? sim.changes + sim.state.vehicles.length : ''].join('|');
-    this.panel.set(key, () => `<div class="roomhead"><div><h2>${this.on.name(id)}</h2><p>${live(() => `Wynik w tym miesiącu: ${signed(st.month)}`)}</p></div><button class="exit" data-in="exit">${ICONS.close}<span>Na mapę</span></button></div>
+    this.panel.set(key, () => `<div class="roomhead"><div><h2>${this.on.name(id)}</h2><p>${live(() => `Wynik w tym miesiącu: ${signed(st.month)}`)}</p></div><button class="exit" data-in="exit">${ICONS.close}<span>${this.sim.place(id).host && document.body.classList.contains('strolling') ? 'Do pasażu' : 'Na mapę'}</span></button></div>
       <div class="tabs" role="tablist">${TABS.map(([t, n]) => `<button role="tab" data-in="tab" data-a="${t}" aria-selected="${t === this.tab}">${n}</button>`).join('')}</div>
       <div class="scroll">${bad.length ? `<ul class="warn">${bad.map((t) => `<li>${t}</li>`).join('')}</ul>` : ''}${this.tab === 'items' ? this.items(list) : this.tab === 'goods' ? this.on.goods(id) : this.tab === 'crew' ? this.crew() : this.result()}</div>`, force);
     this.toolbar(force);
