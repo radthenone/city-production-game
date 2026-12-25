@@ -59,7 +59,7 @@ class Strollers extends Crowd {
   }
 
   private add(x: number, y: number): void {
-    const p: Person = { sheet: `guest${1 + Math.floor(Math.random() * GUESTS)}`, guest: true, post: -1, slot: 0, x, y, turn: Math.PI, path: [], pace: rnd(0.85, 1.25), now: 0, gone: Math.random() * 4, wait: rnd(0, 3), act: 'stand', plan: [], leaving: false, carry: false, cart: null, till: -1, place: 0, paid: false };
+    const p: Person = { sheet: `guest${1 + Math.floor(Math.random() * GUESTS)}`, guest: true, post: -1, slot: 0, x, y, turn: Math.PI, path: [], pace: rnd(0.85, 1.25), now: 0, gone: Math.random() * 4, best: 1e9, slow: 0, wait: rnd(0, 3), act: 'stand', plan: [], leaving: false, carry: false, cart: null, till: -1, place: 0, paid: false };
     this.left.set(p, 2 + Math.floor(Math.random() * 5));
     this.people.push(p);
   }
