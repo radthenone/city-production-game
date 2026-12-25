@@ -5,7 +5,7 @@ import '@fontsource/barlow/latin-ext-600.css';
 import '@fontsource/barlow-condensed/latin-600.css';
 import '@fontsource/barlow-condensed/latin-ext-600.css';
 import './ui/hud.css';
-import { DEFAULT_NAMES, HQ, PRODUCTS, VEHICLES } from './sim/config';
+import { DEFAULT_NAMES, HQ, PRODUCTS, TEST_MONEY, VEHICLES } from './sim/config';
 import { DEFAULT_FOUNDING, ME, newState, Sim, upgradeSave, type Founding, type State } from './sim/sim';
 import { deck } from './sim/trade';
 import { FoundForm } from './ui/found';
@@ -186,7 +186,7 @@ async function start(): Promise<void> {
     $('coverText').textContent = 'Układam nowy świat';
     cover.classList.remove('off');
     await new Promise((r) => setTimeout(r, 350));
-    found(seed, { name, color, logo, rivals: sim.state.companies.length - 1, difficulty: sim.state.difficulty });
+    found(seed, { name, color, logo, rivals: sim.state.companies.length - 1, difficulty: sim.state.difficulty, rich: sim.me.money === TEST_MONEY });
     await nextFrame();
     cover.classList.add('off');
   };

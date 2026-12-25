@@ -1,5 +1,5 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ADS, AD_DAYS, CARS, DESIGN_DAYS, DAY_SECONDS, EXPORT_DAYS, HQ, IMPORT_MARKUP, PARTNERS, PLANES, SELL_BACK, SHIPS, SITES, UNIT_TRADES, UPGRADE_DAYS, VEHICLES } from '../src/sim/config';
+import { ADS, AD_DAYS, CARS, DESIGN_DAYS, DAY_SECONDS, EXPORT_DAYS, HQ, IMPORT_MARKUP, PARTNERS, PLANES, SELL_BACK, SHIPS, SITES, TEST_MONEY, UNIT_TRADES, UPGRADE_DAYS, VEHICLES } from '../src/sim/config';
 import { DEFAULT_FOUNDING, ME, newState, Sim, total, upgradeSave, type State } from '../src/sim/sim';
 import { findPlace, ITEMS } from '../src/sim/room';
 import { abroad, deck, fill, freeBoxes, freight, giveUp, next, ordersOf, place, quote, shipPhase, type Deal } from '../src/sim/trade';
@@ -33,6 +33,12 @@ beforeEach(() => {
 });
 
 describe('gospodarka', () => {
+  it('gra testowa daje ogromną gotówkę tylko graczowi', () => {
+    const s = newState(map, { ...DEFAULT_FOUNDING, rich: true });
+    expect(s.companies[ME]!.money).toBe(TEST_MONEY);
+    expect(Math.max(...s.companies.slice(1).map((c) => c.money))).toBeLessThan(1e6);
+  });
+
   it('kupuje zakład tylko za posiadane pieniądze', () => {
     const { money } = sim.me;
     expect(sim.buySite('farm1')).toBe(true);
