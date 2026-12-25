@@ -67,6 +67,9 @@ ul.warn li::before { content: "!"; position: absolute; left: 9px; top: 8px; widt
 #goals p { margin: 4px 0 0; line-height: 1.35; }
 #goals p small { display: block; font-size: 13px; color: var(--soft); }
 #goals .link { padding-bottom: 0; }
+#goals.lesson { width: 300px; border-top: 4px solid var(--firm, #0b6b66); }
+#goals .links { display: flex; justify-content: space-between; gap: 12px; }
+#goals .go { margin-top: 10px; }
 
 #dock { position: fixed; left: 14px; bottom: 14px; z-index: 2; display: flex; align-items: flex-end; gap: 8px; max-width: calc(100vw - 400px); pointer-events: none; }
 #dock > * { pointer-events: auto; }
@@ -358,7 +361,9 @@ body:is(.windowed, .indoors) .toast:not(:last-child) { display: none; }
   #minimap { width: 150px; height: 75px; margin-left: 8px; }
   #menu { width: 100%; border-radius: 0; z-index: 5; }
   #menu button { min-width: 72px; }
-  .open #dock, .open #goals { display: none; }
+  .open #dock, .open #goals:not(.lesson) { display: none; }
+  #goals.lesson { right: 8px; width: auto; }
+  .open #goals.lesson .links { display: none; }
   .windowed #dock { display: flex; }
   .windowed #minimap, .windowed #zoom { display: none; }
   .windowed #menu { display: flex; }
