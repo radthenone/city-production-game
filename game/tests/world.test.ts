@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { FOOT, KINDS } from '../src/world/catalog';
+import { CITIES, FOOT, KINDS, MALL_UNITS, spread } from '../src/world/catalog';
 import { generate, type MapData } from '../src/world/gen';
 import { DIRS, follow } from '../src/world/route';
 import { buildingsOn } from '../src/view/scene';
 
 const SEEDS = [1, 2, 3, 77, 4242, 999_999];
-const maps = SEEDS.map(generate);
+const maps = SEEDS.map((s) => generate(s));
 const reach = (m: MapData, mask: Uint8Array, from: number) => {
   const seen = new Set<number>();
   const stack = [from];
@@ -85,10 +85,27 @@ describe('generator świata', () => {
     }
   });
 
+  it('w środku każdego miasta stoi centrum handlowe z sześcioma lokalami', () => {
+    for (const m of maps) for (const c of m.cities) {
+      const [mall, ...more] = m.places.filter((p) => p.type === 'mall' && p.city === c.id);
+      expect(more).toHaveLength(0);
+      if (c.kind === 'capital' || c.kind === 'port') expect(mall!.grow).toBe(0);
+      else expect(mall!.grow).toBeGreaterThan(spread(c.kind, CITIES[c.kind].population));
+      expect(Math.hypot(mall!.gate[0] - c.x, mall!.gate[1] - c.y)).toBeLessThan(4);
+      expect(m.places.filter((p) => p.host === mall!.id).map((p) => p.type)).toEqual(MALL_UNITS);
+    }
+  });
+
+  it('gra założona przed przeniesieniem centrów handlowych zachowuje swoją mapę', () => {
+    const m = generate(12, 1);
+    const sum = m.places.filter((p) => !p.host).reduce((a, p) => (a * 31 + p.x * 1009 + p.y * 7 + p.turn) >>> 0, 0);
+    expect(sum).toBe(2973683079);
+  });
+
   it('nic nie stoi na drodze, w wodzie ani na innym budynku', () => {
     for (const m of maps) {
       const taken = new Set<number>();
-      const boxes = [...m.places, ...m.stations, ...m.cities.flatMap((c) => c.lots), ...m.spots.filter((q) => q.kind === 'billboard' || q.kind === 'metro').map((q) => ({ ...q, w: 1, d: 1 })), ...m.plots];
+      const boxes = [...m.places.filter((p) => !p.host), ...m.stations, ...m.cities.flatMap((c) => c.lots), ...m.spots.filter((q) => q.kind === 'billboard' || q.kind === 'metro').map((q) => ({ ...q, w: 1, d: 1 })), ...m.plots];
       for (const b of boxes) for (let j = b.y; j < b.y + b.d; j++) for (let i = b.x; i < b.x + b.w; i++) {
         const q = j * m.n + i;
         expect(taken.has(q)).toBe(false);

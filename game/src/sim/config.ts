@@ -76,7 +76,9 @@ export const SITES: Record<SiteType, SiteDef> = {
   kiosk: { name: 'Mały sklep', price: 38_000, upkeep: 20, accepts: ['bread', 'milk', 'greens'], pull: 0.7, store: 30, text: 'Osiedlowy sklepik z pieczywem, mlekiem i warzywami.' },
   supermarket: { name: 'Supermarket', price: 95_000, upkeep: 60, accepts: ['bread', 'milk', 'spuds', 'greens', 'soap', 'tools'], pull: 1.7, store: 70, text: 'Duży sklep spożywczy z chemią domową i narzędziami.' },
   store: { name: 'Dom handlowy', price: 110_000, upkeep: 70, accepts: ['bread', 'milk', 'spuds', 'greens', 'soap', 'furniture', 'toys', 'tools', 'bikes', 'tv', 'agd'], pull: 1.4, store: 70, text: 'W samym centrum miasta. Sprzedaje wszystko oprócz samochodów.' },
-  mall: { name: 'Centrum handlowe', price: 290_000, upkeep: 175, accepts: ['bread', 'milk', 'spuds', 'greens', 'soap', 'furniture', 'toys', 'tools', 'bikes', 'tv', 'agd'], pull: 3.2, store: 160, text: 'Największy ruch w mieście i ogromny magazyn.' },
+  mall: { name: 'Centrum handlowe', price: 0, upkeep: 0, accepts: [], text: 'Stoi przy rynku i przyciąga tłumy. Kupujesz w nim osobne lokale na swoje sklepy.' },
+  unit: { name: 'Lokal w galerii', price: 62_000, upkeep: 40, accepts: [], pull: 1.15, store: 40, text: 'Sklep w pasażu centrum handlowego. Wybierasz branżę, a klienci i tak przechodzą obok drzwi.' },
+  anchor: { name: 'Duży lokal w galerii', price: 150_000, upkeep: 95, accepts: [], pull: 2.1, store: 90, text: 'Największy lokal w centrum handlowym, na wprost głównego wejścia.' },
   carshop: { name: 'Salon samochodowy', price: 150_000, upkeep: 85, accepts: ['car'], pull: 1.5, store: 60, text: 'Jedyne miejsce, w którym sprzedasz samochody.' },
   hq: { name: 'Biuro na centralę', price: 0, upkeep: 0, accepts: [], text: 'Małe biuro, które rozbudujesz do wieży. Centrala może stać tylko w jednym miejscu.' },
   hqbig: { name: 'Teren pod centrum firmy', price: 0, upkeep: 0, accepts: [], text: 'Duża działka w śródmieściu. Stanie na niej centrum firmy, a potem wieżowiec.' },
@@ -148,10 +150,29 @@ export const LINES: Partial<Record<Works, { title: string; price: number; list: 
 export const SOW_DAYS = 25;
 /** Najwyższy poziom daje trzy linie albo trzy pola. */
 export const UNITS = 3;
+/** Branże lokali w centrum handlowym. Sklep z jednym rodzajem towaru przyciąga po niego więcej klientów (`pull`) niż sklep ze wszystkim. */
+export type Trade = 'food' | 'drug' | 'electro' | 'home' | 'play' | 'all';
+export const TRADES: Record<Trade, { name: string; accepts: Retail[]; pull: number; text: string }> = {
+  food: { name: 'Delikatesy', accepts: ['bread', 'milk', 'greens', 'spuds'], pull: 1, text: 'Codzienne zakupy, więc ruch jest przez cały dzień.' },
+  electro: { name: 'Elektronika', accepts: ['tv', 'agd'], pull: 1.1, text: 'Drogie towary i ściana włączonych ekranów.' },
+  home: { name: 'Dom i warsztat', accepts: ['tools', 'furniture'], pull: 1.1, text: 'Meble i narzędzia dla nowych mieszkań.' },
+  play: { name: 'Zabawki i rowery', accepts: ['toys', 'bikes'], pull: 1.3, text: 'Rodziny z dziećmi chętnie tu zaglądają.' },
+  drug: { name: 'Drogeria', accepts: ['soap'], pull: 1.6, text: 'Mały wybór, ale prawie każdy coś kupi.' },
+  all: { name: 'Dom towarowy', accepts: ['bread', 'milk', 'greens', 'spuds', 'soap', 'furniture', 'tools', 'toys', 'bikes', 'tv', 'agd'], pull: 0.85, text: 'Wszystko w jednym miejscu. Mieści się tylko w dużym lokalu.' },
+};
+/** Branża, z którą lokal czeka na kupca: duży lokal, potem pięć małych. */
+export const UNIT_TRADES: Trade[] = ['food', 'electro', 'play', 'home', 'drug', 'electro'];
+export const tradesOf = (type: SiteType): Trade[] => (Object.keys(TRADES) as Trade[]).filter((t) => type === 'anchor' || (type === 'unit' && t !== 'all'));
 /** Punkt razem z tym, co ustawiono na jego liniach; `recipe` to pierwsza z nich. */
 const variants = new Map<string, SiteDef>();
-export function defOf(type: SiteType, lines: number | readonly number[] = 0): SiteDef {
+export function defOf(type: SiteType, lines: number | readonly number[] = 0, trade: Trade | null = null): SiteDef {
   const base = SITES[type];
+  if (trade) {
+    const t = TRADES[trade];
+    let d = variants.get(type + trade);
+    if (!d) variants.set(type + trade, (d = { ...base, name: t.name, accepts: t.accepts, pull: base.pull! * t.pull }));
+    return d;
+  }
   if (!base.recipe) return base;
   const on = typeof lines === 'number' ? [lines] : lines;
   const key = type + on.join();

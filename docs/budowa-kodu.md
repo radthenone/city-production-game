@@ -25,6 +25,6 @@ Vite i TypeScript bez frameworka. Mapa to własny renderer WebGL 2, wnętrza to 
 
 ## Zapis
 
-- Stan jest w `localStorage` jako JSON, z polem `version`. Obecnie wersja 11.
+- Stan jest w `localStorage` jako JSON, z polem `version`. Obecnie wersja 12.
 - Zmiana kształtu stanu: podnieś wersję i dopisz przejście ze starszych w `upgradeSave` (`sim.ts`) razem z testem.
-- W zapisie jest numer świata, a nie mapa, więc mapa musi dać się odtworzyć bez zmian.
+- W zapisie jest numer świata i układu (`world`, `layout`), a nie mapa, więc mapa musi dać się odtworzyć bez zmian.

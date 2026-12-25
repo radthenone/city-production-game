@@ -81,12 +81,16 @@ class Lot {
 
 export class Lots {
   private readonly lots = new Map<string, Lot>();
+  private readonly hosts = new Map<string, string>();
   /** Czekający przed bramą, jeden za drugim. */
   private readonly queue = new Map<number, { path: Path; s: number; place: string }>();
   private readonly docks = new Map<number, { lot: Lot; slot: Slot; truck: Truck }>();
 
   constructor(map: MapData, private readonly atlas: Atlas, private readonly scene: Scene, private readonly chase: Chase) {
-    for (const p of map.places) if (hasLot(p)) this.lots.set(p.id, new Lot(p));
+    for (const p of map.places) {
+      if (p.host) this.hosts.set(p.id, p.host);
+      else if (hasLot(p)) this.lots.set(p.id, new Lot(p));
+    }
   }
 
   has = (id: number): boolean => this.docks.has(id);
@@ -128,7 +132,7 @@ export class Lots {
     const back = smooth([at([turn, lane]), at([stand, lane])], 1);
     const truck: Truck = {
       id: v.id, kind: v.kind, color: tint(sim.company(v.owner).color), stage: from ? 'inn' : 'dock', s: from ? 0 : back.length, tail: this.tail(v.kind), wait: 0,
-      loads: v.from === lot.place.id, inn: smooth(pts.map(at), round), back, out: null, join: 0,
+      loads: this.host(v.from) === lot.place.id, inn: smooth(pts.map(at), round), back, out: null, join: 0,
     };
     slot.truck = truck;
     this.docks.set(v.id, { lot, slot, truck });
@@ -153,6 +157,8 @@ export class Lots {
   };
 
   known = (place: string): boolean => this.lots.has(place);
+  /** Lokal w centrum handlowym przyjmuje towar na placu całego centrum. */
+  host = (place: string): string => this.hosts.get(place) ?? place;
 
   /** Czy punkt ma teraz na ekranie plac, na który można wjechać. */
   open = (place: string): boolean => !!this.lots.get(place)?.shown;
@@ -220,8 +226,7 @@ export class Lots {
       if (t.s >= t.inn.length) [t.stage, t.s, t.wait] = ['dock', t.back.length, 0];
     } else if (t.stage === 'dock') {
       t.wait += step;
-      const id = lot.place.id;
-      const busy = (v.phase === 'loading' && v.from === id) || (v.phase === 'unloading' && v.to === id);
+      const busy = (v.phase === 'loading' && this.host(v.from) === lot.place.id) || (v.phase === 'unloading' && this.host(v.to) === lot.place.id);
       if (busy) t.loads = v.phase === 'loading';
       if (t.wait > STAY && !busy && !lot.moving) t.stage = 'back';
     } else if (t.stage === 'back') {

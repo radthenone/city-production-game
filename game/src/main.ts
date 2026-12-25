@@ -73,7 +73,7 @@ async function start(): Promise<void> {
     const p = cam.toWorld(sx, sy);
     const v = pickVehicle(sim, freight, p, cam.zoom);
     if (v !== null) return select({ kind: 'vehicle', id: v });
-    const seen = sim.map.places.flatMap((q) => {
+    const seen = sim.map.places.filter((q) => !q.host).flatMap((q) => {
       const l = look(q);
       return l ? [{ ...q, sprite: `${l.sprite}_${l.turn}` }] : isHq(q.type) ? [{ ...q, sprite: 'plaza_0' }] : [];
     });
@@ -152,7 +152,7 @@ async function start(): Promise<void> {
   };
   const randomWorld = () => Math.floor(Math.random() * 999_999) + 1;
   const open = (seed: number, state?: State) => {
-    const map = generate(seed);
+    const map = generate(seed, state?.layout);
     sim = new Sim(map, state ?? newState(map));
     series++;
     scene = new Scene(atlas, map, sim.state.cities.map((c) => c.population));
