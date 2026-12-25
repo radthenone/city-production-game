@@ -1,5 +1,6 @@
 // Ludzie we wnętrzach: klienci z wózkami, kasjerzy i załoga, która nosi kartony z zaplecza na półki.
 // Ich liczba wynika z prawdziwej sprzedaży i załogi, ale sami nie zmieniają stanu gry.
+import type { Shelves } from './shelves';
 import { backDoor, doorOf, edge, footprint, isMachine, isShelf, isStore, ITEMS, occupied, reach, usable, type Item, type Room, type Turn } from '../sim/room';
 import type { Product } from '../sim/config';
 import type { Sim } from '../sim/sim';
@@ -12,8 +13,12 @@ interface Stop {
   dir: number;
   time: number;
   act: Act;
+  /** Zajęcie na czas przestoju: robi się je także, gdy zakład stoi. */
+  chore?: boolean;
   /** Co się dzieje po odejściu z tego miejsca. */
   then?: 'cart' | 'uncart' | 'load' | 'drop';
+  /** Półka, z której klient coś bierze albo do której obsługa coś donosi. */
+  shelf?: number;
 }
 export interface Person {
   sheet: string;
@@ -29,6 +34,9 @@ export interface Person {
   pace: number;
   now: number;
   gone: number;
+  /** Jak blisko następnego punktu drogi już był i od jak dawna się nie zbliża. */
+  best: number;
+  slow: number;
   wait: number;
   act: 'walk' | Act;
   plan: Stop[];
@@ -68,7 +76,7 @@ export class Crowd {
   /** Kolumna drzwi na zaplecze w tylnej ścianie. */
   back = -1;
 
-  constructor(protected readonly sim: Sim, protected readonly id: string) {}
+  constructor(protected readonly sim: Sim, protected readonly id: string, private readonly shelves?: Pick<Shelves, 'take' | 'put'>) {}
 
   /** Po zmianie ustawienia wszyscy szukają drogi od nowa. */
   load(room: Room): void {
@@ -170,7 +178,7 @@ export class Crowd {
 
   private person(sheet: string, guest: boolean): Person {
     const [x, y] = doorOf(this.room);
-    return { sheet, guest, post: -1, slot: 0, x: x + 0.3, y: y + 0.5, turn: 0, path: [], pace: rnd(1.0, 1.45), now: 0, gone: Math.random() * 4, wait: 0, act: 'stand', plan: [], leaving: false, carry: false, cart: null, till: -1, place: 0, paid: false };
+    return { sheet, guest, post: -1, slot: 0, x: x + 0.3, y: y + 0.5, turn: 0, path: [], pace: rnd(1.0, 1.45), now: 0, gone: Math.random() * 4, best: 1e9, slow: 0, wait: 0, act: 'stand', plan: [], leaving: false, carry: false, cart: null, till: -1, place: 0, paid: false };
   }
 
   private kinds(test: (i: Item) => boolean): number[] {
@@ -207,7 +215,8 @@ export class Crowd {
       this.people.push(p);
     }
     for (const p of crew.slice(staff)) p.leaving = true;
-    const posts = def.pull ? tills.map((k) => [k, 0] as const) : this.kinds((i) => isMachine(i.kind)).flatMap((k) => Array.from({ length: ITEMS[room.items[k]!.kind].crew }, (_, n) => [k, n] as const));
+    // w restauracji i hotelu część załogi stoi przy kasie, a część w kuchni albo w pralni
+    const posts = [...tills.map((k) => [k, 0] as const), ...this.kinds((i) => isMachine(i.kind)).flatMap((k) => Array.from({ length: ITEMS[room.items[k]!.kind].crew }, (_, n) => [k, n] as const))];
     crew.slice(0, staff).forEach((p, n) => {
       const [post, slot] = posts[n] ?? [-1, 0];
       if (post === p.post && slot === p.slot) return;
@@ -237,7 +246,7 @@ export class Crowd {
       const s = this.front(k, p, rnd(1.2, cars ? 5 : 3), 'stand');
       if (!s) continue;
       p.plan.push(s);
-      if (Math.random() < (cars ? 0.5 : 0.85)) p.plan.push({ ...s, time: rnd(0.9, 2), act: 'work' });
+      if (Math.random() < (cars ? 0.5 : 0.85)) p.plan.push({ ...s, time: rnd(0.9, 2), act: 'work', shelf: k });
       if (cars) {
         // auto ogląda się dookoła
         const [i, [w, d]] = [this.room.items[k]!, footprint(this.room.items[k]!)];
@@ -272,7 +281,7 @@ export class Crowd {
     if (p.till >= 0) return this.waitInLine(p, dt);
     const stop = p.plan[0];
     if (stop && Math.hypot(p.x - stop.x, p.y - stop.y) < 0.05) {
-      p.act = stop.act === 'work' && !busy && !p.guest ? 'stand' : stop.act;
+      p.act = stop.act === 'work' && !busy && !p.guest && !stop.chore ? 'stand' : stop.act;
       p.turn += near((stop.dir * Math.PI) / 4, p.turn) * Math.min(1, dt * 6);
       p.gone += dt;
       stop.time -= dt;
@@ -282,6 +291,7 @@ export class Crowd {
       else if (stop.then === 'uncart') p.cart = null;
       else if (stop.then === 'load') p.carry = true;
       else if (stop.then === 'drop') p.carry = false;
+      if (stop.shelf !== undefined) p.guest ? this.shelves?.take(stop.shelf) : this.shelves?.put(stop.shelf);
       p.plan.shift();
       return;
     }
@@ -355,19 +365,30 @@ export class Crowd {
     p.turn += off * Math.min(1, dt * 7);
     // na zakręcie i przed celem zwalnia, a gdy ktoś idzie tuż przed nim, czeka
     let top = p.pace * (p.carry ? 0.85 : 1) * Math.max(0.35, 1 - Math.abs(off) * 0.45) * (last ? Math.min(1, 0.35 + far) : 1);
+    // kto od sekundy się nie zbliża, przez chwilę przeciska się prosto do celu
+    if (far < p.best - 0.04) [p.best, p.slow] = [far, Math.min(0, p.slow)];
+    else if ((p.slow += dt) > 1) [p.best, p.slow] = [1e9, -1.5];
+    const squeeze = p.slow < 0;
+    if (squeeze) p.slow = Math.min(0, p.slow + dt);
     let [sx, sy] = [0, 0];
-    for (const q of this.people) {
+    let queue = false;
+    for (const q of squeeze ? [] : this.people) {
       if (q === p || q.act === 'gone') continue;
       const [qx, qy] = [q.x - p.x, q.y - p.y];
       const gap = Math.hypot(qx, qy);
       if (gap > 0.7 || gap < 1e-4) continue;
       const ahead = (qx * Math.cos(want) + qy * Math.sin(want)) / gap;
-      if (ahead > 0.5 && q.path.length && Math.cos(near(q.turn, p.turn)) > 0.5) top *= 0.45;
+      queue ||= ahead > 0.5 && q.path.length > 0 && Math.cos(near(q.turn, p.turn)) > 0.5;
       // mija z prawej strony
       const push = (0.7 - gap) * 1.6;
       sx += (-qx / gap) * push - Math.sin(want) * push * Math.max(0, ahead);
       sy += (-qy / gap) * push + Math.cos(want) * push * Math.max(0, ahead);
     }
+    if (queue) top *= 0.45;
+    // omijanie zawsze jest słabsze od kroku, a przy samym celu znika, więc tłum nikogo nie przytrzyma
+    const most = p.now * 0.6 * (last ? Math.min(1, far / 0.8) : 1);
+    const push = Math.hypot(sx, sy);
+    if (push > most) [sx, sy] = [(sx / push) * most, (sy / push) * most];
     p.now += (top - p.now) * Math.min(1, dt * 5);
     const step = Math.min(far, p.now * dt);
     p.act = 'walk';
@@ -375,6 +396,7 @@ export class Crowd {
     if (far <= Math.max(0.03, step)) {
       [p.x, p.y] = [tx, ty];
       p.path.shift();
+      p.best = 1e9;
       return;
     }
     const [nx, ny] = [p.x + (ex / far) * step + sx * dt, p.y + (ey / far) * step + sy * dt];
@@ -409,8 +431,31 @@ export class Crowd {
     const stay: Stop = { x: cell[0] + 0.5, y: cell[1] + 0.5, dir: (FACE[i.turn] + (side < 0 ? 4 : 0)) % 8, time: rnd(6, 13), act: 'work' };
     if (till) return [stay];
     const racks = this.kinds((q) => isStore(q.kind));
-    const rack = racks.length && this.sim.site(this.id).running > 0.08 ? this.front(pickOne(racks)!, p, rnd(1.2, 2), 'work') : null;
+    if (this.sim.site(this.id).running <= 0.08) {
+      // bez drugiego zajęcia zostaje przy maszynie, więc nie może przy niej stać bezczynnie raz po raz
+      const next = this.chore(p);
+      return [{ ...stay, time: rnd(1.5, 4), act: 'work', chore: !next.length || Math.random() < 0.5 }, ...next];
+    }
+    const rack = racks.length ? this.front(pickOne(racks)!, p, rnd(1.2, 2), 'work') : null;
     return rack ? [{ ...stay, then: 'load' }, { ...rack, then: 'drop' }] : [stay];
+  }
+
+  /** Porządki, gdy nie ma czego robić: przegląd maszyn, układanie na regałach, przecieranie półek. */
+  private chore(p: Person): Stop[] {
+    const list = this.kinds((i) => isMachine(i.kind) || isStore(i.kind) || isShelf(i.kind));
+    for (let n = 0; n < 4 && list.length; n++) {
+      const s = this.front(pickOne(list)!, p, rnd(2, 5), 'work');
+      if (s) return [{ ...s, chore: true }];
+    }
+    return [];
+  }
+
+  /** Noszenie towaru z regału do maszyny, gdy w zakładzie jest więcej ludzi niż stanowisk. */
+  private haul(p: Person): Stop[] {
+    const [racks, machines] = [this.kinds((i) => isStore(i.kind)), this.kinds((i) => isMachine(i.kind))];
+    if (!racks.length || !machines.length || this.sim.site(this.id).running <= 0.08) return this.chore(p);
+    const [from, to] = [this.front(pickOne(racks)!, p, rnd(1.2, 2.2), 'work'), this.front(pickOne(machines)!, p, rnd(2, 4), 'work')];
+    return from && to ? [{ ...from, then: 'load' }, { ...to, then: 'drop' }] : this.chore(p);
   }
 
   /** Dokładanie towaru: karton z zaplecza albo z regału i na półkę, na której jest najmniej. */
@@ -428,15 +473,14 @@ export class Crowd {
       }
       return s ? [s] : [];
     }
+    if (!sim.def(id).pull) return this.haul(p);
     const shelves = this.kinds((i) => isShelf(i.kind));
     const left = (k: number) => (stock[room.items[k]!.kind as Product] ?? 0) / Math.max(1, sim.capacity(id, room.items[k]!.kind as Product));
     const full = shelves.filter((k) => left(k) > 0.01).sort((a, b) => left(a) - left(b) + (Math.random() - 0.5) * 0.5);
-    if (!full.length) {
-      const s = shelves.length ? this.front(pickOne(shelves)!, p, rnd(4, 8), 'stand') : null;
-      return s ? [s] : [];
-    }
-    const to = this.front(full[0]!, p, rnd(3, 5.5), 'work');
-    if (!to) return [];
+    if (!full.length) return this.chore(p);
+    const spot = this.front(full[0]!, p, rnd(3, 5.5), 'work');
+    if (!spot) return [];
+    const to: Stop = { ...spot, shelf: full[0]! };
     const racks = this.kinds((q) => isStore(q.kind));
     const rack = racks.length && (this.back < 0 || Math.random() < 0.35) ? this.front(pickOne(racks)!, p, rnd(1.2, 2.2), 'work') : null;
     const from: Stop | null = rack ?? (this.back < 0 ? null : { x: this.back + 0.5, y: 0.16, dir: 6, time: rnd(1.5, 4), act: 'gone' });

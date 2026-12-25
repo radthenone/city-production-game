@@ -475,8 +475,11 @@ export class Ambient {
       const p = this.voyage.at(this.voyage.length / 2 + REACH * (after ** 1.7 - before ** 1.7));
       const alpha = Math.min(1, (at / SHIPS.dock) * 12, ((SHIPS.gone - at) / (SHIPS.gone - SHIPS.leave)) * 12);
       this.scene.frame(hull, list, p.x, p.y, p.heading, 1, undefined, SEA + k * 100, null, 0, alpha);
-      const [cos, sin] = [Math.cos(p.heading), Math.sin(p.heading)];
-      for (const { slot: { along, side, z }, color } of this.cranes.deck(k, day, this.abroad.deck(k))) this.scene.frame(container, list, p.x + cos * along - sin * side, p.y + sin * along + cos * side, p.heading, 1, undefined, SEA + k * 100 + 1, color, z, alpha);
+      // kadłub ma tylko tyle kierunków, ile obrazków: kontenery biorą jego kierunek, a nie dokładny kąt kursu
+      const step = (2 * Math.PI) / hull.dirs;
+      const course = Math.round(p.heading / step) * step;
+      const [cos, sin] = [Math.cos(course), Math.sin(course)];
+      for (const { slot: { along, side, z }, color } of this.cranes.deck(k, day, this.abroad.deck(k))) this.scene.frame(container, list, p.x + cos * along - sin * side, p.y + sin * along + cos * side, course, 1, undefined, SEA + k * 100 + 1, color, z, alpha);
     }
   }
 }

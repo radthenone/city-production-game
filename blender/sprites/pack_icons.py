@@ -1,6 +1,8 @@
 """Zapisuje duże obrazki do okien gry (`--icons`) jako osobne pliki WebP, pobierane dopiero, gdy są potrzebne.
 
-python pack_icons.py <katalog z renderem> <game/public/assets/icons>
+python pack_icons.py <katalog z renderem> <game/public/assets/icons> [--add]
+
+Z `--add` nie usuwa ikon, których nie ma w katalogu.
 """
 import os
 import sys
@@ -24,7 +26,7 @@ def clean(img):
 src, out = sys.argv[1], sys.argv[2]
 os.makedirs(out, exist_ok=True)
 names = sorted(f[:-4] for f in os.listdir(src) if f.endswith(".png"))
-for f in os.listdir(out):
+for f in os.listdir(out) if "--add" not in sys.argv else []:
     if f[:-5] not in names:
         os.remove(f"{out}/{f}")
 for n in names:

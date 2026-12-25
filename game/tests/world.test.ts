@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { CITIES, FOOT, KINDS, MALL_UNITS, spread } from '../src/world/catalog';
+import { CITIES, FOOT, KINDS, MALL_UNITS, NEWCOMERS, spread } from '../src/world/catalog';
 import { generate, type MapData } from '../src/world/gen';
 import { DIRS, follow } from '../src/world/route';
 import { buildingsOn } from '../src/view/scene';
@@ -97,8 +97,10 @@ describe('generator świata', () => {
   });
 
   it('gra założona przed przeniesieniem centrów handlowych zachowuje swoją mapę', () => {
+    // to, co doszło później, stoi obok i nie rusza reszty
+    const added: string[] = [...NEWCOMERS, 'papermill', 'printer', 'sportworks'];
     const m = generate(12, 1);
-    const sum = m.places.filter((p) => !p.host).reduce((a, p) => (a * 31 + p.x * 1009 + p.y * 7 + p.turn) >>> 0, 0);
+    const sum = m.places.filter((p) => !p.host && !added.includes(p.type)).reduce((a, p) => (a * 31 + p.x * 1009 + p.y * 7 + p.turn) >>> 0, 0);
     expect(sum).toBe(2973683079);
   });
 

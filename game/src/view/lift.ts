@@ -36,9 +36,9 @@ export class Lift {
     this.goal = this.from + Math.random() * (this.to - this.from);
   }
 
-  /** `blocked` mówi, czy ktoś stoi na drodze. */
+  /** `blocked` mówi, czy ktoś stoi na drodze. Bez produkcji wózek dalej przestawia palety, tylko wolniej. */
   update(dt: number, busy: boolean, blocked: (x: number, y: number) => boolean): void {
-    if (!busy) return;
+    if (!busy) dt *= 0.55;
     const far = this.goal - this.x;
     if (Math.abs(far) > 0.05) {
       // najpierw obrót wzdłuż alejki, potem jazda
