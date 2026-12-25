@@ -271,7 +271,8 @@ export function defOf(type: SiteType, lines: number | readonly number[] = 0, tra
       const goods = RETAIL_IDS.filter((p) => p !== 'car' && !isService(p)) as Product[];
       d = { ...base, recipe: recipes[0]!, recipes: all, makes: goods, accepts: [...new Set([...all.flatMap((r) => Object.keys(r.in) as Product[]), ...goods])] };
     } else d = { ...base, recipe: recipes[0]!, recipes, makes: [...new Set(recipes.map((r) => r.out))], accepts: [...new Set(recipes.flatMap((r) => Object.keys(r.in) as Product[]))] };
-    if (base.pull) d.sells = d.makes as Retail[];
+    // hala ma ekspozycje wszystkiego, co potrafi robić, więc zmiana linii nie zamyka półki z resztą zapasu
+    if (base.pull) d.sells = (isService(base.recipe.out) ? d.makes : LINES[type as Works]!.list.map((l) => l.recipe.out)) as Retail[];
     variants.set(key, d);
   }
   return d;

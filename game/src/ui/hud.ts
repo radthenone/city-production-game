@@ -688,7 +688,7 @@ export class Hud {
     const barn = type === 'dairy';
     const [unit, next] = barn ? ['Stado', ['', 'drugie', 'trzecie']] : farm ? ['Pole', ['', 'drugie', 'trzecie']] : ['Linia', NTH.map((q) => q.replace(/a$/, 'ą'))];
     const cards = st.lines.map((line, k) => {
-      if (k >= st.level) return k === st.level ? `<p class="unit locked"><b>${unit} ${k + 1}</b><small>${st.build ? 'W budowie' : `Poziom ${k + 1} daje ${next[k]} ${barn ? 'pastwisko, stado i miejsce w oborze' : farm ? 'pole i własną uprawę na nim' : 'linię i miejsce na jej maszyny'}`}</small></p>` : '';
+      if (k >= st.level) return k === st.level && k < topLevel(type) ? `<p class="unit locked"><b>${unit} ${k + 1}</b><small>${st.build ? 'W budowie' : `Poziom ${k + 1} daje ${next[k]} ${barn ? 'pastwisko, stado i miejsce w oborze' : farm ? 'pole i własną uprawę na nim' : 'linię i miejsce na jej maszyny'}`}</small></p>` : '';
       const { recipe } = defOf(type, line);
       const cost = sim.linePrice(id, k);
       const { machines, lines } = sim.stats(id);
@@ -754,7 +754,7 @@ export class Hud {
   /** Zapasy, ceny i transport: sklep sprzedaje, zakład wysyła, hala budowlana robi jedno i drugie, a restauracja i hotel zużywają dostawy i sprzedają na miejscu. */
   private wares(id: string): string {
     const def = this.sim.def(id);
-    const prices = (def.sells ?? []).map((p) => this.priceBox(id, p)).join('');
+    const prices = (def.sells ?? []).filter((p) => !def.makes || def.makes.includes(p) || (this.sim.site(id).stock[p] ?? 0) > 0.05).map((p) => this.priceBox(id, p)).join('');
     if (!def.recipe) return `${prices}${this.suppliers(id)}`;
     if (def.pull && !isService(this.sim.type(id))) return `<h3>Sprzedaż na miejscu</h3>${prices}${this.depot(id)}${this.dispatch(id)}`;
     if (def.pull) return `<h3>Dla gości</h3>${prices}<h3>Spiżarnia</h3>${def.accepts.map((p) => this.stock(id, p)).join('')}${this.suppliers(id)}`;

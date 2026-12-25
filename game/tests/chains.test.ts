@@ -53,8 +53,9 @@ describe('każdy towar na każdą półkę', () => {
       send(from, shop, p);
     }
     sim.step(90 * day);
-    const { sells } = sim.def(shop);
-    const sold = sells!.filter((p) => !((sim.site(shop).sales[p] ?? 0) > 0));
+    const { sells, makes } = sim.def(shop);
+    // hala z jedną linią ma na sprzedaż tylko to, co ta linia robi
+    const sold = sells!.filter((p) => (!makes || makes.includes(p)) && !((sim.site(shop).sales[p] ?? 0) > 0));
     expect(sold).toEqual([]);
   });
 
