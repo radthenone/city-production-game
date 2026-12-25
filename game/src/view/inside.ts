@@ -1,11 +1,12 @@
 // Widok wnętrza punktu: sala z obrazków z Blendera, klienci i obsługa. Rysowany w zwykłym canvasie 2D.
 import type { Product, Retail } from '../sim/config';
-import { BACK, doorOf, edge, footprint, hasHalls, isDecor, isShelf, isStore, isYard, sections, STORE_DEPTH, type Item, type Room, type WallStyle } from '../sim/room';
+import { BACK, doorOf, edge, footprint, hasHalls, isDecor, isShelf, isStore, isYard, sectionOf, sections, STORE_DEPTH, type Item, type Room, type WallStyle } from '../sim/room';
 import type { Works } from '../world/catalog';
 import { Lift } from './lift';
 import type { Sim } from '../sim/sim';
 import { hash } from '../world/rng';
-import { skin, wallArt, type Box, type InsideArt } from './art';
+import { skin, storeArt, wallArt, type Box, type InsideArt } from './art';
+import { Shelves } from './shelves';
 import { Crowd, eighth, frameOf } from './crowd';
 import { sorted } from './depth';
 import { LANE, SIDE, Yard, type Plot, type Thing } from './yard';
@@ -20,7 +21,8 @@ export const UP = WALL / 2.9; // metr w górę
 /** Roślina na polu według towaru farmy. */
 const FIELD: Partial<Record<Product, string>> = { grain: 'wheat', rye: 'rye', potato: 'potato', veg: 'veg' };
 /** Napisy nad działami sklepu. */
-const SIGNS: Partial<Record<Retail, string>> = { bread: 'PIECZYWO', milk: 'NABIAŁ', greens: 'WARZYWA', spuds: 'ZIEMNIAKI', soap: 'CHEMIA', tools: 'NARZĘDZIA', toys: 'ZABAWKI', bikes: 'ROWERY', tv: 'TELEWIZORY', agd: 'AGD', furniture: 'MEBLE' };
+const SIGNS: Partial<Record<Retail, string>> = { bread: 'PIECZYWO', milk: 'NABIAŁ', greens: 'WARZYWA', spuds: 'ZIEMNIAKI', soap: 'CHEMIA', tools: 'NARZĘDZIA', toys: 'ZABAWKI', bikes: 'ROWERY', tv: 'TELEWIZORY', agd: 'AGD', furniture: 'MEBLE',
+  books: 'KSIĄŻKI', games: 'GRY', notes: 'PAPIERNICZE', scooters: 'HULAJNOGI', mopeds: 'SKUTERY', fitness: 'SIŁOWNIA', kayaks: 'KAJAKI', tents: 'NAMIOTY' };
 
 export interface Ghost {
   item: Item;
@@ -36,6 +38,7 @@ export class InsideView {
   private floorKey = '';
   private room!: Room;
   readonly crowd: Crowd;
+  private readonly shelves: Shelves;
   /** Podwórze i pole; null = zwykła sala ze ścianami. */
   private readonly yard: Yard | null;
   private readonly halls: boolean;
@@ -46,7 +49,9 @@ export class InsideView {
   private clock = 0;
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly art: InsideArt, private readonly sim: Sim, private readonly id: string) {
-    this.crowd = new Crowd(sim, id);
+    const names = Object.keys(art.meta.sprites);
+    this.shelves = new Shelves(sim, id, (p) => ['', ...names.filter((q) => q.startsWith(`${p}~`) && q.endsWith('_0') && art.has(q)).map((q) => q.slice(p.length, -2))]);
+    this.crowd = new Crowd(sim, id, this.shelves);
     this.yard = isYard(sim.type(id)) ? new Yard(sim.type(id) === 'dairy') : null;
     this.halls = hasHalls(sim.type(id));
     this.load();
@@ -57,6 +62,7 @@ export class InsideView {
   load(): void {
     this.room = this.sim.room(this.id);
     this.crowd.load(this.room);
+    this.shelves.load(this.room);
     this.grass = null;
     this.walls = this.yard && !this.yard.barn ? [] : this.wallPlan();
     this.lifting = this.halls && this.lift.load(this.room);
@@ -65,6 +71,7 @@ export class InsideView {
   update(dt: number): void {
     this.clock += dt;
     this.crowd.update(dt);
+    this.shelves.update(dt);
     this.yard?.update(dt, this.room.w, this.room.d, this.plots(), this.room.items.flatMap((i) => (i.kind === 'slab' ? [[i.x + 1.5, i.y + 3.3] as [number, number]] : [])));
     if (this.lifting) this.lift.update(dt, this.sim.site(this.id).running > 0.08, (x, y) => this.crowd.people.some((p) => p.act !== 'gone' && Math.hypot(p.x - x, p.y - y) < 0.8));
   }
@@ -314,7 +321,6 @@ export class InsideView {
     g.restore();
   }
 
-  /** Jak pełna jest dana półka: towar rozkłada się na wszystkie półki tego rodzaju. */
   /** Tablice pod dachem między magazynem a produkcją. */
   private boards(g: CanvasRenderingContext2D): void {
     const at = sections(this.sim.type(this.id) as Works).slice(0, this.sim.site(this.id).level);
@@ -334,26 +340,36 @@ export class InsideView {
     });
   }
 
-  /** Zapełnienie regałów i palet: 0, 0,5 albo 1, zależnie od tego, ile towaru jest w całym magazynie. */
-  private stored(i: Item): number {
+  /**
+   * Towar na regale albo palecie w magazynie: każda linia trzyma w swoim odcinku surowce i to, co robi, a na paletach
+   * z przodu czeka gotowy towar. Zapełnienie to 0, 0,5 albo 1.
+   */
+  private stored(i: Item): { p: Product; part: number } | null {
     const { sim, id, room } = this;
     const def = sim.def(id);
-    const goods = [...new Set([...def.accepts, ...(def.makes ?? [])])];
-    const part = goods.reduce((a, p) => a + (sim.site(id).stock[p] ?? 0) / Math.max(1, sim.capacity(id, p)), 0) / Math.max(1, goods.length);
-    const all = room.items.filter((q) => isStore(q.kind));
-    // zapełniają się po kolei, ale nie od rogu, tylko rozrzucone po całej hali
-    const n = (all.indexOf(i) * 5) % all.length;
-    const steps = Math.ceil(Math.min(1, part * 1.25) * 2 * all.length);
-    return Math.min(2, Math.floor(steps / all.length) + (n < steps % all.length ? 1 : 0)) / 2;
-  }
-
-  private stocked(i: Item): number {
-    const { sim, id, room } = this;
-    const p = i.kind as Retail;
+    const type = sim.type(id) as Works;
+    const pool = (q: Item): Product[] => {
+      if (def.pull) return def.accepts;
+      const recipe = def.recipes![Math.min(sectionOf(type, q), sim.site(id).level - 1)]!;
+      return this.halls && q.y >= STORE_DEPTH ? [recipe.out] : [...(Object.keys(recipe.in) as Product[]), recipe.out];
+    };
+    const good = new Map<Item, Product>();
+    const seen = new Map<string, number>();
+    for (const q of room.items) if (isStore(q.kind)) {
+      const goods = pool(q);
+      const key = goods.join() + q.kind;
+      const n = seen.get(key) ?? 0;
+      seen.set(key, n + 1);
+      good.set(q, goods[n % goods.length]!);
+    }
+    const p = good.get(i);
+    if (!p) return null;
+    const all = [...good].filter(([, q]) => q === p).map(([q]) => q);
     const part = (sim.site(id).stock[p] ?? 0) / Math.max(1, sim.capacity(id, p));
-    const same = room.items.filter((q) => q.kind === i.kind);
-    const steps = part < 0.004 ? 0 : Math.max(1, Math.min(2 * same.length, Math.round(part * 3 * same.length)));
-    return (Math.floor(steps / same.length) + (same.indexOf(i) < steps % same.length ? 1 : 0)) / 2;
+    // zapełniają się po kolei, ale nie od rogu, tylko rozrzucone po całej hali
+    const n = (all.indexOf(i) * 5 + (all.length % 5 ? 0 : Math.floor(all.indexOf(i) / Math.max(1, all.length / 5)))) % all.length;
+    const steps = part < 0.004 ? 0 : Math.max(1, Math.ceil(Math.min(1, part * 1.25) * 2 * all.length));
+    return { p, part: Math.min(2, Math.floor(steps / all.length) + (n < steps % all.length ? 1 : 0)) / 2 };
   }
 
   /** Obrazek przedmiotu: półka według zapasu, a maszyna według klatki ruchu. */
@@ -362,19 +378,30 @@ export class InsideView {
     const type = this.sim.type(this.id);
     if (i.kind === 'car') {
       // na podestach stoją modele, które naprawdę są w magazynie
-      const cars = this.sim.carsAt(this.id).filter(([, q]) => q > 0.05).sort((a, b) => b[1] - a[1]);
+      const { owner } = this.sim.site(this.id);
+      const cars = this.sim.kindsAt(this.id, 'car').filter(([, q]) => q > 0.05).sort((a, b) => b[1] - a[1]);
       const nth = this.room.items.filter((q) => q.kind === 'car').indexOf(i);
-      return (cars.length && sprites[`car_${cars[Math.max(0, nth) % cars.length]![0]}_${i.turn}`]) || sprites[`car_${i.turn}`]!;
+      const form = cars.length ? this.sim.design(owner, cars[Math.max(0, nth) % cars.length]![0])?.form : null;
+      return (form && sprites[`car_${form}_${i.turn}`]) || sprites[`car_${i.turn}`]!;
     }
+    const pick = (name: string, tail: string) => sprites[`${name}_${i.turn}${tail}`] ?? sprites[`${name}_${i.turn & 1}${tail}`] ?? sprites[`${name}_0${tail}`];
     if (isStore(i.kind) && i.kind !== 'slab') {
-      const [name, part] = [skin(i.kind, type), n < 0 ? 1 : this.stored(i)];
-      const tail = part >= 1 ? '' : part > 0 ? '.half' : '.empty';
-      return sprites[`${name}_${i.turn}${tail}`] ?? sprites[`${name}_0${tail}`] ?? sprites[`${name}_${i.turn}`]!;
+      const s = this.stored(i);
+      const name = s ? storeArt(this.art.has, i.kind as 'rack' | 'pallet', s.p) : i.kind;
+      const part = s && n >= 0 ? s.part : 1;
+      return pick(name, part >= 1 ? '' : part > 0 ? '.half' : '.empty') ?? pick(name, '')!;
     }
-    const base = `${skin(i.kind, type)}_${i.turn}`;
+    const name = skin(i.kind, type);
+    const base = `${name}_${i.turn}`;
     if (isShelf(i.kind)) {
-      const part = this.stocked(i);
-      return sprites[part >= 1 || n < 0 ? base : `${base}${part > 0 ? '.half' : '.empty'}`] ?? sprites[base]!;
+      const k = this.room.items.indexOf(i);
+      if (n < 0 || k < 0) return sprites[base]!;
+      const part = this.shelves.part(k);
+      const set = this.shelves.set(k);
+      // pusta półka wygląda tak samo, cokolwiek na niej leżało
+      if (!part) return sprites[`${base}.empty`] ?? sprites[base]!;
+      const tail = part > 1 ? '' : '.half';
+      return sprites[`${name}${set}_${i.turn}${tail}`] ?? sprites[`${base}${tail}`] ?? sprites[base]!;
     }
     const f = this.sim.site(this.id).running > 0.08 || i.kind === 'milking' ? Math.floor(this.clock * (i.kind === 'milking' ? 1.4 : 5) + n * 1.7) % 4 : 0;
     return (f && sprites[`${base}.${f}`]) || sprites[base] || sprites[`${skin(i.kind, type)}_0`]!;

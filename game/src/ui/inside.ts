@@ -300,7 +300,7 @@ export class Inside {
     if (sim.site(id).owner !== ME) return this.close();
     const { money } = sim.me;
     const st = sim.site(id);
-    const list = catalogue(sim.fit(id), sim.def(id).accepts);
+    const list = catalogue(sim.fit(id), sim.def(id).sells);
     const can = list.map((k) => (money >= ITEMS[k].price ? 1 : 0)).join('');
     const bad = this.tab === 'goods' || this.tab === 'items' ? troubles(sim, id) : [];
     const key = [this.tab, id, this.version, bad.join(), st.level, !!st.build, this.selected, !!this.view, this.tab === 'items' ? `${can}${this.trial.floor}${this.trial.wall}${sim.def(id).pull ? '' : `${sim.changes}${[0, 1, 2].map((k) => sim.linePrice(id, k))}${money >= 10_000}`}` : '', this.tab === 'goods' ? sim.changes + sim.state.vehicles.length : ''].join('|');
@@ -391,13 +391,15 @@ export class Inside {
     const { city } = sim.place(id);
     const s = sim.stats(id);
     const money = `<dl><dt>Wynik w tym miesiącu</dt><dd>${live(() => signed(st.month))}</dd><dt>W poprzednim</dt><dd>${live(() => signed(st.last))}</dd><dt>Utrzymanie lokalu</dt><dd>${zl(sim.upkeep(id) * DAYS_PER_MONTH)} miesięcznie</dd><dt>Pensje</dt><dd>${live(() => zl(sim.wages(id) * DAYS_PER_MONTH))} miesięcznie</dd></dl>`;
+    let made = '';
     if (def.recipe) {
-      return `${money}<h3>Produkcja</h3>${def.recipes!.map(({ out }, k) => `<div class="stock"><span>${swatch(out)}${PRODUCTS[out].name}</span>${live(() => `${sim.unitRate(id, k).toFixed(1).replace('.', ',')} t dziennie`, 'num')}${bar(() => st.runs[k]!, 'work')}</div>`).join('')}
+      made = `<h3>Produkcja</h3>${def.recipes!.map(({ out }, k) => `<div class="stock"><span>${swatch(out)}${PRODUCTS[out].name}</span>${live(() => `${sim.unitRate(id, k).toFixed(1).replace('.', ',')} t dziennie`, 'num')}${bar(() => st.runs[k]!, 'work')}</div>`).join('')}
         <p class="hint">${live(() => `Wykorzystanie mocy: ${pct(st.running)}.`)}</p>
         <dl>${s.machines ? `<dt>Maszyny</dt><dd>${s.machines}</dd>` : ''}<dt>Tempo pracy załogi</dt><dd>${live(() => pct(sim.service(id)))}</dd></dl>`;
+      if (!def.sells) return money + made;
     }
-    const goods = def.accepts as Retail[];
-    return `${money}<h3>Sprzedaż miesięcznie</h3><table><tr><th></th><th>Ilość</th><th>Przychód</th><th>Udział w mieście</th></tr>${goods.map((p) => `<tr><td>${swatch(p as Product)}${PRODUCTS[p].name}</td><td>${live(() => tons((st.sales[p] ?? 0) * DAYS_PER_MONTH))}</td><td>${live(() => zl((st.sales[p] ?? 0) * DAYS_PER_MONTH * sim.priceOf(id, p) * (1 + sim.adBoost(city, ME))))}</td><td>${live(() => pct(sim.share(city, p, ME)))}</td></tr>`).join('')}</table>
+    const goods = def.sells as Retail[];
+    return `${money}${made}<h3>Sprzedaż miesięcznie</h3><table><tr><th></th><th>Ilość</th><th>Przychód</th><th>Udział w mieście</th></tr>${goods.map((p) => `<tr><td>${swatch(p as Product)}${PRODUCTS[p].name}</td><td>${live(() => tons((st.sales[p] ?? 0) * DAYS_PER_MONTH))}</td><td>${live(() => zl((st.sales[p] ?? 0) * DAYS_PER_MONTH * sim.priceOf(id, p) * (1 + sim.adBoost(city, ME))))}</td><td>${live(() => pct(sim.share(city, p, ME)))}</td></tr>`).join('')}</table>
       <h3>Co przyciąga klientów</h3><dl><dt>Stoiska z towarem</dt><dd>${s.stands}</dd><dt>Wystrój</dt><dd>+${pct1(s.charm)}</dd><dt>Kasy</dt><dd>${s.checkouts}${sim.queue(id) < 1 ? `, kolejka odstrasza ${pct(1 - sim.queue(id))}` : ', bez kolejek'}</dd><dt>Obsługa</dt><dd>${live(() => pct(sim.service(id)))}</dd><dt>Reklama w mieście</dt><dd>+${live(() => pct1(sim.adBoost(city, ME)))} przychodu</dd></dl>`;
   }
 }

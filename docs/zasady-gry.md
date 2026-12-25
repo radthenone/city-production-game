@@ -33,8 +33,22 @@ Wszystkie liczby są w `game/src/sim/config.ts`. Tu jest opis tego, co z nich wy
 - Mleko surowe, ziemniaki i warzywa trzeba najpierw zapakować w centrum logistycznym (w kodzie `packer`). Pakuje ono wszystko naraz, bez wyboru linii, a gotowy towar sklepowy z fabryk przyjmuje i rozsyła dalej. Do drugiego centrum nie wozi.
 - Zmiana linii albo uprawy zostawia stary towar w magazynie. Auta dowożą resztki, a gracz może je też wyprzedać na miejscu.
 - Towar przyjeżdża na zaplecze nawet wtedy, gdy półki nie ma albo jest zastawiona. Sprzedaje się tylko z dostępnej półki.
-- Na półki trafia 12 towarów, w tym samochody, które sprzedają tylko salony. Sklep bez towaru ma puste półki i nie sprzedaje.
-- Samochodów jest siedem modeli do zaprojektowania. Auta sprzedane przez firmę jeżdżą po mieście w jej kolorze.
+- Samochody sprzedają tylko salony. Sklep bez towaru ma puste półki i nie sprzedaje.
+- Drewno idzie też do papierni, a papier do drukarni, która robi książki, gry planszowe i artykuły papiernicze. Sprzedaje je księgarnia.
+- Fabryka sprzętu sportowego robi hulajnogi, skutery, sprzęt do ćwiczeń, kajaki i namioty. Sprzedaje je sklep sportowy. Sklep z zabawkami ma zabawki, gry i rowery.
+
+## Usługi
+
+- Restauracja sprzedaje posiłki, a hotel noclegi. Są zakładem i sklepem naraz: mają `recipe` i `pull`, zużywają dowieziony towar, a wynik sprzedają na miejscu.
+- `SERVICES` w `config.ts` to „towary”, których się nie wozi: nie ma ich w porcie ani w pojazdach (`CARGO`). Co punkt sprzedaje ludziom, mówi `sells`, a co przyjmuje, `accepts`.
+- Kuchnie i pralnie dają tempo, a stoliki i pokoje są półkami dla usług.
+
+## Projekty
+
+- Firma projektuje własne modele 13 towarów (`FORMS` w `sim/projects.ts`): formę, jakość, najwyżej dwa dodatki i kolor. Od tego zależą cena, zużycie surowca, tempo linii i to, w jakich miastach model się podoba (`specOf`, `tasteOf`).
+- Projekt auta trwa 40 dni, innych towarów 20. Potem wybiera się go na linii (`setModel`). Bez projektu linia robi zwykły towar, a w fabryce aut model `mini`.
+- Punkt pamięta, ile czego ma z każdego modelu (`kinds`). Kilka modeli w sklepie daje większy wybór i więcej klientów (`offer`). Po roku model powoli traci zainteresowanie, a odświeżenie je przywraca.
+- Auta sprzedane przez firmę jeżdżą po mieście w kolorze projektu.
 
 ## Transport
 
@@ -67,4 +81,4 @@ Wszystkie liczby są w `game/src/sim/config.ts`. Tu jest opis tego, co z nich wy
 
 ## Konkurenci
 
-- Do pięciu firm. Kupują, wożą, sprzedają i bankrutują według tych samych zasad co gracz (`rivals.ts`). Ich punkty można odkupić.
+- Do pięciu firm. Kupują, wożą, sprzedają i bankrutują według tych samych zasad co gracz (`rivals.ts`), także projektują modele i prowadzą usługi. Ostatniego sklepu nie sprzedają, gdy brakuje im pieniędzy. Ich punkty można odkupić.

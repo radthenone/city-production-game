@@ -1,12 +1,14 @@
 // Duże okna menu firmy: przegląd punktów, finanse, konkurencja, rynek, towary, transport, cele i pomoc.
-import { ADS, AD_DAYS, AD_KINDS, HQ, CITY_ROLE, DAYS_PER_MONTH, CARS, CAR_IDS, DESIGN_DAYS, FACELIFT, IMPORTS, LINES, LOAN_MAX, LOAN_STEP, MAKERS, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SITES, VEHICLES, defOf, type CarModel, type Product, type Retail } from '../sim/config';
+import { ADS, AD_DAYS, AD_KINDS, HQ, CITY_ROLE, DAYS_PER_MONTH, IMPORTS, LINES, LOAN_MAX, LOAN_STEP, MAKERS, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SITES, VEHICLES, defOf, isService, type Product, type Retail } from '../sim/config';
 import { GOALS, ME, total, type Company, type Ledger, type Sim } from '../sim/sim';
 import { ordersOf, type Deal } from '../sim/trade';
+import type { Draft } from '../sim/projects';
+import { projectsKey, projectsWindow } from './projects';
 import { tradeWindow } from './trade';
 import { CITIES, isHq, isHub, type SiteType, type Works } from '../world/catalog';
-import { badge, bar, cap, esc, firm, ICONS, int, live, many, pct, short, signed, swatch, tons, zl } from './parts';
+import { badge, bar, cap, esc, firm, ICONS, int, left, live, many, pct, short, signed, swatch, tons, zl } from './parts';
 
-export type Tab = 'firm' | 'money' | 'rivals' | 'market' | 'goods' | 'transport' | 'trade' | 'cars' | 'ads' | 'goals' | 'help';
+export type Tab = 'firm' | 'money' | 'rivals' | 'market' | 'goods' | 'transport' | 'trade' | 'projects' | 'ads' | 'goals' | 'help';
 export const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'firm', name: 'Firma', icon: ICONS.firm },
   { id: 'money', name: 'Finanse', icon: ICONS.money },
@@ -15,7 +17,7 @@ export const TABS: { id: Tab; name: string; icon: string }[] = [
   { id: 'goods', name: 'Towary', icon: ICONS.goods },
   { id: 'transport', name: 'Transport', icon: ICONS.truck },
   { id: 'trade', name: 'Zagranica', icon: ICONS.ship },
-  { id: 'cars', name: 'Auta', icon: ICONS.car },
+  { id: 'projects', name: 'Projekty', icon: ICONS.design },
   { id: 'ads', name: 'Reklama', icon: ICONS.ads },
   { id: 'goals', name: 'Cele', icon: ICONS.goal },
   { id: 'help', name: 'Pomoc', icon: ICONS.help },
@@ -27,7 +29,8 @@ export interface Choice {
   city: number; // miasto w oknie rynku, -1 = cały kraj
   asking: boolean; // pytanie o nową grę
   deal: Deal; // zlecenie, które gracz właśnie układa
-  quit: string; // umowa, której zerwanie czeka na potwierdzenie
+  quit: string; // umowa albo model: zerwanie i wycofanie czeka na potwierdzenie
+  draft: Draft; // model na desce kreślarskiej
 }
 export interface Names {
   site: (id: string) => string;
@@ -56,7 +59,7 @@ export function windowOf(sim: Sim, c: Choice, n: Names): { key: string; html: ()
     case 'goods': return { key: String(sim.changes), html: () => goodsWindow(sim) };
     case 'transport': return { key: own, html: () => transportWindow(sim, n) };
     case 'trade': return { key: `${JSON.stringify(c.deal)}|${c.quit}|${sim.changes}|${ordersOf(sim, ME).length}|${Math.floor(sim.me.money / 1000)}|${Math.floor(s.day / 10)}`, html: () => tradeWindow(sim, c.deal, c.quit) };
-    case 'cars': return { key: `${sim.changes}|${Math.floor(s.day / 10)}|${CAR_IDS.map((m) => Number(sim.me.money >= sim.designPrice(m))).join('')}`, html: () => carsWindow(sim, n) };
+    case 'projects': return { key: `${c.quit}|${projectsKey(sim, c.draft)}`, html: () => projectsWindow(sim, c.draft, c.quit, n.thumb) };
     case 'ads': return { key: `${c.city}|${sim.changes}|${Math.floor(s.day / 10)}|${Math.floor(sim.me.money / 5000)}`, html: () => adsWindow(sim, Math.max(0, c.city), n) };
     case 'goals': return { key: s.goals.join(), html: () => goalsWindow(sim) };
     default: return { key: String(c.asking), html: () => helpWindow(sim, c.asking) };
@@ -177,7 +180,7 @@ function goodsWindow(sim: Sim): string {
       const { type, line } = MAKERS[p];
       const parts = Object.entries(defOf(type, line).recipe!.in) as [Product, number][];
       const q = need(p);
-      return `<tr><td>${swatch(p)}${PRODUCTS[p].name}</td><td class="t"><button class="cell" data-do="show" data-a="${type}">${SITES[type].name}</button></td><td class="t">${parts.map(([i, k]) => `${PRODUCTS[i].name.toLowerCase()}${k === 1 ? '' : ` (${String(k).replace('.', ',')} t na tonę)`}`).join(', ') || 'z natury'}</td><td class="t">${where(p)}</td><td>${live(() => zl(sim.exportPrice(p)))}</td><td>${IMPORTS.includes(p) ? live(() => zl(sim.importPrice(p))) : ''}</td><td>${p in RETAIL ? zl(RETAIL[p as Retail].ref) : ''}</td><td>${live(() => tons(made(p)))}</td><td>${q === null ? '' : live(() => tons(need(p)!))}</td></tr>`;
+      return `<tr><td>${swatch(p)}${PRODUCTS[p].name}</td><td class="t"><button class="cell" data-do="show" data-a="${type}">${SITES[type].name}</button></td><td class="t">${parts.map(([i, k]) => `${PRODUCTS[i].name.toLowerCase()}${k === 1 ? '' : ` (${String(k).replace('.', ',')} t na tonę)`}`).join(', ') || 'z natury'}</td><td class="t">${isService(p) ? 'goście na miejscu' : where(p)}</td><td>${isService(p) ? '' : live(() => zl(sim.exportPrice(p)))}</td><td>${IMPORTS.includes(p) ? live(() => zl(sim.importPrice(p))) : ''}</td><td>${p in RETAIL ? zl(RETAIL[p as Retail].ref) : ''}</td><td>${live(() => tons(made(p)))}</td><td>${q === null ? '' : live(() => tons(need(p)!))}</td></tr>`;
     }).join('')}</table></div>`;
 }
 
@@ -185,33 +188,6 @@ function transportWindow(sim: Sim, n: Names): string {
   const list = sim.state.vehicles.filter((v) => v.owner === ME);
   return `<h2>Transport</h2>${list.length ? `<div class="wide"><table class="grid"><tr><th>Pojazd</th><th class="t">Trasa</th><th class="t">Towar</th><th>Ładunek</th><th class="t">Stan</th></tr>${list.map((v) => `<tr><td><button class="cell" data-do="vehicle" data-a="${v.id}">${v.kind === 'wagon' ? cap(many(v.count, 'wagon', 'wagony', 'wagonów')) : `${VEHICLES[v.kind].name} nr ${v.id}`}</button></td><td class="t">${n.site(v.from)} – ${n.site(v.to)}</td><td class="t">${swatch(v.product)}${PRODUCTS[v.product].name}</td><td>${live(() => tons(v.cargo))}${bar(() => v.cargo / sim.capacityOf(v))}</td><td class="t">${live(() => cap(n.status(v)))}</td></tr>`).join('')}</table></div>`
     : '<p>Nie masz jeszcze pojazdów. Kupisz je w panelu zakładu, który ma coś wysyłać, albo w porcie, gdy chcesz sprowadzić surowiec.</p>'}`;
-}
-
-/** Katalog modeli: projekty, odświeżanie i co się gdzie podoba. */
-function carsWindow(sim: Sim, n: Names): string {
-  const { me } = sim;
-  const plants = sim.sitesOf(ME).filter((p) => p.type === 'carplant');
-  const likes = (m: CarModel) => {
-    const list = Object.entries(CARS[m].taste).filter(([, k]) => k > 1.08).sort((a, b) => b[1] - a[1]).map(([kind]) => sim.map.cities.filter((c) => c.kind === kind).map((c) => c.name)).flat();
-    return list.slice(0, 4).join(', ');
-  };
-  const card = (m: CarModel) => {
-    const def = CARS[m];
-    const age = sim.carAge(m);
-    const price = sim.designPrice(m);
-    const can = me.money >= price;
-    const made = plants.filter((p) => sim.site(p.id).models.slice(0, sim.site(p.id).level).includes(m)).length;
-    const state = age === null ? '' : age < 0 ? `<p class="tag">Projekt: ${left(-age)}</p>${bar(() => 1 + (sim.carAge(m) ?? 0) / DESIGN_DAYS, 'work')}`
-      : `<p class="tag">${made ? `W produkcji${made > 1 ? ` w ${made} fabrykach` : ''}` : 'Gotowy do produkcji'}</p><div class="stock"><span>Nowość</span><span class="num">${sim.fresh(m) >= 1.09 ? 'świeży' : sim.fresh(m) > 0.95 ? 'znany' : 'przestarzały'}</span>${bar(() => (sim.fresh(m) - 0.6) / 0.5)}</div>`;
-    const button = age === null ? `<button class="go" data-do="design" data-a="${m}" ${can ? '' : 'disabled'}>${can ? `Zaprojektuj za ${zl(price)}` : `Brakuje ${zl(price - me.money)}`}</button>`
-      : age >= FACELIFT.after ? `<button class="second" data-do="design" data-a="${m}" ${can ? '' : 'disabled'}>Odśwież za ${zl(price)}</button>` : '';
-    return `<li class="${age === null ? '' : 'own'}"><img src="${n.thumb(`auto_${m}`, me.color)}" alt="" width="180" height="90"><h3>${def.name}</h3><p>${def.text}</p>
-      <dl><dt>Zwykła cena za tonę</dt><dd>${zl(RETAIL.car.ref * def.value)}</dd><dt>Zużycie blachy i plastiku</dt><dd>${pct(def.material)}</dd><dt>Tempo produkcji</dt><dd>${pct(def.pace)}</dd>${me.soldCars[m] ? `<dt>Sprzedano</dt><dd>${live(() => tons(me.soldCars[m] ?? 0))}</dd>` : ''}</dl>
-      <p class="hint">Najchętniej kupią: ${likes(m)}.</p>${state}${button}</li>`;
-  };
-  return `<h2>Modele aut</h2><p>Projekt trwa ${DESIGN_DAYS} dni. Gotowy model wybierasz w fabryce samochodów, na każdej linii inny, a sprzedaje go salon. Po roku model zaczyna się starzeć i warto go odświeżyć. Kilka modeli w jednym salonie przyciąga więcej klientów.</p>
-    ${plants.length ? `<p>Twoje fabryki: ${plants.map((p) => go(p.id, `${n.site(p.id)} (${[...new Set(sim.site(p.id).models.slice(0, sim.site(p.id).level))].map((m) => CARS[m].name.toLowerCase()).join(', ')})`)).join(' ')}</p>` : '<p class="hint">Nie masz jeszcze fabryki samochodów.</p><button class="link" data-do="show" data-a="carplant">Znajdź fabrykę na sprzedaż</button>'}
-    <ul class="cars">${CAR_IDS.map(card).join('')}</ul>`;
 }
 
 /** Miejsca na reklamę w jednym mieście: co daje, ile kosztuje i kto je ma. */
@@ -242,7 +218,6 @@ function adsWindow(sim: Sim, city: number, n: Names): string {
     <p class="hint">Gdy miasto urośnie, dojdą nowe linie, przystanki i tablice.</p>`;
 }
 export const pct1 = (v: number) => `${(v * 100).toFixed(1).replace('.', ',')}%`;
-export const left = (days: number) => (days < 30 ? `jeszcze ${many(Math.max(1, Math.ceil(days)), 'dzień', 'dni', 'dni')}` : `jeszcze ${many(Math.round(days / 30), 'miesiąc', 'miesiące', 'miesięcy')}`);
 
 function goalsWindow(sim: Sim): string {
   const { goals } = sim.state;
