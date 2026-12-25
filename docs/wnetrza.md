@@ -22,6 +22,8 @@ Do każdego własnego punktu można wejść. Sklep to sala z dwiema ścianami, z
 ## Ludzie
 
 - `view/crowd.ts` prowadzi klientów, kasjerów i załogę. Klienci biorą wózki, chodzą po działach i stają w kolejce do kasy, a załoga nosi kartony z zaplecza na regały.
+- W tłumie ludzie omijają się słabiej, niż idą, a kto przez sekundę nie zbliża się do celu, przeciska się prosto. Pilnuje tego `tests/crowd.test.ts`.
+- Bez towaru nikt nie stoi: załoga robi porządki (`chore`), a wózek widłowy wolniej przestawia palety. O przestoju mówi wykrzyknik na mapie i opis w panelu.
 - Liczba klientów wynika z prawdziwej sprzedaży, a liczba załogi z zatrudnienia. Ludzie nie zmieniają stanu gry.
 - Arkusz postaci ma osiem kierunków, osiem klatek chodu, postój, cztery klatki pracy i osiem chodu z kartonem.
 
