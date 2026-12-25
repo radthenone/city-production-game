@@ -19,12 +19,12 @@ Każda część to osobny PR i nowa wersja do zagrania. Po skończeniu przenieś
 - Licytacje punktów, targowanie się o punkty konkurentów i ich oferty na punkty gracza.
 - Autostrady z koniczynami, węzłami, mostami, ruchem i billboardami.
 - Żywsze miasta: jeziora z plażą, molem, przystanią i łódkami, kina, teatry, muzea, zamki, wesołe miasteczka, rynki i skwery; nazwy bez podpisu, z czego miasto żyje.
+- Sklepy z alejkami, pełnymi ścianami i rzędem kas, supermarkety z wybraną branżą.
 
 ## Dalej, w tej kolejności
 
-1. **Układ sklepów** bardziej prawdziwy: rząd kas przy wejściu, równe alejki, pełne ściany.
-2. **Branże jak w Capitalism.** Dalsze: osobne części elektroniczne, leki, biżuteria i inne.
-3. **Handel jak w Capitalism.** Mały sklep wystawia półki. Supermarket może się wyspecjalizować (meble, budowlany, spożywczy, odzież).
+1. **Branże jak w Capitalism.** Dalsze: osobne części elektroniczne, leki, biżuteria i inne.
+2. **Konkurenci a specjalizacja.** Mają te same zasady, ale kupują tylko supermarkety ze wszystkim.
 
 ## Pomysły do wyboru
 

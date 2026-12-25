@@ -1,6 +1,6 @@
 // Wnętrza punktów: co stoi w środku i co z tego wynika dla sprzedaży i produkcji. Pole ma 1 m, tylny narożnik to (0, 0).
 import { isService, type Retailer, type SiteType, type Works } from '../world/catalog';
-import { UNITS, type Retail, type Trade } from './config';
+import { UNITS, type MallTrade, type MarketTrade, type Retail, type Trade } from './config';
 
 export type Machine = 'milking' | 'packline' | 'oven' | 'saw' | 'bench' | 'cart' | 'furnace' | 'press' | 'pump' | 'reactor' | 'line' | 'robot' | 'papermaker' | 'offset' | 'stove' | 'laundry' | 'filler' | 'kiln' | 'pen' | 'cutter' | 'smoker' | 'loom' | 'sewing';
 export type Decor = 'feeder' | 'plant' | 'poster' | 'lounge' | 'vending' | 'trolleys';
@@ -182,104 +182,137 @@ function market(kind: Machine, look: Plan['look'], at: [number, number][], w: nu
   const items = [...base.items, ...hall];
   return { ...base, items, next: items };
 }
-/** Duży lokal: regały pod ścianą, wyspy na środku, a z przodu kasy i wejście na całą szerokość. */
-function anchor(look: Plan['look'], back: Retail[], isles: Retail[]): Plan {
-  let x = 2;
-  const middle = isles.map((k): Spot => {
-    const at: Spot = [k, x, 3];
-    x += k === 'furniture' ? 4 : 3;
-    return at;
+/** Półki jedna za drugą, wzdłuż alejki. */
+const run = (x: number, y: number, turn: Turn, kinds: Retail[]): Spot[] => {
+  let at = y;
+  return kinds.map((k): Spot => {
+    const spot: Spot = [k, x, at, turn];
+    at += ITEMS[k].w;
+    return spot;
   });
+};
+/** Regał dwustronny. Z lewej stoi towar nie wyższy niż z prawej, bo inaczej widać gołe plecy półek. */
+const isle = (x: number, y: number, [left, right]: Isle): Spot[] => [...run(x, y, 3, left), ...run(x + 1, y, 1, right)];
+/** Rząd półek pod tylną ścianą. */
+const along = (kinds: Retail[]): Spot[] => run(0, 0, 0, kinds).map(([k, , x]): Spot => [k, x, 0]);
+
+type Isle = [left: Retail[], right: Retail[]];
+interface Shopfloor {
+  size: [number, number];
+  look: Plan['look'];
+  gap: number;
+  /** Półki pod tylną ścianą i niskie stoiska pod oknami. */
+  wall: Retail[];
+  side?: Retail[];
+  /** Regały dwustronne co cztery metry i pierwszy ich rząd. */
+  isles: Isle[];
+  y?: number;
+  /** Kasy bokiem do wyjścia, jedna obok drugiej: rząd i kolumny. */
+  till: [y: number, ...xs: number[]];
+  extra?: Spot[];
+  /** Dobudowana część, `at` to kolumna jej regału. */
+  next: { wall: Retail[]; isles: Isle[]; at?: number; till: [x: number, y?: number]; extra?: Spot[] };
+  racks?: number;
+}
+/** Sklep samoobsługowy: pełne ściany, regały z alejkami na dwa metry i rząd kas przy wyjściu. Rozbudowa dodaje kolejną alejkę. */
+function shopfloor({ size, look, gap, wall, side = [], isles, y = 2, till, extra = [], next, racks = 2 }: Shopfloor): Plan {
+  const more = Array.from({ length: racks - 2 }, (_, k): Spot => ['rack', 4 + k * 2, 0]);
   return {
-    size: [18, 8], look, more: 4, gap: 14,
+    size, look, gap, more: 4,
     items: [
-      ...back.map((k, i): Spot => [k, i * 2 + (i > 2 ? 1 : 0), 0]), ['plant', 17, 0], ...middle, ...STOCK, ['rack', 4, 0], ['rack', 6, 0],
-      ['checkout', 6, 6], ['checkout', 10, 6], ['trolleys', 2, 7], ['poster', 14, 7], ['plant', 17, 7],
+      ...along(wall), ...STOCK, ...more, ...run(0, 2, 1, side), ...isles.flatMap((q, k) => isle(3 + k * 4, y, q)),
+      ...till.slice(1).map((x): Spot => ['checkout', x, till[0], 1]), ...extra,
     ],
-    next: [...new Set([back[0]!, back[3]!, isles[0]!]), ['checkout', 1, 6], ...MORE],
+    next: [...along(next.wall), ...next.isles.flatMap((q) => isle(next.at ?? 1, y, q)), ['checkout', next.till[0], next.till[1] ?? till[0], 1], ...(next.extra ?? []), ...MORE],
   };
 }
-/** Wnętrze zależy od rodzaju punktu, a w lokalu centrum handlowego także od branży. */
-export type Fit = Works | Exclude<Retailer, 'unit' | 'anchor'> | `unit:${Exclude<Trade, 'all'>}` | `anchor:${Trade}`;
+
+/** Supermarket ma tę samą salę w każdej branży, zmienia się tylko to, co stoi na półkach. */
+function superstore(look: Plan['look'], plan: Pick<Shopfloor, 'wall' | 'side' | 'isles'> & { next: Pick<Shopfloor['next'], 'wall' | 'isles' | 'extra'>; extra?: Spot[] }): Plan {
+  return shopfloor({
+    size: [14, 12], gap: 12, racks: 3, y: 3, till: [8, 3, 6, 9, 12], ...plan, look,
+    extra: [['trolleys', 0, 8, 1], ['poster', 7, 7], ['vending', 11, 11], ['plant', 13, 11], ...(plan.extra ?? [])],
+    next: { ...plan.next, till: [1], extra: [['plant', 3, 11], ...(plan.next.extra ?? [])] },
+  });
+}
+
+/** Lokal w pasażu: jedna branża, jeden regał na środku i kasa przy wyjściu. */
+const unit = (look: Plan['look'], wall: Retail[], side: Retail[], mid: Isle): Plan => shopfloor({
+  size: [9, 7], look, gap: 6, wall, side, isles: [mid], till: [4, 7], extra: [['plant', 8, 0], ['poster', 3, 4]],
+  next: { wall: wall.slice(0, 2), isles: [mid], till: [2, 5] },
+});
+
+/** Duży lokal w centrum handlowym: cała ściana towaru, cztery regały i trzy kasy od strony pasażu. */
+const anchor = (look: Plan['look'], wall: Retail[], side: Retail[], isles: Isle[], extra: Spot[] = []): Plan => shopfloor({
+  size: [18, 8], look, gap: 14, racks: 4, wall, side, isles, till: [5, 4, 8, 12], extra: [['plant', 17, 0], ['poster', 14, 7], ['plant', 17, 7], ...extra],
+  next: { wall: [wall[0]!, wall[wall.length - 1]!], isles: isles.slice(0, 1), till: [2], extra: isles.length ? [] : [['furniture', 0, 2]] },
+});
+
+/** Księgarnia, sklep z zabawkami i odzieżowy: mniejsza sala, dwa regały, a z boku kącik dla klientów. */
+const boutique = (look: Plan['look'], wall: Retail[], side: Retail[], isles: Isle[], extra: Spot[], next: Shopfloor['next']): Plan => shopfloor({
+  size: [12, 11], look, gap: 10, racks: 3, wall, side, isles, till: [7, 3, 6, 9], extra: [['plant', 11, 10], ['poster', 7, 6], ...extra], next,
+});
+
+export type Fit = Works | Exclude<Retailer, 'unit' | 'anchor' | 'supermarket'> | `unit:${Exclude<MallTrade, 'all'>}` | `anchor:${MallTrade}` | `supermarket:${MarketTrade}`;
 const PLANS: Record<Fit, Plan> = {
-  kiosk: {
-    size: [8, 6], look: ['tiles', 'plaster'], more: 5, gap: 6,
-    items: [['bread', 0, 0], ['milk', 2, 0], ['greens', 4, 0], ['drinks', 1, 2], ['checkout', 4, 3], ['plant', 7, 2], ['poster', 7, 5], ...STOCK],
-    next: [['bread', 0, 0], ['drinks', 2, 0], ['checkout', 1, 3], ...MORE],
-  },
-  supermarket: {
-    size: [14, 10], look: ['tiles', 'plaster'], more: 5, gap: 10,
-    items: [
-      ['milk', 0, 0], ['meat', 2, 0], ['ham', 5, 0], ['bread', 7, 0], ['plant', 13, 0], ...STOCK, ['rack', 4, 0],
-      ['greens', 0, 2, 1], ['spuds', 0, 4, 1],
-      ['soap', 3, 3], ['cosmetics', 5, 3], ['tools', 8, 3], ['sweets', 10, 3],
-      ['milk', 3, 5], ['bread', 5, 5], ['chips', 8, 5], ['drinks', 10, 5],
-      ['checkout', 4, 7], ['checkout', 7, 7], ['checkout', 10, 7],
-      ['trolleys', 2, 9], ['poster', 6, 9], ['plant', 13, 9], ['vending', 13, 5],
-    ],
-    next: [['milk', 0, 0], ['drinks', 2, 0], ['soap', 0, 3], ['sweets', 2, 3], ['greens', 0, 5], ['chips', 2, 5], ['checkout', 0, 7], ['plant', 4, 9], ...MORE],
-  },
-  store: {
-    size: [17, 11], look: ['wood', 'plaster'], more: 5, gap: 13,
-    items: [
-      ['milk', 0, 0], ['bread', 2, 0], ['tv', 5, 0], ['tv', 7, 0], ['agd', 9, 0], ['agd', 11, 0], ['plant', 16, 0], ...STOCK, ['rack', 4, 0], ['rack', 6, 0],
-      ['greens', 0, 2, 1], ['spuds', 0, 4, 1],
-      ['soap', 3, 3], ['tools', 5, 3], ['toys', 8, 3], ['cosmetics', 10, 3], ['bikes', 13, 3],
-      ['furniture', 3, 5], ['clothes', 7, 5], ['shoes', 9, 5], ['sweets', 12, 5], ['lounge', 14, 6, 3],
-      ['checkout', 4, 8], ['checkout', 8, 8], ['checkout', 12, 8],
-      ['trolleys', 2, 10], ['poster', 7, 10], ['plant', 0, 7], ['plant', 16, 10], ['vending', 16, 4],
-    ],
-    next: [['tv', 0, 0], ['clothes', 2, 0], ['toys', 0, 3], ['tools', 2, 3], ['furniture', 0, 5], ['checkout', 1, 8], ['plant', 4, 10], ...MORE],
-  },
-  'unit:food': {
-    size: [9, 7], look: ['tiles', 'plaster'], more: 3, gap: 6,
-    items: [['milk', 0, 0], ['bread', 2, 0], ['drinks', 4, 0], ['greens', 2, 3], ['spuds', 4, 3], ['sweets', 2, 5], ['checkout', 6, 5], ['plant', 8, 0], ...STOCK],
-    next: ['bread', 'drinks', ['checkout', 0, 5], ...MORE],
-  },
-  'unit:electro': {
-    size: [9, 7], look: ['stone', 'plaster'], more: 3, gap: 6,
-    items: [['tv', 0, 0], ['tv', 2, 0], ['agd', 4, 0], ['agd', 3, 3], ['tv', 5, 3], ['checkout', 6, 5], ['plant', 8, 0], ['poster', 3, 6], ...STOCK],
-    next: ['tv', 'agd', ['checkout', 0, 5], ...MORE],
-  },
+  kiosk: shopfloor({
+    size: [8, 8], look: ['tiles', 'plaster'], gap: 6, wall: ['bread', 'milk', 'drinks'], side: ['greens'], isles: [[['drinks'], ['bread']]], till: [5, 6],
+    extra: [['poster', 3, 4], ['plant', 7, 7]], next: { wall: ['milk', 'bread'], isles: [[['drinks'], ['greens']]], till: [1] },
+  }),
+  'supermarket:mixed': superstore(['tiles', 'plaster'], {
+    wall: ['milk', 'milk', 'meat', 'ham', 'bread', 'bread'], side: ['greens', 'greens', 'spuds'],
+    isles: [[['sweets', 'chips'], ['drinks', 'drinks']], [['cosmetics', 'sweets'], ['soap', 'soap']], [['chips', 'drinks'], ['cosmetics', 'tools']]],
+    next: { wall: ['milk', 'bread'], isles: [[['drinks', 'sweets'], ['soap', 'chips']]] },
+  }),
+  'supermarket:food': superstore(['tiles', 'plaster'], {
+    wall: ['milk', 'milk', 'meat', 'ham', 'bread', 'bread'], side: ['greens', 'greens', 'spuds'],
+    isles: [[['spuds', 'greens'], ['bread', 'greens']], [['sweets', 'chips'], ['chips', 'drinks']], [['drinks', 'sweets'], ['ham', 'meat']]],
+    next: { wall: ['meat', 'milk'], isles: [[['drinks', 'sweets'], ['chips', 'greens']]] },
+  }),
+  'supermarket:home': superstore(['wood', 'plaster'], {
+    wall: ['tv', 'tv', 'tv', 'agd', 'agd', 'agd'], isles: [],
+    extra: [...[2, 6, 10].flatMap((x): Spot[] => [['furniture', x, 2], ['furniture', x, 5]]), ['lounge', 0, 3, 1]],
+    next: { wall: ['tv', 'agd'], isles: [], extra: [['furniture', 0, 2], ['furniture', 0, 5]] },
+  }),
+  'supermarket:build': superstore(['concrete', 'firm'], {
+    wall: ['tiles', 'planks', 'roofing', 'tools'], side: ['tools'], isles: [[['planks'], ['planks']], [['tiles'], ['tiles']], [['tools', 'tools'], ['roofing']]],
+    next: { wall: ['tools', 'tools'], isles: [[['planks'], ['tiles']]] },
+  }),
+  'supermarket:wear': superstore(['wood', 'plaster'], {
+    wall: ['clothes', 'clothes', 'clothes', 'shoes', 'shoes', 'shoes'], isles: [[['clothes', 'shoes'], ['clothes', 'clothes']], [['shoes', 'shoes'], ['clothes', 'shoes']], [['clothes', 'shoes'], ['clothes', 'shoes']]],
+    extra: [['lounge', 0, 3, 1], ['plant', 0, 6]], next: { wall: ['clothes', 'shoes'], isles: [[['clothes', 'shoes'], ['clothes', 'shoes']]] },
+  }),
+  'supermarket:electro': superstore(['stone', 'plaster'], {
+    wall: ['tv', 'tv', 'tv', 'agd', 'agd', 'agd'], isles: [[['tv', 'tv'], ['agd', 'agd']], [['agd', 'agd'], ['tv', 'tv']], [['tv', 'tv'], ['agd', 'agd']]],
+    extra: [['lounge', 0, 3, 1], ['plant', 0, 6]], next: { wall: ['tv', 'agd'], isles: [[['tv', 'tv'], ['agd', 'agd']]] },
+  }),
+  store: shopfloor({
+    size: [18, 12], look: ['wood', 'plaster'], gap: 14, racks: 4, y: 3, wall: ['milk', 'bread', 'soap', 'tools', 'tv', 'tv', 'agd'], side: ['greens', 'spuds'],
+    isles: [[['sweets', 'cosmetics'], ['bread', 'milk']], [['toys', 'bikes'], ['toys', 'bikes']], [['shoes', 'shoes'], ['clothes', 'clothes']]],
+    till: [8, 3, 6, 9, 12], extra: [['furniture', 14, 2], ['furniture', 14, 5], ['trolleys', 0, 8, 1], ['poster', 7, 7], ['lounge', 15, 9], ['vending', 11, 11], ['plant', 17, 11]],
+    next: { wall: ['tv', 'agd'], isles: [[['toys', 'sweets'], ['clothes', 'soap']]], till: [1], extra: [['plant', 3, 11]] },
+  }),
+  'unit:food': unit(['tiles', 'plaster'], ['milk', 'bread', 'drinks'], ['greens'], [['spuds'], ['sweets']]),
+  'unit:electro': unit(['stone', 'plaster'], ['tv', 'tv', 'agd'], [], [['tv'], ['agd']]),
   'unit:home': {
-    size: [9, 7], look: ['wood', 'plaster'], more: 3, gap: 6,
-    items: [['tools', 0, 0], ['tools', 2, 0], ['furniture', 2, 2], ['furniture', 6, 2], ['checkout', 6, 5], ['plant', 8, 0], ['poster', 3, 6], ...STOCK],
-    next: [['tools', 0, 0], ['furniture', 0, 2], ['checkout', 0, 5], ...MORE],
+    size: [9, 7], look: ['wood', 'plaster'], more: 4, gap: 6,
+    items: [...along(['tools', 'tools', 'tools']), ['furniture', 1, 2], ['furniture', 5, 2], ['checkout', 7, 5, 1], ['plant', 8, 0], ['poster', 3, 6], ...STOCK],
+    next: [...along(['tools']), ['furniture', 0, 2], ['checkout', 2, 5, 1], ...MORE],
   },
-  'unit:play': {
-    size: [9, 7], look: ['wood', 'firm'], more: 3, gap: 6,
-    items: [['toys', 0, 0], ['toys', 2, 0], ['toys', 4, 0], ['bikes', 2, 3], ['bikes', 5, 3], ['checkout', 6, 5], ['plant', 8, 0], ['poster', 3, 6], ...STOCK],
-    next: ['toys', 'bikes', ['checkout', 0, 5], ...MORE],
-  },
-  'unit:drug': {
-    size: [9, 7], look: ['tiles', 'firm'], more: 3, gap: 6,
-    items: [['soap', 0, 0], ['soap', 2, 0], ['cosmetics', 4, 0], ['soap', 2, 3], ['cosmetics', 4, 3], ['checkout', 6, 5], ['plant', 8, 0], ['poster', 3, 6], ...STOCK],
-    next: ['soap', 'cosmetics', ['checkout', 0, 5], ...MORE],
-  },
-  'unit:books': {
-    size: [9, 7], look: ['wood', 'firm'], more: 3, gap: 6,
-    items: [['books', 0, 0], ['books', 2, 0], ['notes', 4, 0], ['games', 2, 3], ['books', 4, 3], ['checkout', 6, 5], ['plant', 8, 0], ['poster', 3, 6], ...STOCK],
-    next: ['books', 'games', ['checkout', 0, 5], ...MORE],
-  },
-  'unit:wear': {
-    size: [9, 7], look: ['wood', 'plaster'], more: 3, gap: 6,
-    items: [['clothes', 0, 0], ['clothes', 2, 0], ['shoes', 4, 0], ['clothes', 2, 3], ['shoes', 4, 3], ['checkout', 6, 5], ['plant', 8, 0], ['poster', 3, 6], ...STOCK],
-    next: ['clothes', 'shoes', ['checkout', 0, 5], ...MORE],
-  },
-  'unit:deli': {
-    size: [9, 7], look: ['tiles', 'firm'], more: 3, gap: 6,
-    items: [['meat', 0, 0], ['meat', 2, 0], ['ham', 4, 0], ['ham', 2, 3], ['meat', 4, 3], ['checkout', 6, 5], ['plant', 8, 0], ['poster', 3, 6], ...STOCK],
-    next: ['meat', 'ham', ['checkout', 0, 5], ...MORE],
-  },
-  'anchor:food': anchor(['tiles', 'plaster'], ['milk', 'drinks', 'bread', 'greens', 'sweets'], ['bread', 'greens', 'spuds', 'drinks']),
-  'anchor:electro': anchor(['stone', 'plaster'], ['tv', 'tv', 'tv', 'agd', 'agd', 'agd'], ['tv', 'agd', 'tv', 'agd']),
-  'anchor:home': anchor(['wood', 'plaster'], ['tools', 'tools', 'tools', 'tools', 'tools', 'tools'], ['furniture', 'furniture', 'furniture']),
-  'anchor:play': anchor(['wood', 'firm'], ['toys', 'toys', 'toys', 'bikes', 'bikes', 'bikes'], ['toys', 'bikes', 'toys', 'bikes']),
-  'anchor:drug': anchor(['tiles', 'firm'], ['soap', 'soap', 'soap', 'cosmetics', 'cosmetics', 'cosmetics'], ['soap', 'cosmetics', 'soap', 'cosmetics']),
-  'anchor:books': anchor(['wood', 'firm'], ['books', 'books', 'books', 'notes', 'notes', 'games'], ['games', 'books', 'notes', 'books']),
-  'anchor:wear': anchor(['wood', 'plaster'], ['clothes', 'clothes', 'clothes', 'shoes', 'shoes', 'shoes'], ['clothes', 'shoes', 'clothes', 'clothes']),
-  'anchor:deli': anchor(['tiles', 'firm'], ['meat', 'meat', 'meat', 'ham', 'ham', 'ham'], ['ham', 'meat', 'ham', 'meat']),
-  'anchor:all': anchor(['stone', 'plaster'], ['milk', 'bread', 'greens', 'tv', 'agd', 'soap'], ['spuds', 'tools', 'toys', 'bikes', 'furniture']),
+  'unit:play': unit(['wood', 'firm'], ['toys', 'toys', 'bikes'], ['toys'], [['bikes'], ['toys']]),
+  'unit:drug': unit(['tiles', 'firm'], ['soap', 'soap', 'cosmetics'], ['soap'], [['cosmetics'], ['cosmetics']]),
+  'unit:books': unit(['wood', 'firm'], ['books', 'books', 'notes'], ['books'], [['notes'], ['games']]),
+  'unit:wear': unit(['wood', 'plaster'], ['clothes', 'clothes', 'shoes'], [], [['shoes'], ['clothes']]),
+  'unit:deli': unit(['tiles', 'firm'], ['meat', 'meat', 'ham'], [], [['meat'], ['ham']]),
+  'anchor:food': anchor(['tiles', 'plaster'], ['milk', 'milk', 'drinks', 'drinks', 'bread', 'bread', 'sweets'], ['greens'], [[['spuds'], ['greens']], [['sweets'], ['bread']], [['drinks'], ['drinks']], [['sweets'], ['bread']]]),
+  'anchor:electro': anchor(['stone', 'plaster'], ['tv', 'tv', 'tv', 'tv', 'agd', 'agd', 'agd'], [], [[['tv'], ['agd']], [['agd'], ['tv']], [['tv'], ['agd']], [['agd'], ['tv']]]),
+  'anchor:home': anchor(['wood', 'plaster'], ['tools', 'tools', 'tools', 'tools', 'tools', 'tools', 'tools'], [], [], [2, 6, 10, 14].map((x): Spot => ['furniture', x, 2])),
+  'anchor:play': anchor(['wood', 'firm'], ['toys', 'toys', 'toys', 'toys', 'bikes', 'bikes', 'bikes'], ['toys'], [[['toys'], ['bikes']], [['bikes'], ['toys']], [['toys'], ['bikes']], [['bikes'], ['toys']]]),
+  'anchor:drug': anchor(['tiles', 'firm'], ['soap', 'soap', 'soap', 'soap', 'cosmetics', 'cosmetics', 'cosmetics'], ['soap'], [[['cosmetics'], ['soap']], [['cosmetics'], ['cosmetics']], [['cosmetics'], ['soap']], [['cosmetics'], ['cosmetics']]]),
+  'anchor:books': anchor(['wood', 'firm'], ['books', 'books', 'books', 'books', 'notes', 'notes', 'games'], ['books'], [[['games'], ['books']], [['notes'], ['books']], [['notes'], ['games']], [['games'], ['books']]]),
+  'anchor:wear': anchor(['wood', 'plaster'], ['clothes', 'clothes', 'clothes', 'clothes', 'shoes', 'shoes', 'shoes'], [], [[['clothes'], ['clothes']], [['shoes'], ['clothes']], [['shoes'], ['shoes']], [['clothes'], ['clothes']]]),
+  'anchor:deli': anchor(['tiles', 'firm'], ['meat', 'meat', 'meat', 'meat', 'ham', 'ham', 'ham'], [], [[['ham'], ['meat']], [['meat'], ['ham']], [['ham'], ['meat']], [['meat'], ['ham']]]),
+  'anchor:all': anchor(['stone', 'plaster'], ['milk', 'bread', 'soap', 'tools', 'tv', 'agd', 'toys'], ['greens'], [[['spuds'], ['greens']], [['toys'], ['bikes']]], [['furniture', 10, 2], ['furniture', 14, 2]]),
   carshop: {
     size: [18, 12], look: ['stone', 'firm'], more: 7,
     items: [
@@ -288,59 +321,31 @@ const PLANS: Record<Fit, Plan> = {
     ],
     next: [['car', 1, 1], ['checkout', 2, 6], ['plant', 0, 0], ['plant', 6, 11]],
   },
-  bookshop: {
-    size: [12, 10], look: ['wood', 'firm'], more: 5, gap: 10,
-    items: [
-      ['books', 0, 0], ['books', 2, 0], ['books', 4, 0], ['notes', 6, 0], ['notes', 8, 0], ...STOCK, ['rack', 4, 0],
-      ['books', 0, 2, 1], ['games', 3, 3], ['games', 5, 3], ['notes', 8, 3], ['books', 3, 5], ['books', 5, 5], ['games', 8, 5],
-      ['checkout', 4, 8], ['checkout', 8, 8], ['lounge', 11, 5, 3], ['plant', 0, 5], ['plant', 11, 9], ['poster', 2, 9],
-    ],
-    next: [['books', 0, 0], ['notes', 2, 0], ['games', 0, 3], ['books', 2, 3], ['games', 0, 5], ['checkout', 1, 8], ['plant', 4, 9], ...MORE],
-  },
-  toyshop: {
-    size: [12, 10], look: ['tiles', 'firm'], more: 5, gap: 10,
-    items: [
-      ['toys', 0, 0], ['toys', 2, 0], ['toys', 4, 0], ['bikes', 6, 0], ['bikes', 8, 0], ...STOCK, ['rack', 4, 0],
-      ['toys', 0, 2, 1], ['toys', 3, 3], ['toys', 5, 3], ['games', 8, 3], ['games', 3, 5], ['games', 5, 5], ['bikes', 8, 5],
-      ['checkout', 4, 8], ['checkout', 8, 8], ['plant', 0, 5], ['plant', 11, 9], ['poster', 2, 9], ['vending', 11, 5],
-    ],
-    next: [['toys', 0, 0], ['bikes', 2, 0], ['games', 0, 3], ['toys', 2, 3], ['games', 0, 5], ['checkout', 1, 8], ['plant', 4, 9], ...MORE],
-  },
+  bookshop: boutique(['wood', 'firm'], ['books', 'books', 'books', 'notes', 'notes'], ['books'], [[['games', 'notes'], ['books', 'books']], [['notes', 'games'], ['notes', 'games']]], [['lounge', 11, 3, 3], ['plant', 0, 5]],
+    { wall: ['books', 'notes'], isles: [[['games', 'notes'], ['books', 'games']]], till: [1], extra: [['plant', 3, 10]] }),
+  toyshop: boutique(['tiles', 'firm'], ['toys', 'toys', 'toys', 'bikes', 'bikes'], ['toys'], [[['toys', 'games'], ['toys', 'toys']], [['games', 'games'], ['bikes', 'games']]], [['vending', 11, 4], ['plant', 0, 5]],
+    { wall: ['toys', 'bikes'], isles: [[['games', 'games'], ['toys', 'toys']]], till: [1], extra: [['plant', 3, 10]] }),
   sportshop: {
     size: [18, 13], look: ['stone', 'firm'], more: 7, gap: 8,
     items: [
-      ['bikes', 0, 0], ['bikes', 2, 0], ['scooters', 4, 0], ['scooters', 6, 0], ...STOCK, ['rack', 4, 0], ['rack', 6, 0], ['kayaks', 11, 0], ['plant', 17, 0],
-      ['fitness', 3, 3], ['fitness', 7, 3], ['mopeds', 11, 3], ['tents', 3, 7], ['tents', 7, 7], ['mopeds', 11, 7],
-      ['checkout', 5, 11], ['checkout', 10, 11], ['lounge', 17, 4, 3], ['plant', 0, 5], ['plant', 17, 12], ['poster', 2, 12], ['vending', 17, 8],
+      ...along(['bikes', 'bikes', 'scooters', 'scooters']), ...STOCK, ['rack', 4, 0], ['rack', 6, 0], ['kayaks', 10, 0], ['kayaks', 14, 0],
+      ['bikes', 0, 2, 1], ['scooters', 0, 4, 1], ['fitness', 3, 3], ['fitness', 7, 3], ['mopeds', 11, 3], ['tents', 3, 6], ['tents', 7, 6], ['mopeds', 11, 6],
+      ...[4, 7, 10].map((x): Spot => ['checkout', x, 9, 1]), ['lounge', 17, 4, 3], ['plant', 0, 7], ['plant', 17, 12], ['poster', 13, 10], ['vending', 17, 8],
     ],
-    next: [['kayaks', 0, 0], ['bikes', 4, 0], ['fitness', 0, 3], ['mopeds', 4, 3], ['tents', 0, 7], ['scooters', 4, 7], ['checkout', 2, 11], ['plant', 6, 12], ...MORE],
+    next: [['kayaks', 0, 0], ['bikes', 4, 0], ['fitness', 0, 3], ['mopeds', 4, 3], ['tents', 0, 6], ['scooters', 4, 6], ['checkout', 2, 9, 1], ['plant', 6, 12], ...MORE],
   },
-  buildstore: {
-    size: [15, 12], look: ['concrete', 'firm'], more: 7, gap: 12,
-    items: [
-      ['tiles', 0, 0], ['tiles', 3, 0], ['tools', 6, 0], ['tools', 8, 0], ...STOCK, ['rack', 4, 0], ['rack', 6, 0], ['plant', 14, 0],
-      ['planks', 2, 3], ['planks', 5, 3], ['tiles', 9, 3], ['roofing', 2, 6], ['roofing', 5, 6], ['tools', 9, 6],
-      ['checkout', 4, 9], ['checkout', 8, 9], ['trolleys', 2, 11], ['poster', 7, 11], ['plant', 14, 11], ['vending', 14, 5],
-    ],
-    next: [['planks', 0, 0], ['tools', 3, 0], ['tiles', 0, 3], ['roofing', 3, 3], ['planks', 0, 6], ['tiles', 3, 6], ['checkout', 2, 9], ['plant', 6, 11], ...MORE],
-  },
-  butcher: {
-    size: [10, 8], look: ['tiles', 'firm'], more: 4, gap: 8,
-    items: [
-      ['meat', 0, 0], ['meat', 2, 0], ['ham', 4, 0], ['ham', 6, 0], ...STOCK, ['rack', 4, 0], ['meat', 2, 3], ['ham', 4, 3],
-      ['checkout', 5, 6], ['plant', 9, 3], ['plant', 9, 7], ['poster', 2, 7],
-    ],
-    next: [['meat', 0, 0], ['ham', 0, 3], ['checkout', 0, 6], ['plant', 3, 7], ...MORE],
-  },
-  fashion: {
-    size: [13, 10], look: ['wood', 'plaster'], more: 5, gap: 10,
-    items: [
-      ['clothes', 0, 0], ['clothes', 2, 0], ['clothes', 4, 0], ['shoes', 6, 0], ['shoes', 8, 0], ...STOCK, ['rack', 4, 0], ['plant', 12, 0],
-      ['clothes', 0, 2, 1], ['clothes', 3, 3], ['clothes', 5, 3], ['shoes', 8, 3], ['shoes', 3, 5], ['clothes', 5, 5], ['clothes', 8, 5],
-      ['checkout', 4, 8], ['checkout', 8, 8], ['lounge', 12, 5, 3], ['plant', 0, 5], ['plant', 12, 9], ['poster', 2, 9],
-    ],
-    next: [['clothes', 0, 0], ['shoes', 2, 0], ['clothes', 0, 3], ['shoes', 2, 3], ['clothes', 0, 5], ['checkout', 1, 8], ['plant', 4, 9], ...MORE],
-  },
+  buildstore: shopfloor({
+    size: [15, 14], look: ['concrete', 'firm'], gap: 12, racks: 4, y: 3, wall: ['tiles', 'planks', 'roofing', 'tools'], side: ['tools', 'tools'],
+    isles: [[['planks', 'planks'], ['planks', 'planks']], [['tiles', 'tiles'], ['tiles', 'tiles']], [['tools', 'tools', 'tools'], ['roofing', 'roofing']]],
+    till: [10, 3, 6, 9, 12], extra: [['trolleys', 0, 9, 1], ['poster', 7, 9], ['plant', 11, 0], ['plant', 14, 13], ['vending', 11, 13]],
+    next: { wall: ['tools', 'tools'], isles: [[['roofing', 'planks'], ['tiles', 'roofing']]], at: 0, till: [1], extra: [['plant', 3, 13]] },
+  }),
+  butcher: shopfloor({
+    size: [10, 9], look: ['tiles', 'firm'], gap: 8, racks: 3, y: 3, wall: ['meat', 'meat', 'ham', 'ham'], isles: [[['meat'], ['ham']]], till: [6, 7],
+    extra: [['poster', 3, 5], ['plant', 9, 8], ['plant', 9, 1]], next: { wall: ['meat', 'ham'], isles: [[['ham'], ['meat']]], till: [2] },
+  }),
+  fashion: boutique(['wood', 'plaster'], ['clothes', 'clothes', 'clothes', 'shoes', 'shoes'], ['clothes'], [[['shoes', 'clothes'], ['clothes', 'clothes']], [['shoes', 'shoes'], ['clothes', 'clothes']]], [['lounge', 11, 3, 3], ['plant', 0, 5]],
+    { wall: ['clothes', 'shoes'], isles: [[['clothes', 'shoes'], ['clothes', 'clothes']]], till: [1], extra: [['plant', 3, 10]] }),
   restaurant: {
     size: [14, 10], look: ['wood', 'brick'], more: 5,
     items: [
@@ -394,6 +399,8 @@ const PLANS: Record<Fit, Plan> = {
 /** Farmy ogląda się od zewnątrz: podwórze albo obora, a obok pola lub pastwiska, po jednym na poziom. */
 /** Wszystkie rodzaje wnętrz. */
 export const FITS = Object.keys(PLANS) as Fit[];
+/** Sklepy samoobsługowe z zapleczem: bez zakładów, usług i salonu samochodowego. */
+export const SHOPS = FITS.filter((f) => PLANS[f].gap !== undefined);
 export const typeOf = (f: Fit): SiteType => f.split(':')[0] as SiteType;
 export const tradeOf = (f: Fit): Trade | null => (f.split(':')[1] as Trade | undefined) ?? null;
 export const isYard = (t: SiteType): boolean => t === 'farm' || t === 'dairy' || t === 'ranch';
@@ -401,7 +408,7 @@ export const isYard = (t: SiteType): boolean => t === 'farm' || t === 'dairy' ||
 export const hasHalls = (t: SiteType): t is Works => t in MACHINES && !isYard(t) && !isService(t);
 /** Nawierzchnie do wyboru; ziemia i bruk pasują tylko na podwórze. */
 export const floorsOf = (t: SiteType): FloorStyle[] => (Object.keys(FLOORS) as FloorStyle[]).filter((f) => (t === 'farm' ? ['dirt', 'cobble', 'concrete', 'stone'] : ['tiles', 'firm', 'wood', 'stone', 'concrete']).includes(f));
-export const hasRoom = (t: SiteType): boolean => t in PLANS || t === 'unit' || t === 'anchor';
+export const hasRoom = (t: SiteType): boolean => t in PLANS || t === 'unit' || t === 'anchor' || t === 'supermarket';
 
 export const footprint = (i: Pick<Item, 'kind' | 'turn'>): [number, number] => {
   const { w, d } = ITEMS[i.kind];
@@ -571,7 +578,15 @@ export function findPlace(r: Room, kind: ItemKind, from = 0, top = 0): Item | nu
   }
   const before = reach(r, grid);
   const was = r.items.map((i) => usable(r, i, before));
-  for (const i of spots) {
+  // w sklepie najpierw miejsca, które nie zasłaniają innych półek ani kas, dopiero potem reszta
+  const front = new Set<number>();
+  if (b && !isStore(kind)) for (const i of r.items) if (isShelf(i.kind) || i.kind === 'checkout') for (const side of i.kind === 'checkout' ? ([1, -1] as const) : ([1] as const)) for (const [x, y] of edge(i, side)) front.add(y * r.w + x);
+  const covers = (i: Item) => {
+    const [w, d] = footprint(i);
+    for (let y = i.y; y < i.y + d; y++) for (let x = i.x; x < i.x + w; x++) if (front.has(y * r.w + x)) return true;
+    return false;
+  };
+  for (const i of front.size ? [...spots.filter((q) => !covers(q)), ...spots.filter(covers)] : spots) {
     if (!fits(r, i, -1, grid)) continue;
     const [w, d] = footprint(i);
     // maszyny i kasy stoją luźno, żeby było którędy przejść
@@ -625,27 +640,43 @@ export function rebuild(type: Exclude<Works, 'farm'>, level: number, old: Room):
   return { room: r, refund };
 }
 
-/**
- * Dawny sklep dostaje zaplecze, a farma płyty zamiast ciągników i półek. Ustawienie gracza zostaje:
- * w sklepie przesuwa się razem z salą, a na nowe miejsce idzie tylko magazyn.
- */
-export function renew(type: Fit, level: number, old: Room): { room: Room; refund: number } {
-  const plan = layout(type, level);
-  const farm = type === 'farm';
-  const fresh = plan.items.filter((i) => isStore(i.kind)).map((i) => ({ ...i }));
-  const r: Room = { ...plan, w: Math.max(old.w, plan.w), floor: old.floor, wall: old.wall, items: fresh };
+/** Dawna farma dostaje płyty zamiast ciągników i półek, a sprzęt i ozdoby gracza zostają. Zwraca też wartość dokupionych ciągników. */
+export function renew(level: number, old: Room): { room: Room; refund: number } {
+  const plan = layout('farm', level);
+  const r: Room = { ...plan, w: Math.max(old.w, plan.w), floor: old.floor, wall: old.wall, items: plan.items.filter((i) => isStore(i.kind)).map((i) => ({ ...i })) };
   // tyle regałów i ciągników było fabrycznie
-  let [racks, tractors, refund] = [farm || type !== 'kiosk' ? 1 : 0, level + 1, 0];
+  let [racks, tractors, refund] = [1, level + 1, 0];
   for (const i of old.items) {
     if ((i.kind as string) === 'tractor') {
       if (tractors-- <= 0) refund += 14_000;
       continue;
     }
     if (isStore(i.kind) && i.kind !== 'pallet' && racks-- > 0) continue;
-    const kind = farm && i.kind === 'rack' ? 'slab' : i.kind;
-    const own: Item = { ...i, kind, y: i.y + (farm ? 0 : BACK) };
+    const kind = i.kind === 'rack' ? 'slab' : i.kind;
+    const own: Item = { ...i, kind };
     const at = !isStore(kind) && fits(r, own) ? own : findPlace(r, kind);
     if (at) r.items.push(at);
+    else refund += ITEMS[kind].price;
+  }
+  return { room: r, refund };
+}
+
+/**
+ * Sklep urządzony przez gracza przeniesiony do nowego układu: zostaje podłoga, ściany i to, czego miał więcej, niż jest w nowej sali.
+ * Zwraca też wartość przedmiotów, na które zabrakło miejsca.
+ */
+export function refit(type: Fit, level: number, old: Room): { room: Room; refund: number } {
+  const r: Room = { ...structuredClone(layout(type, level)), floor: old.floor, wall: old.wall };
+  const left = r.items.map((i) => i.kind);
+  let refund = 0;
+  for (const { kind } of old.items) {
+    const n = left.indexOf(kind);
+    if (n >= 0) {
+      left.splice(n, 1);
+      continue;
+    }
+    const i = findPlace(r, kind);
+    if (i) r.items.push(i);
     else refund += ITEMS[kind].price;
   }
   return { room: r, refund };

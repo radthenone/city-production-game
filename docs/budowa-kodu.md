@@ -37,7 +37,7 @@ Vite i TypeScript bez frameworka. Mapa to własny renderer WebGL 2, wnętrza to 
 
 ## Zapis
 
-- Stan jest w `localStorage` jako JSON, z polem `version`. Obecnie wersja 19. Tablice linii (`lines`, `sown`, `runs`, `models`) mają zawsze `UNITS` miejsc.
+- Stan jest w `localStorage` jako JSON, z polem `version`. Obecnie wersja 20. Tablice linii (`lines`, `sown`, `runs`, `models`) mają zawsze `UNITS` miejsc.
 - Do zapisu nie trafiają punkty, których nikt nie ruszył (`slim`); po wczytaniu dostają je z powrotem jako wolne.
 - Zmiana kształtu stanu: podnieś wersję i dopisz przejście ze starszych w `upgradeSave` (`sim.ts`) razem z testem.
 - W zapisie jest numer świata i układu (`world`, `layout`), a nie mapa, więc mapa musi dać się odtworzyć bez zmian.

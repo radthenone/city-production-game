@@ -1,6 +1,6 @@
 // Interfejs mapy: pasek górny, menu firmy, etykiety nad budynkami i panel zaznaczonego miejsca. Zwykły DOM, bez bibliotek.
 import {
-  ADS, AD_DAYS, REACH, defOf, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, DAYS_PER_MONTH, IMPORTS, LINES, MAKERS, SOW_DAYS, PRODUCTS, RETAIL, RETAIL_IDS, SELL_BACK, SITES, TRAIN, WAGON_OF, WAGONS_MAX, VEHICLES, VEHICLE_KINDS, TRADES, tradesOf, topLevel,
+  ADS, AD_DAYS, REACH, defOf, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, DAYS_PER_MONTH, IMPORTS, LINES, MAKERS, SOW_DAYS, PRODUCTS, RETAIL, RETAIL_IDS, SELL_BACK, SITES, TRAIN, WAGON_OF, WAGONS_MAX, VEHICLES, VEHICLE_KINDS, tradeDef, tradesOf, topLevel,
   type Product, type Retail, type Trade, type VehicleKind,
 } from '../sim/config';
 import { baseOf, designDays, formIcon, isDesigned, type Designed, type Draft } from '../sim/projects';
@@ -207,7 +207,7 @@ export class Hud {
       case 'buy': sim.buySite(a); break;
       case 'trade': {
         const [id, trade] = a.split('>') as [string, Trade];
-        if (sim.setTrade(id, trade) && sim.site(id).owner === ME) this.toast({ text: `Nowa branża: ${TRADES[trade].name.toLowerCase()}. Sprawdź, skąd przywieźć towar.`, tone: 'good' });
+        if (sim.setTrade(id, trade) && sim.site(id).owner === ME) this.toast({ text: `Nowa branża: ${tradeDef(sim.type(id), trade).name.toLowerCase()}. Sprawdź, skąd przywieźć towar.`, tone: 'good' });
         break;
       }
       case 'offer': {
@@ -638,7 +638,7 @@ export class Hud {
       if (!sim.isOpen(id)) return `${h}<p class="hint">Miasto dopiero to buduje. ${live(() => cap(left(st.open - sim.state.day)))}, potem będzie można kupić.</p></div>`;
       if (!mine) {
         const price = owner ? ask : def.price;
-        if (host && !owner) h += `<h3>Co tu sprzedawać?</h3>${this.trades(id)}`;
+        if (st.trade && !owner) h += `<h3>Co tu sprzedawać?</h3>${this.trades(id)}`;
         h += `<dl>${owner ? `<dt>Wartość punktu</dt><dd>${zl(sim.value(id))}</dd>` : ''}${lot ? '' : `<dt>${owner ? 'Właściciel odda za' : 'Cena zakupu'}</dt><dd>${zl(price)}</dd>`}<dt>Utrzymanie</dt><dd>${zl(def.upkeep * DAYS_PER_MONTH)} miesięcznie</dd><dt>Pensje załogi (${sim.crew(id)})</dt><dd>${zl(sim.crew(id) * WAGE)} miesięcznie</dd></dl>
           ${sim.hasRoom(ME) ? '' : `<p class="hint">Twoja centrala obsługuje najwyżej ${sim.siteLimit(ME)} punktów.</p><button class="second" data-do="site" data-a="${me.hq}">Rozbuduj centralę</button>`}
           ${lot ? auctionBox(sim, id) : `<button class="go" data-do="${owner ? 'offer' : 'buy'}" data-a="${id}" ${afford(price) && sim.hasRoom(ME) ? '' : 'disabled'}>${afford(price) ? `${owner ? 'Odkup' : 'Kup'} za ${zl(price)}` : `Brakuje ${zl(price - me.money)}`}</button>${owner ? talkBox(sim, id) : ''}`}`;
@@ -657,7 +657,7 @@ export class Hud {
       h += `<h3>Poziom ${st.level} z ${topLevel(type)}</h3><p class="hint">Utrzymanie ${zl(sim.upkeep(id) * DAYS_PER_MONTH)}, pensje ${zl(sim.wages(id) * DAYS_PER_MONTH)} miesięcznie.</p>`;
       if (st.build) h += `<h3>Rozbudowa ${live(() => pct(1 - (st.build ? st.build.until - sim.state.day : 0) / UPGRADE_DAYS), 'num')}</h3>${bar(() => 1 - (st.build ? st.build.until - sim.state.day : 0) / UPGRADE_DAYS, 'work')}`;
       else if (up !== null) h += `<button class="second" data-do="upgrade" data-a="${id}" ${afford(up) ? '' : 'disabled'}>${def.recipe ? `Rozbuduj: ${sim.rate(id, st.level + 1).toFixed(1).replace('.', ',')} t dziennie ${type === 'farm' ? `, ${st.level === 1 ? 'drugie' : 'trzecie'} pole` : type === 'packer' ? '' : `, ${NTH[st.level]} linia`}${isService(type) || !REACH[st.level] ? '' : ` i dostawy do ${km(REACH[st.level]!)}`}` : 'Powiększ sklep, przyjdzie więcej klientów,'} za ${zl(up)}</button>`;
-      if (host) h += `<h3>Zmiana branży</h3>${this.trades(id)}<p class="hint">Kosztuje ${zl(sim.tradePrice(id))} razem z nowym wyposażeniem. Stary towar pójdzie na tani skup.</p>`;
+      if (st.trade) h += `<h3>Zmiana branży</h3>${this.trades(id)}<p class="hint">W cenie jest nowe wyposażenie. Stary towar pójdzie na tani skup.</p>`;
       if (!lot) h += putUpBox(sim, id);
       const back = zl(sim.value(id) * SELL_BACK);
       h += `<button class="plainer" data-do="sellSite" data-a="${id}">${this.selling === id ? `Na pewno sprzedać za ${back}? Kliknij jeszcze raz` : `Sprzedaj punkt za ${back}`}</button>`;
@@ -673,8 +673,14 @@ export class Hud {
   private trades(id: string): string {
     const { sim } = this;
     const { trade, owner } = sim.site(id);
-    const poor = owner === ME && sim.me.money < sim.tradePrice(id);
-    return `<div class="picks trades">${tradesOf(sim.type(id)).map((t) => `<button data-do="trade" data-a="${id}>${t}" aria-pressed="${t === trade}" title="${TRADES[t].text}" ${poor && t !== trade ? 'disabled' : ''}><b>${TRADES[t].name}</b><span>${t === 'all' ? 'każdy towar' : TRADES[t].accepts.map((p) => swatch(p)).join('')}</span></button>`).join('')}</div>`;
+    const type = sim.type(id);
+    return `<div class="picks trades">${tradesOf(type).map((t) => {
+      const d = tradeDef(type, t);
+      const poor = owner === ME && t !== trade && sim.me.money < sim.tradePrice(id, t);
+      // we własnym punkcie cena przebudowy, w wolnym supermarkecie cena zakupu
+      const cost = owner === ME ? (t === trade ? '' : zl(sim.tradePrice(id, t))) : type === 'supermarket' ? zl(defOf(type, 0, t).price) : '';
+      return `<button data-do="trade" data-a="${id}>${t}" aria-pressed="${t === trade}" title="${d.text}" ${poor ? 'disabled' : ''}><b>${t === 'mixed' ? 'Wszystko po trochu' : d.name.replace(/^(Superm|M)arket /, '').replace(/^./, (c) => c.toUpperCase())}</b><span>${d.accepts.length > 6 ? `${d.accepts.length} towarów` : d.accepts.map((p) => swatch(p)).join('')}</span>${cost ? `<small>${cost}</small>` : ''}</button>`;
+    }).join('')}</div>`;
   }
 
   /** Centrum handlowe: lista lokali z ceną albo firmą, która już tam sprzedaje. */

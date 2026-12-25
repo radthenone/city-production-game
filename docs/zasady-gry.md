@@ -26,7 +26,12 @@ Wszystkie liczby są w `game/src/sim/config.ts`. Tu jest opis tego, co z nich wy
 
 - Centrum nie jest do kupienia. Kupuje się w nim lokale: jeden duży i pięć małych (`MALL_UNITS`), każdy jako osobny sklep.
 - Lokal ma branżę (`TRADES`, pole `trade` w stanie punktu). Od niej zależą towary, siła przyciągania i fabryczne wyposażenie. Dom towarowy ze wszystkimi towarami mieści się tylko w dużym lokalu.
-- Przed zakupem branżę wybiera się za darmo. Potem zmiana kosztuje ćwierć ceny lokalu, a stary towar idzie na tani skup.
+- Przed zakupem branżę wybiera się za darmo. Potem zmiana kosztuje ćwierć ceny punktu w nowej branży i dopłatę, gdy jest droższa. Stary towar idzie na tani skup.
+
+## Supermarkety
+
+- Supermarket ma branżę z `MARKETS`: wszystko po trochu (tak zaczyna i takie kupują konkurenci), spożywczy, meblowy, budowlany, odzieżowy albo elektroniczny. Zmienia się tak samo jak w lokalu.
+- Specjalizacja przyciąga po swój towar więcej klientów i ma własną cenę, zwykle wyższą.
 
 ## Towary
 
