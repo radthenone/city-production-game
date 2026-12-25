@@ -34,6 +34,8 @@ interface Truck {
   inn: Path;
   back: Path; // od miejsca, w którym zawraca, do postoju; jedzie nią tyłem
   out: Path | null;
+  /** Tir na małym placu nie ma jak zawrócić, więc cofa aż na drogę. */
+  astern: boolean;
   join: number; // w którym miejscu trasy wyjazd łączy się z drogą
   road?: { path: Path; end: string }; // trasa, na którą wyjeżdża
 }
@@ -72,15 +74,24 @@ class Lot {
     return this.slots.some(({ truck: t }) => t && t.stage !== 'dock');
   }
 
-  /** Wolne miejsce; tir potrzebuje całego pasa, więc wjeżdża tylko na pusty plac, a na mały wcale. */
+  /** Wolne miejsce; tir potrzebuje całego pasa, więc wjeżdża tylko na pusty plac. */
   room(kind: Vehicle['kind']): Slot | null {
     const busy = this.slots.filter((s) => s.truck);
-    if (busy.some((s) => s.truck!.kind === 'semi') || (kind === 'semi' && (this.narrow || busy.length))) return null;
+    if (busy.some((s) => s.truck!.kind === 'semi') || (kind === 'semi' && busy.length)) return null;
     return this.slots.find((s) => !s.truck) ?? null;
   }
 }
 
+/** Plac, na który wjeżdża się z kolejki przed bramą. */
+export interface Gate {
+  shown: boolean;
+  moving: boolean;
+  enter(sim: Sim, v: Vehicle, at: Pose): boolean;
+}
+
 export class Lots {
+  /** Port i lotnisko mają własne place (freight.ts), ale kolejka na drodze jest wspólna. */
+  readonly gates = new Map<string, Gate>();
   private readonly lots = new Map<string, Lot>();
   private readonly hosts = new Map<string, string>();
   /** Czekający przed bramą, jeden za drugim. */
@@ -118,6 +129,9 @@ export class Lots {
     if (!slot) return false;
     const { gate, lane, round, at } = lot;
     const { side } = slot;
+    const astern = lot.narrow && v.kind === 'semi';
+    const there = !from;
+    if (astern && !from) from = sim.path(v).at(sim.path(v).length - NEAR);
     const stand = slot.stand + (v.kind === 'semi' ? side * 1.5 : 0);
     const turn = gate - 1.4 - side * round; // tu kończy cofanie i skręca do wyjazdu
     const pts: Point[] = [[stand, lane]];
@@ -130,10 +144,11 @@ export class Lots {
       pts.unshift([p.x, p.y]);
       pts.splice(2, 0, [x, lane]);
     } else pts.unshift([turn, lane]);
-    const back = smooth([at([turn, lane]), at([stand, lane])], 1);
+    const inn = smooth(pts.map(at), round);
+    const back = astern ? inn : smooth([at([turn, lane]), at([stand, lane])], 1);
     const truck: Truck = {
-      id: v.id, kind: v.kind, color: tint(sim.company(v.owner).color), stage: from ? 'inn' : 'dock', s: from ? 0 : back.length, tail: this.tail(v.kind), wait: 0,
-      loads: (this.host(v.leg[1]) === lot.place.id) === (v.phase === 'toPickup' || v.phase === 'loading'), inn: smooth(pts.map(at), round), back, out: null, join: 0,
+      id: v.id, kind: v.kind, color: tint(sim.company(v.owner).color), stage: there ? 'dock' : 'inn', s: there ? back.length : 0, tail: this.tail(v.kind), wait: 0,
+      loads: (this.host(v.leg[1]) === lot.place.id) === (v.phase === 'toPickup' || v.phase === 'loading'), inn, astern, back, out: null, join: 0,
     };
     slot.truck = truck;
     this.docks.set(v.id, { lot, slot, truck });
@@ -153,16 +168,20 @@ export class Lots {
 
   /** Spóźniony pojazd dojechał pod bramę, choć w symulacji już stąd ruszył. */
   visit = (sim: Sim, v: Vehicle, place: string, at: Pose): boolean => {
+    const gate = this.gates.get(place);
+    if (gate) return gate.shown && !gate.moving && gate.enter(sim, v, at);
     const lot = this.lots.get(place);
     return !!lot?.shown && !lot.moving && this.enter(sim, lot, v, at);
   };
+
+  hold = (id: number, path: Path, s: number, place: string): void => void this.queue.set(id, { path, s, place });
 
   known = (place: string): boolean => this.lots.has(place);
   /** Lokal w centrum handlowym przyjmuje towar na placu całego centrum. */
   host = (place: string): string => this.hosts.get(place) ?? place;
 
   /** Czy punkt ma teraz na ekranie plac, na który można wjechać. */
-  open = (place: string): boolean => !!this.lots.get(place)?.shown;
+  open = (place: string): boolean => !!(this.gates.get(place) ?? this.lots.get(place))?.shown;
 
   /** `coming` to pojazdy, które według symulacji są w danym punkcie albo zaraz do niego dojadą. */
   update(dt: number, rush: number, sim: Sim, view: View, coming: Map<string, Vehicle[]>, alive: Map<number, Vehicle>): void {
@@ -193,23 +212,25 @@ export class Lots {
         for (const v of list) if (v.phase === 'loading' || v.phase === 'unloading') this.enter(sim, lot, v, null);
       }
       if (!dt) continue;
-      this.line(dt * (1 + rush), sim, lot, list.filter((v) => !this.docks.has(v.id)));
+      this.line(dt * (1 + rush), sim, p.id, list.filter((v) => !this.docks.has(v.id)));
       for (const s of lot.slots) if (s.truck) this.move(dt, rush, sim, lot, s, s.truck, alive.get(s.truck.id));
     }
   }
 
   /** Kolejka na drodze: pierwszy skręca w bramę, gdy na placu jest miejsce, reszta staje za nim. */
-  private line(dt: number, sim: Sim, lot: Lot, list: Vehicle[]): void {
+  line(dt: number, sim: Sim, place: string, list: Vehicle[]): void {
     const at = (v: Vehicle) => this.queue.get(v.id)?.s ?? v.s;
     let room = NEAR;
     list.sort((a, b) => sim.path(a).length - at(a) - sim.path(b).length + at(b)).forEach((v, i) => {
       const path = sim.path(v);
       const limit = Math.max(0, path.length - room);
       const was = this.queue.get(v.id);
-      const s = Math.min(v.s, limit, was?.path === path ? was.s + 14 * dt : Infinity);
+      const old = was?.path === path ? was.s : null;
+      // gdy ktoś stanie na początku kolejki, pozostali się nie cofają
+      const s = old === null ? Math.min(v.s, limit) : Math.max(old, Math.min(v.s, limit, old + 14 * dt));
       room += this.tail(v.kind) * 2 + 2.5;
-      if (!i && s > limit - 0.5 && !lot.moving && this.enter(sim, lot, v, path.at(s))) return;
-      if (s < v.s) this.queue.set(v.id, { path, s, place: lot.place.id });
+      if (!i && s > limit - 0.5 && this.visit(sim, v, place, path.at(s))) return;
+      if (s < v.s) this.queue.set(v.id, { path, s, place });
       else this.queue.delete(v.id);
     });
   }
@@ -233,6 +254,10 @@ export class Lots {
     } else if (t.stage === 'back') {
       t.s -= Math.max(0.8, Math.min(BACK, t.s * 1.2, (t.back.length - t.s) * 1.5 + 0.9)) * step;
       if (t.s > 0) return;
+      if (t.astern) {
+        this.leave(slot);
+        return this.chase.turn(sim, v, t.back.at(0));
+      }
       [t.stage, t.s] = ['out', 0];
       this.plan(sim, lot, slot, t, v);
     } else {

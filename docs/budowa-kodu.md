@@ -10,12 +10,15 @@ Vite i TypeScript bez frameworka. Mapa to własny renderer WebGL 2, wnętrza to 
 | `game/src/sim/sim.ts` | stan gry, produkcja, sprzedaż, pojazdy, zapis |
 | `game/src/sim/projects.ts` | formy, jakość i dodatki projektów oraz co z nich wynika |
 | `game/src/sim/trouble.ts` | co w punkcie nie działa, pełnymi zdaniami |
+| `game/src/sim/tutorial.ts` | kroki samouczka i to, kiedy są zaliczone |
 | `game/src/sim/room.ts` | wyposażenie i układ wnętrz oraz co z nich wynika |
 | `game/src/sim/trains.ts`, `trade.ts`, `rivals.ts` | ogólne pociągi, handel zagraniczny, decyzje konkurentów |
 | `game/src/view/scene.ts`, `gl.ts`, `town.ts` | co i w jakiej kolejności narysować na mapie, rosnące miasta |
 | `game/src/view/ambient.ts`, `fleet.ts`, `flight.ts`, `farm.ts` | ruch uliczny, przechodnie, statki, pojazdy firm, samolot, praca na polach |
-| `game/src/view/cranes.ts`, `freight.ts` | przeładunek: suwnice w porcie; ciężarówki pod rampami, tragarze i wózki w porcie, na lotnisku i stacjach |
-| `game/src/view/lanes.ts`, `lots.ts`, `chase.ts` | place przed zakładami i sklepami: które działki mają wjazd, manewry ciężarówek i kolejka przed bramą, doganianie pozycji z symulacji po wyjeździe |
+| `game/src/view/cranes.ts`, `freight.ts` | przeładunek: suwnice w porcie; hangary w barwach firm, ciężarówki pod rampami, tragarze i wózki w porcie, na lotnisku i stacjach |
+| `game/src/view/approach.ts` | łączy place portu, lotniska i stacji z prawdziwą drogą przed bramą |
+| `game/src/view/lanes.ts`, `lots.ts`, `chase.ts` | place przed zakładami i sklepami: które działki mają wjazd, manewry ciężarówek i kolejka przed bramą, doganianie pozycji z symulacji po wyjeździe i zawracanie |
+| `game/src/view/passage.ts`, `game/src/ui/mall.ts` | pasaż centrum handlowego |
 | `game/src/view/inside.ts`, `yard.ts`, `pasture.ts`, `lift.ts`, `crowd.ts`, `shelves.ts`, `art.ts` | wnętrza i farma z bliska: [wnetrza.md](wnetrza.md) |
 | `game/src/ui/` | pasek, panele, okna firmy, formularz założenia, mała mapa; `projects.ts` to okno „Projekty” |
 | `game/tests/` | testy zasad gry, wnętrz i generatora; `chains.test.ts` wozi każdy towar na każdą półkę |
@@ -27,6 +30,6 @@ Vite i TypeScript bez frameworka. Mapa to własny renderer WebGL 2, wnętrza to 
 
 ## Zapis
 
-- Stan jest w `localStorage` jako JSON, z polem `version`. Obecnie wersja 14.
+- Stan jest w `localStorage` jako JSON, z polem `version`. Obecnie wersja 16.
 - Zmiana kształtu stanu: podnieś wersję i dopisz przejście ze starszych w `upgradeSave` (`sim.ts`) razem z testem.
 - W zapisie jest numer świata i układu (`world`, `layout`), a nie mapa, więc mapa musi dać się odtworzyć bez zmian.

@@ -4,6 +4,7 @@ import {
   type Product, type Retail, type Trade, type VehicleKind,
 } from '../sim/config';
 import { baseOf, designDays, formIcon, isDesigned, type Designed, type Draft } from '../sim/projects';
+import { LESSONS, lesson } from '../sim/tutorial';
 import { GOALS, ME, total, type Notice, type Haul, type Sim, type Vehicle } from '../sim/sim';
 import type { Thumbs } from '../view/assets';
 import type { MapCamera } from '../view/camera';
@@ -181,6 +182,7 @@ export class Hud {
       case 'site': this.target = this.cargo = ''; this.choice = null; return this.on.select({ kind: 'site', id: a });
       case 'city': this.choice = null; return this.on.select({ kind: 'city', id: Number(a) });
       case 'vehicle': this.choice = null; return this.on.select({ kind: 'vehicle', id: Number(a) });
+      case 'endLesson': sim.state.lesson = null; this.goalKey = ''; break;
       case 'show': {
         const id = this.find(a as SiteType);
         return id ? this.act('site', id) : this.toast({ text: 'Wszystkie takie punkty są już zajęte. Możesz odkupić punkt od konkurencji.', tone: 'info' });
@@ -915,9 +917,19 @@ export class Hud {
   private goalKey = '';
   private renderGoals(): void {
     const { goals } = this.sim.state;
-    const key = goals.join();
+    const now = lesson(this.sim);
+    const step = this.sim.state.lesson;
+    const at = now?.where?.(this.sim);
+    const key = `${step}|${at ?? ''}|${goals.join()}`;
     if (key === this.goalKey && $('goals').innerHTML) return;
     this.goalKey = key;
+    $('goals').classList.toggle('lesson', step !== null);
+    if (step !== null) {
+      $('goals').innerHTML = now
+        ? `<h2>${now.title} <small>${step + 1} z ${LESSONS.length}</small></h2><p>${now.text}</p><div class="links">${at ? `<button class="link" data-do="site" data-a="${at}">Pokaż na mapie</button>` : ''}<button class="link" data-do="endLesson">Zakończ samouczek</button></div>`
+        : `<h2>Samouczek ukończony</h2><p>Pieniądze zostają, więc możesz grać dalej bez limitu. Spróbuj piekarni, fabryk, wagonów i zamówień z zagranicy.</p><button class="go" data-do="endLesson">Gram dalej</button>`;
+      return;
+    }
     const next = GOALS.find((g) => !goals.includes(g.id));
     $('goals').innerHTML = next
       ? `<h2>Cel <small>${goals.length + 1} z ${GOALS.length}</small></h2><p>${next.text}${next.reward ? `<small>nagroda ${zl(next.reward)}</small>` : ''}</p>${next.show ? `<button class="link" data-do="show" data-a="${next.show}">Pokaż na mapie</button>` : ''}`

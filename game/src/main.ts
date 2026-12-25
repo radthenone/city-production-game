@@ -206,7 +206,7 @@ async function start(): Promise<void> {
     $('coverText').textContent = 'Układam nowy świat';
     cover.classList.remove('off');
     await new Promise((r) => setTimeout(r, 350));
-    found(seed, { name, color, logo, rivals: sim.state.companies.length - 1, difficulty: sim.state.difficulty, rich: sim.me.money === TEST_MONEY });
+    found(seed, { name, color, logo, rivals: sim.state.companies.length - 1, difficulty: sim.state.difficulty, rich: sim.me.money === TEST_MONEY && sim.state.lesson === null, lesson: sim.state.lesson !== null });
     await nextFrame();
     cover.classList.add('off');
   };

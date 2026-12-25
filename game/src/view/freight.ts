@@ -9,14 +9,18 @@ import { hash } from '../world/rng';
 import { TILE, type Path, type Pose } from '../world/route';
 import type { View } from './ambient';
 import type { Atlas, Sheet } from './assets';
-import { Chase } from './chase';
+import { approach, enter, leave, type Approach } from './approach';
+import { Chase, JOIN, NEAR } from './chase';
 import { onSite, smooth, type Point } from './flight';
 import { Lots } from './lots';
 import { px, py, tint, type List, type Scene, type Tint } from './scene';
 
+const ROAD = 12; // m/s na drodze przed bramą
+const CLEAR = 26; // po tylu metrach wyjeżdżający jest już na swoim pasie i nie blokuje wjazdu
+const FREE = tint('#a4a79d'); // hangar, którego nikt teraz nie zajmuje
 const TRAILER = 7.6; // od środka ciągnika do środka naczepy
-const SPEED = 9; // m/s na placu
-const BACK = 3.4;
+const SPEED = 11; // m/s na placu
+const BACK = 4.4;
 const WALK = 1.7;
 const CREW = 12; // klatek na kierunek w arkuszu `crew`
 /** Obce firmy przewozowe. */
@@ -25,9 +29,9 @@ const PARCELS = ['#a63a2c', '#2f5f8f', '#d0872f', '#3f7a5a', '#8a5a9a'].map(tint
 
 type Kind = 'port' | 'airport' | 'station';
 interface Bay {
-  inn: Path; // z drogi, wzdłuż rampy, za swoje stanowisko
-  back: Path; // od rampy do końca `inn`; ciężarówka jedzie nią tyłem
-  out: Path; // od rampy na drogę
+  back: Path; // od rampy na koniec wjazdu; ciężarówka jedzie nią tyłem
+  /** Firma, która zajmuje hangar, dopóki ma tu towar. */
+  firm: number | null;
   truck: Truck | null;
   x: number;
 }
@@ -37,6 +41,10 @@ interface Truck {
   kind: Vehicle['kind'];
   color: Tint;
   stage: 'inn' | 'back' | 'dock' | 'out';
+  inn: Path; // z drogi, wzdłuż rampy, za swoje stanowisko
+  gate: number; // tyle metrów wjazdu to jeszcze droga przed bramą
+  out: Path | null; // od rampy na drogę; znana dopiero przy odjeździe
+  turn: number; // tyle metrów przed końcem wyjazdu ciężarówka opuszcza plac
   s: number;
   tail: number; // od środka pojazdu do tylnych drzwi
   wait: number;
@@ -64,19 +72,19 @@ function plan(kind: Kind, turn: 0 | 1): Plan {
   if (kind === 'port')
     return {
       tail: 36.6, ramp: 41.2, high: 1.1, bays: turn ? [38.6, 43.2, 47.8, 52.4] : [34, 38.6, 43.2, 47.8, 52.4], round: 5, crowd: 3, kinds: ['semi', 'truck_big', 'semi', 'truck_mid'],
-      inn: (x) => [[66, 31.5], [57.2, 31.5], [57.2, 17.8], [x - 14, 17.8]], over: (x) => [[x, 17.8], [x - 14, 17.8]], out: (x) => [[x, 16.2], [59, 16.2], [59, 28.5], [66, 28.5]],
+      inn: (x) => [[60, 31.5], [56, 31.5], [56, 18.4], [x - 14, 18.4]], over: (x) => [[x, 18.4], [x - 14, 18.4]], out: (x) => [[x, 15.4], [59.4, 15.4], [59.4, 28.5], [60, 28.5]],
     };
   if (kind === 'airport')
     return {
-      tail: 69.1, ramp: 73.8, high: 1.1, bays: [50.5, 55, 59.5], round: 5, crowd: 2, kinds: ['truck_big', 'semi', 'van', 'truck_mid'],
-      inn: (x) => [[150, 67.8], [139.8, 67.8], [139.8, 81.8], [70, 81.8], [70, 49.5], [x - 14, 49.5]], over: (x) => [[x, 49.5], [x - 14, 49.5]],
-      out: (x) => [[x, 47.6], [74, 47.6], [74, 78.6], [136.2, 78.6], [136.2, 64.2], [150, 64.2]],
+      tail: 69.1, ramp: 73.8, high: 1.1, bays: [46, 50.5, 55, 59.5], round: 5, crowd: 2, kinds: ['truck_big', 'semi', 'van', 'truck_mid'],
+      inn: (x) => [[144, 67.8], [139.8, 67.8], [139.8, 81.8], [70, 81.8], [70, 49.5], [x - 14, 49.5]], over: (x) => [[x, 49.5], [x - 14, 49.5]],
+      out: (x) => [[x, 47.6], [74, 47.6], [74, 78.6], [136.2, 78.6], [136.2, 64.2], [144, 64.2]],
     };
   const gate = turn ? 18 : 30;
   const left = (x: number) => x < 30;
   return {
     tail: 18.8, ramp: 24.4, high: 1, bays: turn ? [31.5, 35, 38.5] : [23, 27, 31.5, 35, 38.5], round: 3.5, crowd: 2, kinds: ['truck_mid', 'van', 'truck_big', 'truck_small'],
-    inn: (x) => [[gate - 1.8, -6], [gate - 1.8, 4.6], [left(x) ? x - 7.6 : x + 7.6, 4.6]], over: (x) => [[x, 4.6], [left(x) ? x - 7.6 : x + 7.6, 4.6]], out: (x) => [[x, 2.6], [gate + 1.8 + (x < gate + 4 && x > gate ? -1 : 0), 2.6], [gate + 1.8, -6]],
+    inn: (x) => [[gate - 1.8, 0], [gate - 1.8, 4.6], [left(x) ? x - 7.6 : x + 7.6, 4.6]], over: (x) => [[x, 4.6], [left(x) ? x - 7.6 : x + 7.6, 4.6]], out: (x) => [[x, 2.6], [gate + 1.8 + (x < gate + 4 && x > gate ? -1 : 0), 2.6], [gate + 1.8, 0]],
   };
 }
 
@@ -87,14 +95,39 @@ class Yard {
   readonly key: number;
   shown = false;
   next = 0;
+  /** Skąd i dokąd jeżdżą ciężarówki obcych firm. */
+  private readonly road: Approach;
 
-  constructor(readonly kind: Kind, readonly place: Place) {
+  constructor(readonly kind: Kind, readonly place: Place, map: MapData) {
+    this.road = approach(map, place);
     this.at = onSite(place);
     this.plan = plan(kind, place.turn);
     const { round, tail } = this.plan;
-    const way = (pts: Point[]) => smooth(pts.map(this.at), round);
-    this.bays = this.plan.bays.map((x) => ({ x, truck: null, inn: way(this.plan.inn(x)), back: way([[x, tail], ...this.plan.over(x)]), out: way([[x, tail], ...this.plan.out(x)]) }));
+    this.bays = this.plan.bays.map((x) => ({ x, truck: null, firm: null, back: smooth([[x, tail] as Point, ...this.plan.over(x)].map(this.at), round) }));
     this.key = place.x + place.w + place.y + place.d;
+  }
+
+  /** Wjazd na stanowisko z drogi `road`; bez niej z głównej drogi od strony miasta. */
+  way(bay: Bay, road: Point[] = this.road.inn): Pick<Truck, 'inn' | 'gate'> {
+    const pts = this.plan.inn(bay.x).map(this.at);
+    const inn = smooth(enter(road, pts), this.plan.round);
+    return { inn, gate: Math.max(0, inn.length - smooth(pts, this.plan.round).length - 3) };
+  }
+
+  /** Wyjazd ze stanowiska prosto w stronę, w którą prowadzi `road`. */
+  exit(bay: Bay, road: Point[] = this.road.out): Pick<Truck, 'out' | 'turn'> {
+    const pts = ([[bay.x, this.plan.tail], ...this.plan.out(bay.x)] as Point[]).map(this.at);
+    const out = smooth(leave(pts, road), this.plan.round);
+    return { out, turn: Math.max(0, out.length - smooth(pts, this.plan.round).length) };
+  }
+
+  /** Róg obrazka hangaru w polach i głębokość: hangar jest za wszystkim, co stoi przed jego bramą. */
+  shed(x: number): { x: number; y: number; key: number } {
+    const front = { port: 41, airport: 73.6, station: 19.2 }[this.kind];
+    const [a, b] = this.at([x - 6, front + 8]);
+    const [c, d] = this.at([x + 6, front - 4]);
+    const [e, f] = this.at([x, front + (this.kind === 'station' ? 0.4 : 6)]);
+    return { x: Math.min(a, c) / TILE, y: Math.min(b, d) / TILE, key: this.lift(e, f) + (e + f) / TILE };
   }
 
   /** Na placu wszystko leży nad obrazkiem budynku, a między sobą według odległości od patrzącego. */
@@ -112,9 +145,14 @@ class Yard {
     return this.key + 0.01 + (d - p.x - p.y) * 0.01 - d - z * 0.01;
   }
 
+  /** Ktoś właśnie dojeżdża drogą do bramy, więc nikt przed niego nie wjedzie. */
+  get coming(): boolean {
+    return this.bays.some(({ truck: t }) => t?.stage === 'inn' && t.s < t.gate + 12);
+  }
+
   /** Jeden manewr naraz, żeby ciężarówki na siebie nie wjeżdżały. */
   get moving(): boolean {
-    return this.bays.some(({ truck: t, inn, out }) => t && (t.stage === 'back' || (t.stage === 'inn' && t.s > 0 && inn.length > 0) || (t.stage === 'out' && t.s < out.length * 0.7)));
+    return this.bays.some(({ truck: t }) => t && (t.stage === 'back' || (t.stage === 'inn' && t.s >= t.gate) || (t.stage === 'out' && t.s < t.tail + CLEAR)));
   }
 }
 
@@ -127,10 +165,15 @@ export class Freight {
 
   constructor(map: MapData, private readonly atlas: Atlas, private readonly scene: Scene) {
     this.yards = [
-      ...map.places.filter((p) => p.type === 'port' || p.type === 'airport').map((p) => new Yard(p.type as Kind, p)),
-      ...map.stations.map((p) => new Yard('station', p)),
+      ...map.places.filter((p) => p.type === 'port' || p.type === 'airport').map((p) => new Yard(p.type as Kind, p, map)),
+      ...map.stations.map((p) => new Yard('station', p, map)),
     ];
     this.lots = new Lots(map, atlas, scene, this.chase);
+    for (const yard of this.yards) if (yard.kind !== 'station') this.lots.gates.set(yard.place.id, {
+      get shown() { return yard.shown; },
+      get moving() { return yard.moving; },
+      enter: (sim, v, at) => this.enter(sim, yard, v, at),
+    });
   }
 
   private docked(id: number): { yard: Yard; bay: Bay; truck: Truck } | null {
@@ -150,7 +193,7 @@ export class Freight {
   owns = (v: Vehicle): boolean => this.lots.has(v.id) || !!this.docked(v.id);
 
   private spot(bay: Bay, t: Truck, back = 0): Pose {
-    const path = t.stage === 'inn' ? bay.inn : t.stage === 'out' ? bay.out : bay.back;
+    const path = t.stage === 'inn' ? t.inn : t.stage === 'out' ? t.out! : bay.back;
     const p = path.at(t.s - back);
     return { x: p.x + t.dx, y: p.y + t.dy, heading: p.heading };
   }
@@ -161,25 +204,37 @@ export class Freight {
   }
 
   /** Firmy, które mają tu teraz sprawy: wagony na stacji, zlecenia w porcie i na lotnisku. */
-  private firms(sim: Sim, yard: Yard): Tint[] {
+  private firms(sim: Sim, yard: Yard): number[] {
     const s = sim.state;
     const ids = new Set<number>();
     if (yard.kind === 'station') for (const v of s.vehicles) { if (v.kind === 'wagon' && v.train < 0 && cityOf(sim, v) === yard.place.city) ids.add(v.owner); }
     else {
       for (const o of s.orders) if ((o.way === 'sea') === (yard.kind === 'port')) ids.add(o.owner);
-      for (const v of s.vehicles) if (v.owner !== ME && (v.from === yard.place.id || v.to === yard.place.id)) ids.add(v.owner);
+      for (const v of s.vehicles) if ((v.from === yard.place.id || v.to === yard.place.id)) ids.add(v.owner);
     }
-    return [...ids].map((i) => tint(sim.company(i).color));
+    return [...ids].sort((a, b) => Number(b === ME) - Number(a === ME));
   }
 
-  private hire(sim: Sim, yard: Yard): Truck {
-    const n = ++this.count;
+  /** Każda firma, która ma tu towar, dostaje hangar w swoim kolorze i trzyma go do końca zlecenia. */
+  private lease(sim: Sim, yard: Yard): void {
     const firms = this.firms(sim, yard);
+    for (const b of yard.bays) if (b.firm !== null && !firms.includes(b.firm) && !b.truck) b.firm = null;
+    for (const f of firms) {
+      if (yard.bays.some((b) => b.firm === f)) continue;
+      const free = yard.bays.filter((b) => b.firm === null);
+      const b = free.find((q) => !q.truck) ?? free[0] ?? (f === ME ? yard.bays[0] : undefined);
+      if (b) b.firm = f;
+    }
+  }
+
+  /** Obca ciężarówka; do zajętego hangaru przyjeżdża w kolorze jego firmy. */
+  private hire(sim: Sim, yard: Yard, bay: Bay): Truck {
+    const n = ++this.count;
     const h = hash(n, 3, 7);
     const { kinds } = yard.plan;
     const kind = kinds[Math.floor(hash(n, 5, 1) * kinds.length)]!;
-    const color = firms.length && h < 0.65 ? firms[Math.floor(hash(n, 9, 2) * firms.length)]! : HAULIERS[Math.floor(h * 97) % HAULIERS.length]!;
-    return { id: -1, kind, color, stage: 'inn', s: 0, tail: this.tail(kind), wait: 0, stay: 16 + 22 * hash(n, 4, 4), loads: hash(n, 8, 8) < 0.5, dx: 0, dy: 0 };
+    const color = bay.firm !== null ? tint(sim.company(bay.firm).color) : HAULIERS[Math.floor(h * 97) % HAULIERS.length]!;
+    return { id: -1, kind, color, stage: 'inn', ...yard.way(bay), out: null, turn: 0, s: 0, tail: this.tail(kind), wait: 0, stay: 16 + 22 * hash(n, 4, 4), loads: hash(n, 8, 8) < 0.5, dx: 0, dy: 0 };
   }
 
   /** `dt` to czas animacji, `rush` ile razy szybciej od niej biegnie gra. */
@@ -197,8 +252,8 @@ export class Freight {
         if (l) l.push(v);
         else coming.set(end, [v]);
       }
-      const id = v.phase === 'loading' || v.phase === 'unloading' ? v.leg[1] : '';
-      if (id !== 'port' && id !== 'airport') continue;
+      const id = v.leg[1];
+      if ((id !== 'port' && id !== 'airport') || (v.phase !== 'loading' && v.phase !== 'unloading' && sim.path(v).length - v.s > 90)) continue;
       const l = here.get(id);
       if (l) l.push(v);
       else here.set(id, [v]);
@@ -218,26 +273,35 @@ export class Freight {
         // gracz dopiero tu spojrzał: przy rampach już ktoś stoi
         yard.shown = true;
         yard.next = 5;
-        const free = [...yard.bays].sort((a, b) => hash(p.x, a.x, this.count) - hash(p.x, b.x, this.count));
+        this.lease(sim, yard);
+        const free = [...yard.bays].sort((a, b) => Number(a.firm !== null) - Number(b.firm !== null) || hash(p.x, a.x, this.count) - hash(p.x, b.x, this.count));
         for (const v of list) {
-          const b = free.pop();
-          if (b && !this.chase.has(v.id)) b.truck = this.adopt(sim, b, v, true);
+          if (this.chase.has(v.id) || (v.phase !== 'loading' && v.phase !== 'unloading')) continue;
+          const b = free.find((q) => q.firm === v.owner) ?? free[0];
+          if (!b) break;
+          free.splice(free.indexOf(b), 1);
+          b.truck = this.adopt(sim, yard, b, v, null);
         }
         for (let i = 0; i < yard.plan.crowd && free.length > 1; i++) {
           const b = free.pop()!;
-          const t = this.hire(sim, yard);
+          const t = this.hire(sim, yard, b);
           b.truck = { ...t, stage: 'dock', s: t.tail, wait: t.stay * hash(i, this.count, 6) };
         }
       }
       if (!dt) continue;
+      this.lease(sim, yard);
+      // pojazdy firm czekają w kolejce przed bramą, aż zwolni się hangar
+      const queue = list.filter((q) => !this.docked(q.id) && !this.chase.has(q.id));
+      if (yard.kind !== 'station') this.lots.line(dt * (1 + rush), sim, p.id, queue);
       const free = yard.bays.filter((b) => !b.truck);
-      if (free.length && !yard.moving) {
-        const v = list.find((q) => !this.docked(q.id) && !this.chase.has(q.id));
-        const b = free[Math.floor(hash(this.count, p.x, 9) * free.length)]!;
-        if (v) b.truck = this.adopt(sim, b, v, false);
-        else if ((yard.next -= dt) < 0 && free.length > 1 && yard.bays.filter((q) => q.truck?.id === -1).length < yard.plan.crowd) {
+      if (!queue.length && free.length > 1 && !yard.moving && !yard.coming) {
+        if ((yard.next -= dt) < 0 && yard.bays.filter((q) => q.truck?.id === -1).length < yard.plan.crowd) {
           yard.next = 4 + 9 * hash(this.count, p.y, 2);
-          b.truck = this.hire(sim, yard);
+          // najpierw tam, gdzie jakaś firma czeka na towar
+          const hot = free.filter((q) => q.firm !== null);
+          const from = hot.length && hash(this.count, 6, p.x) < 0.75 ? hot : free;
+          const b = from[Math.floor(hash(this.count, p.x, 9) * from.length)]!;
+          b.truck = this.hire(sim, yard, b);
         }
       }
       for (const b of yard.bays) if (b.truck) this.move(dt, rush, sim, yard, b, b.truck, alive);
@@ -246,11 +310,25 @@ export class Freight {
     if (dt) this.chase.update(dt, rush, sim, alive, this.lots);
   }
 
-  private adopt(sim: Sim, bay: Bay, v: Vehicle, there: boolean): Truck {
+  /** Pojazd firmy skręca z drogi na plac: najchętniej do hangaru w swoim kolorze. */
+  private enter(sim: Sim, yard: Yard, v: Vehicle, at: Pose): boolean {
+    if (yard.coming) return false;
+    const free = yard.bays.filter((b) => !b.truck);
+    const b = free.find((q) => q.firm === v.owner) ?? free.find((q) => q.firm === null) ?? free[0];
+    if (!b) return false;
+    b.truck = this.adopt(sim, yard, b, v, at);
+    return true;
+  }
+
+  /** `at` to miejsce na drodze, z którego skręca; bez niego pojazd już stoi. */
+  private adopt(sim: Sim, yard: Yard, bay: Bay, v: Vehicle, from: Pose | null): Truck {
     const tail = this.tail(v.kind);
-    const from = sim.pose(v);
-    const start = bay.inn.at(0);
-    return { id: v.id, kind: v.kind, color: tint(sim.company(v.owner).color), stage: there ? 'dock' : 'inn', s: there ? tail : 0, tail, wait: 0, stay: 7, loads: v.phase === 'loading', dx: there ? 0 : from.x - start.x, dy: there ? 0 : from.y - start.y };
+    const path = sim.path(v);
+    const at = from ?? path.at(path.length - NEAR);
+    const there = !from;
+    const behind: Point = [at.x - Math.cos(at.heading) * 14, at.y - Math.sin(at.heading) * 14];
+    const { inn, gate } = yard.way(bay, [behind, [at.x, at.y]]);
+    return { id: v.id, kind: v.kind, color: tint(sim.company(v.owner).color), stage: there ? 'dock' : 'inn', inn, gate, out: null, turn: 0, s: there ? tail : 14, tail, wait: 0, stay: 4, loads: (v.leg[1] === yard.place.id) === (v.phase === 'loading' || v.phase === 'toPickup'), dx: 0, dy: 0 };
   }
 
   private move(dt: number, rush: number, sim: Sim, yard: Yard, bay: Bay, t: Truck, alive: Map<number, Vehicle>): void {
@@ -261,9 +339,14 @@ export class Freight {
     // przy szybszej grze plac też działa żwawiej
     const pace = v ? 1 + rush * 0.25 : 1;
     if (t.stage === 'inn') {
-      const left = bay.inn.length - t.s;
-      t.s += Math.max(1.6, Math.min(SPEED, left * 0.9)) * pace * dt;
-      if (t.s >= bay.inn.length) [t.stage, t.s] = ['back', bay.back.length];
+      const { gate, inn } = t;
+      const fast = t.s < gate ? Math.min(ROAD, SPEED * 0.7 + (gate - t.s) * 0.4) : SPEED;
+      const was = t.s;
+      const taken = was < gate && yard.moving;
+      t.s += Math.max(1.6, Math.min(fast, (inn.length - t.s) * 0.9)) * pace * dt;
+      // przed bramą czeka, aż na placu skończy się manewr
+      if (taken && t.s >= gate) t.s = was;
+      if (t.s >= inn.length) [t.stage, t.s] = ['back', bay.back.length];
     } else if (t.stage === 'back') {
       t.s -= Math.max(0.6, Math.min(BACK, (t.s - t.tail) * 0.9 + 0.3)) * pace * dt;
       if (t.s <= t.tail) [t.stage, t.s, t.wait] = ['dock', t.tail, 0];
@@ -272,14 +355,21 @@ export class Freight {
       const id = yard.place.id;
       const busy = v && (v.phase === 'loading' || v.phase === 'unloading') && v.leg[1] === id;
       if (busy) t.loads = v.phase === 'loading';
-      if (t.wait > t.stay && !busy && !yard.moving) t.stage = 'out';
+      if (t.wait > t.stay && !busy && !yard.moving) {
+        t.stage = 'out';
+        const path = v && sim.path(v);
+        // własna ciężarówka od razu skręca na swoją trasę
+        const own = path && v.leg[0] === id && path.length > 14;
+        Object.assign(t, yard.exit(bay, own ? [0, JOIN].map((q) => [path.at(q).x, path.at(q).y] as Point) : undefined));
+      }
     } else {
-      t.s += Math.min(SPEED, 1.5 + (t.s - t.tail) * 0.8) * pace * dt;
-      if (t.s < bay.out.length) return;
+      const out = t.out!;
+      t.s += Math.min(t.s > out.length - t.turn ? ROAD : SPEED, 1.5 + (t.s - t.tail) * 0.8) * pace * dt;
+      if (t.s < out.length) return;
       bay.truck = null;
       if (!v) return;
-      // stoi już u celu albo jest w drodze: rysunek dogania go od początku trasy
-      this.chase.add(sim, v, this.spot(bay, t));
+      // stoi już u celu albo jest w drodze: rysunek dogania go od miejsca, w którym włączył się w ruch
+      this.chase.add(sim, v, this.spot(bay, t), sim.path(v).length > 14 ? JOIN : 0);
     }
   }
 
@@ -291,11 +381,16 @@ export class Freight {
       const put = (sheet: Sheet | undefined, x: number, y: number, heading: number, color: Tint | null, z = 0, alpha = 1, index?: number) => {
         if (sheet) this.scene.frame(sheet, list, x, y, heading, 1, index, yard.lift(x, y, z), color, z, alpha);
       };
+      const sprite = `${yard.kind === 'station' ? 'gatebay' : 'dockbay'}_${yard.place.turn}`;
+      for (const bay of yard.bays) {
+        const shed = yard.shed(bay.x);
+        this.scene.sprite(list, sprite, shed.x, shed.y, shed.key, 1, bay.firm === null ? FREE : tint(sim.company(bay.firm).color));
+      }
       for (const bay of yard.bays) {
         const t = bay.truck;
         if (!t) continue;
         // obcy pojawiają się i znikają na drodze przed bramą
-        const alpha = t.id >= 0 ? 1 : t.stage === 'inn' ? Math.min(1, t.s / 6) : t.stage === 'out' ? Math.min(1, (bay.out.length - t.s) / 6) : 1;
+        const alpha = t.id >= 0 ? 1 : t.stage === 'inn' ? Math.min(1, t.s / 14) : t.stage === 'out' ? Math.min(1, (t.out!.length - t.s) / 14) : 1;
         const p = this.spot(bay, t);
         put(sheets[t.kind === 'van' ? 'auto_van' : t.kind], p.x, p.y, p.heading, t.color, 0, alpha);
         if (t.kind === 'semi') {

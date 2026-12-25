@@ -2,9 +2,10 @@
 // Wszystko wynika z rozkładu statków, więc po wczytaniu zapisu wygląda tak samo. Położenia liczone jak na obrazku portu (works.py).
 import { SHIPS } from '../sim/config';
 import { shipPhase } from '../sim/trade';
-import type { Place } from '../world/gen';
+import type { MapData, Place } from '../world/gen';
 import { hash } from '../world/rng';
 import { TILE } from '../world/route';
+import { approach, enter, leave } from './approach';
 import type { Atlas } from './assets';
 import { onSite, smooth, type Point } from './flight';
 import { px, py, tint, type List, type Scene, type Tint } from './scene';
@@ -65,7 +66,7 @@ export class Cranes {
   private readonly key: number;
   private readonly visits = new Map<number, Visit>();
 
-  constructor(private readonly place: Place, private readonly scene: Scene, private readonly sheets: Atlas['sheets'], private readonly sprites: Atlas['sprites']) {
+  constructor(map: MapData, private readonly place: Place, private readonly scene: Scene, private readonly sheets: Atlas['sheets'], private readonly sprites: Atlas['sprites']) {
     this.at = onSite(place);
     const way = place.turn ? -1 : 1;
     this.side = -way;
@@ -73,9 +74,10 @@ export class Cranes {
     const [o, e] = [this.at([0, 0]), this.at([1, 0])];
     this.heading = Math.atan2(e[1] - o[1], e[0] - o[0]);
     this.key = place.x + place.w + place.y + place.d;
+    const road = approach(map, place);
     this.lanes = this.centers.map((x, j) => {
       const y = LANES[j]!;
-      const path = smooth(([[66, 31.5], [57.2, 31.5], [57.2, y], [3, y], [3, 12.8], [59, 12.8], [59, 28.5], [66, 28.5]] as Point[]).map(this.at), 4);
+      const path = smooth(leave(enter(road.inn, ([[60, 31.5], [57.2, 31.5], [57.2, y], [3, y], [3, 12.8], [59, 12.8], [59, 28.5], [60, 28.5]] as Point[]).map(this.at)), road.out), 4);
       const [mx, my] = this.at([x, y]);
       let stop = 0;
       for (let s = 0, best = Infinity; s < path.length * 0.6; s += 0.25) {
@@ -189,7 +191,7 @@ export class Cranes {
         const cab = v.own.has(box) ? box : HAULIERS[Math.floor(hash(v.trip, j, n) * HAULIERS.length)]!;
         const a = path.at(s);
         const b = path.at(s - TRAILER);
-        const alpha = Math.min(1, s / 5, (path.length - s) / 5);
+        const alpha = Math.min(1, s / 14, (path.length - s) / 14);
         this.inYard(list, semi, a.x, a.y, a.heading, 0, cab, 0, alpha);
         this.inYard(list, chassis, b.x, b.y, b.heading, 0, cab, 0, alpha);
         const loaded = n < 3 ? n < c || (n === c && u >= 0.68) : n > c || (n === c && u < 0.15);

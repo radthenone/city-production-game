@@ -133,6 +133,8 @@ export interface State {
   nextId: number;
   exportMod: Record<Product, number>;
   goals: string[];
+  /** Numer kroku samouczka; null = zwykła gra albo samouczek zakończony. */
+  lesson: number | null;
   news: News[];
   seed: number;
 }
@@ -156,6 +158,8 @@ export interface Founding {
   difficulty: Difficulty;
   /** Gra testowa: gracz zaczyna z ogromną gotówką, konkurenci ze zwykłą. */
   rich?: boolean;
+  /** Samouczek: prowadzi krok po kroku, a po nim gra toczy się dalej z tą samą gotówką. */
+  lesson?: boolean;
 }
 export const DEFAULT_FOUNDING: Founding = { name: 'Moja Firma', color: COLORS[0]!, logo: 'gwiazda', rivals: 4, difficulty: 'normal' };
 
@@ -174,7 +178,7 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
   const homes = map.cities.map((c) => c.id).sort((a, b) => map.cities[b]!.radius - map.cities[a]!.radius);
   const office = (city: number) => map.places.filter((p) => p.type === 'hq' && p.city === city)[1]!.id;
   const company = (id: number, name: string, color: string, logo: string, home: number, focus: Retail[] | null): Company => ({
-    id, name, color, logo, home, hq: home < 0 ? null : office(home), ai: focus ? { focus: [...focus], next: 1 + id * 2 } : null, money: focus ? cash : f.rich ? TEST_MONEY : START_MONEY, loan: 0,
+    id, name, color, logo, home, hq: home < 0 ? null : office(home), ai: focus ? { focus: [...focus], next: 1 + id * 2 } : null, money: focus ? cash : f.rich || f.lesson ? TEST_MONEY : START_MONEY, loan: 0,
     month: emptyLedger(), lastMonth: emptyLedger(), history: [], redMonths: 0, bankrupt: false, sold: { ...perRetail(() => 0), export: 0 }, designs: firstDesigns(), boxes: 0, yard: { port: {}, airport: {} }, deals: 0,
   });
   const first = Math.floor(map.seed % RIVALS.length);
@@ -192,7 +196,7 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
     version: 17, world: map.seed, layout: map.layout, day: 0, difficulty: f.difficulty, companies,
     cities: map.cities.map((c) => ({ population: CITIES[c.kind].population, coming: 0, local: perRetail((p) => RETAIL[p].ref), served: perRetail(() => 0) })),
     sites, vehicles: [], trains: [], ads: [], orders: [], abroad: {}, nextId: 1, exportMod: Object.fromEntries(PRODUCT_IDS.map((p) => [p, 1])) as Record<Product, number>,
-    goals: [], news: [], seed: map.seed ^ 0x5bd1e995,
+    goals: f.rich || f.lesson ? ['worth'] : [], lesson: f.lesson ? 0 : null, news: [], seed: map.seed ^ 0x5bd1e995,
   };
 }
 
@@ -288,7 +292,7 @@ export function upgradeSave(s: State): State {
   for (const st of Object.values(s.sites)) for (const [list, blank] of [[st.lines, 0], [st.sown, 0], [st.runs, 0], [st.models, '']] as [(number | string)[], number | string][]) {
     while (list.length < UNITS) list.push(blank);
   }
-  return Object.assign(s, { version: 17, layout: s.layout ?? 1 });
+  return Object.assign(s, { version: 17, layout: s.layout ?? 1, lesson: s.lesson ?? null });
 }
 
 export interface Goal {

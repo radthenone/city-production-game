@@ -478,12 +478,8 @@ def station(g, k):
         g.beam((x, 21.6, 1), (x, 21.6, 4.6), 0.22, post)
     g.quad([(1.5, 19.8, 4.9), (18, 19.8, 4.9), (18, 21.6, 4.5), (1.5, 21.6, 4.5)], roof)
     g.quad([(18, 23.4, 4.9), (1.5, 23.4, 4.9), (1.5, 21.6, 4.5), (18, 21.6, 4.5)], roof)
-    rubber = mat("flat", "#23272a", 0.8)
     for x in (21, 25, 29.3, 33.2, 36.8, 40.3):  # stanowiska przy rampie
         g.rect(x - 0.08, 8.5, x + 0.08, 19, 0.05, white)
-    for x in (23, 27, 31.5, 35, 38.5):
-        for s in (-1.1, 0.8):
-            g.box(x + s, 19.02, 0.45, x + s + 0.3, 19.2, 0.95, rubber)
     for x, y in ((20.3, 22), (30, 22.4), (45.2, 22.2)):
         g.model(g.r.choice(["timber-crate", "freight-crate-and-sack", "material-pallet"]), x, y, g.r.uniform(0, 60), 1, 1.0)
     for x, y in ((2, 2), (6, 1.8), (13, 2), (16.6, 8)):
@@ -520,23 +516,71 @@ def port(g, k):
                 g.box(bx, y, z * 2.6, bx + 6, y + 2.45, z * 2.6 + 2.55, mat("seam", r.choice(PAINTS), 0.3))
             for z in range(1 if bx > 10 else r.choice([1, 2, 2, 3])):
                 g.box(bx + 6.15, y, z * 2.6, bx + 12.15, y + 2.45, z * 2.6 + 2.55, mat("seam", r.choice(PAINTS), 0.3))
-    hall(g, (31, 41, 57, 47.6), 6.4, mat("seam", "#8fa3ad", 0.6), None, "gable", doors=False)
+    if g.turn:  # z tej strony pierwszy hangar stoi za biurowcem, więc jest częścią obrazka
+        dock(g, 34, 41)
     g.box(31, 37, 0, 57, 41, 1.1, mat("concrete", "#b5b1a6", 3.0, 3.0))  # rampa
-    door, fr, rubber = mat("seam", "#d5dadc", 0.35), mat("flat", "#3a4046", 0.5), mat("flat", "#23272a", 0.8)
-    for x in (34, 38.6, 43.2, 47.8, 52.4):
-        g.box(x - 1.6, 40.86, 1.1, x + 1.6, 41, 4.6, fr)
-        g.box(x - 1.4, 40.8, 1.1, x + 1.4, 41, 4.4, mat("flat", "#20262a", 0.9))
-        g.box(x - 1.4, 40.74, 3.7, x + 1.4, 40.82, 4.4, door)
-        g.box(x - 1.8, 40.2, 4.7, x + 1.8, 41, 4.9, mat("flat", "#c9a13a", 0.5))
-        for s in (-2.25, 2.25):
-            g.rect(x + s - 0.08, 25, x + s + 0.08, 37, 0.05, white)
-        for s in (-1.1, 0.8):
-            g.box(x + s, 36.85, 0.5, x + s + 0.3, 37, 1.05, rubber)
+    for x in range(6):  # stanowiska
+        g.rect(31.62 + x * 4.6, 25, 31.78 + x * 4.6, 37, 0.05, white)
     o = (4, 38, 18, 46.6)
     walls(g, o, 0, lambda W: W.ribbon(0, 3.4, 3, mat("plaster", "#e4e0d6"), mat("flat", "#3a4046", 0.5), mat("glass", "#26343f", 1)))
     flat_roof(g, o, 10.2, mat("plaster", "#e4e0d6"), 0.7)
     rooftop(g, o, 10.2, 1)
     parking(g, 19, 38, 29, 44, 0.7)
+
+
+KEY = "#e000e0"  # gra maluje to na kolor firmy, która zajmuje hangar
+
+
+def dock(g, x, y, w=4.5, d=6.6):
+    """Hangar z jedną bramą: przód w `y`, przed nim rampa (`y` - 4) i stanowisko ciężarówki."""
+    paint, shell, fr = mat("seam", KEY, 0.45), mat("seam", "#b9c3c7", 0.5), mat("flat", "#3a4046", 0.5)
+    dark, door, white, rubber = mat("flat", "#1b2023", 0.9), mat("seam", "#d5dadc", 0.35), mat("flat", "#f6f3ea", 0.6), mat("flat", "#23272a", 0.8)
+    b = (x - w / 2 + 0.04, y, x + w / 2 - 0.04, y + d)
+    walls(g, b, 0, lambda W: W.quad(0, 0, W.w, 5.6, shell))
+    # dach łukowy z doświetleniem
+    n = 8
+    arc = [(x - math.cos(math.pi * i / n) * (w / 2 + 0.06), 5.5 + math.sin(math.pi * i / n) * 2.1) for i in range(n + 1)]
+    for i in range(n):
+        (x0, z0), (x1, z1) = arc[i], arc[i + 1]
+        m = mat("glass", "#8fb2c0", 1) if i == 5 else paint
+        g.quad([(x0, y - 0.45, z0), (x1, y - 0.45, z1), (x1, b[3] + 0.2, z1), (x0, b[3] + 0.2, z0)], m)
+        g.beam((x0, y - 0.45, z0), (x1, y - 0.45, z1), 0.26, white)
+    for yy in (y - 0.02, b[3]):
+        g.quad([(x0, yy, z0) for x0, z0 in arc], paint)
+    g.box(b[0], y - 0.12, 4.7, b[2], y, 5.6, paint)
+    g.box(x - 1.35, y - 0.2, 4.86, x + 1.35, y - 0.12, 5.44, white)
+    # brama z daszkiem
+    g.box(x - 1.65, y - 0.14, 1.1, x + 1.65, y, 4.6, fr)
+    g.box(x - 1.45, y - 0.2, 1.1, x + 1.45, y - 0.1, 4.4, dark)
+    g.box(x - 1.45, y - 0.26, 3.8, x + 1.45, y - 0.18, 4.4, door)
+    # odboje i pas w kolorze firmy na stanowisku
+    for s in (-1.1, 0.8):
+        g.box(x + s, y - 4.15, 0.5, x + s + 0.3, y - 4, 1.05, rubber)
+    g.box(x - w / 2 + 0.1, y - 4.03, 0.62, x + w / 2 - 0.1, y - 3.98, 1.0, paint)
+    flat = mat("flat", KEY, 0.8)
+    for s in (-2.05, 1.65):
+        g.rect(x + s, y - 13, x + s + 0.4, y - 4.2, 0.055, flat)
+
+
+@item("prop")
+def dockbay(g, k):
+    """Hangar portu i lotniska; środek bramy w x = 6, przód w y = 4."""
+    dock(g, 6, 4)
+
+
+@item("prop")
+def gatebay(g, k):
+    """Bramka stanowiska na stacji: środek w x = 6, krawędź peronu w y = 4."""
+    paint, white, post = mat("flat", KEY, 0.5), mat("flat", "#f6f3ea", 0.6), mat("flat", "#4a5358", 0.5)
+    for s in (-1.62, 1.62):
+        g.beam((6 + s, 4.5, 1), (6 + s, 4.5, 5.2), 0.2, post)
+        g.beam((6 + s, 4.5, 4.5), (6 + s, 3.4, 5.1), 0.12, post)
+    g.box(4.2, 4.38, 4.7, 7.8, 4.62, 5.8, paint)
+    g.box(4.85, 4.3, 4.95, 7.15, 4.38, 5.55, white)
+    g.quad([(4.2, 3.0, 4.95), (7.8, 3.0, 4.95), (7.8, 4.4, 5.3), (4.2, 4.4, 5.3)], paint)
+    g.box(4.3, 3.96, 0.62, 7.7, 4.0, 0.95, paint)
+    for s in (-1.62, 1.42):
+        g.rect(6 + s, -6, 6 + s + 0.34, 3.8, 0.055, paint)
 
 
 def crane_parts(g, part):
@@ -620,24 +664,16 @@ def airport(g, k):
     # od lewej: hangar, magazyn towarowy, terminal z wieżą
     g.rect(1.5, 62, W - 0.06, D - 0.06, 0.025, mat("asphalt", "#5d5e60"))
     g.model("vehicle-depot-hangar", 12, 71.5, 0, 1.12, 0.02)
-    # magazyn cargo: z lewej bramy dla wózków widłowych, z prawej cofnięta rampa dla ciężarówek
+    # magazyn cargo: z lewej bramy dla wózków widłowych, z prawej rampa z hangarami, które rysuje gra
     shell = mat("seam", "#9fb0b8", 0.6)
-    hall(g, (44, 73.6, 63, 80.4), 6.0, shell, None, "gable", doors=False)
     hall(g, (22, 64, 44, 80), 7.4, shell, None, "gable", doors=False)
-    door, dark, rubber = mat("seam", "#d5dadc", 0.35), mat("flat", "#3a4046", 0.5), mat("flat", "#23272a", 0.8)
+    dark = mat("flat", "#3a4046", 0.5)
     for x in (26, 33, 40):
         g.box(x - 2, 63.86, 0, x + 2, 64, 4.4, dark)
         g.box(x - 1.8, 63.82, 0, x + 1.8, 64, 4.2, mat("flat", "#20262a", 0.9))
     g.box(44, 69.5, 0, 63, 73.6, 1.1, mat("concrete", "#b5b1a6", 3.0, 3.0))
-    for x in (50.5, 55, 59.5):
-        g.box(x - 1.6, 73.46, 1.1, x + 1.6, 73.6, 4.6, dark)
-        g.box(x - 1.4, 73.4, 1.1, x + 1.4, 73.6, 4.4, mat("flat", "#20262a", 0.9))
-        g.box(x - 1.4, 73.34, 3.7, x + 1.4, 73.42, 4.4, door)
-        g.box(x - 1.8, 72.8, 4.7, x + 1.8, 73.6, 4.9, mat("flat", "#c9a13a", 0.5))
-        for s in (-1.1, 0.8):
-            g.box(x + s, 69.36, 0.5, x + s + 0.3, 69.5, 1.05, rubber)
-    for x in (48.25, 52.75, 57.25, 61.75):
-        g.rect(x - 0.08, 56, x + 0.08, 69.4, 0.05, white)
+    for x in range(5):
+        g.rect(44.17 + x * 4.5, 56, 44.33 + x * 4.5, 69.4, 0.05, white)
     glass, frame, wall = mat("glass", "#22303a", 1), mat("flat", "#d9dcdc", 0.4), mat("plaster", "#ece8de")
     t = (80, 64, 120, 76)
     walls(g, t, 0, lambda q: q.ribbon(0, 4.2, 2, wall, frame, glass))
