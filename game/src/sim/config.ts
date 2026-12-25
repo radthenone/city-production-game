@@ -82,7 +82,7 @@ export const SITES: Record<SiteType, SiteDef> = {
   farm: { name: 'Farma', price: 70_000, upkeep: 35, recipe: { in: {}, out: 'grain', rate: 1.8 }, accepts: [], text: 'Ma własne pola. Wybierasz, co na nich rośnie.' },
   dairy: { name: 'Farma mleczna', price: 80_000, upkeep: 50, recipe: { in: {}, out: 'rawmilk', rate: 1.7 }, accepts: [], text: 'Krowy na pastwisku i w oborze. Mleko trzeba zapakować, zanim trafi do sklepu.' },
   mill: { name: 'Młyn i piekarnia', price: 85_000, upkeep: 50, recipe: { in: { grain: 1 }, out: 'bread', rate: 1.8 }, accepts: ['grain'], text: 'Miele zboże i wypieka pieczywo.' },
-  packer: { name: 'Pakowalnia', price: 55_000, upkeep: 35, recipe: { in: { rawmilk: 1 }, out: 'milk', rate: 2.4 }, accepts: ['rawmilk'], text: 'Pakuje mleko, ziemniaki albo warzywa, żeby mogły trafić na półki.' },
+  packer: { name: 'Centrum logistyczne', price: 75_000, upkeep: 45, recipe: { in: { rawmilk: 1 }, out: 'milk', rate: 4.5 }, accepts: ['rawmilk'], store: 160, text: 'Przyjmuje towar z wielu farm i fabryk, trzyma go w dużym magazynie i rozwozi do sklepów. Mleko, ziemniaki i warzywa pakuje na miejscu.' },
   sawmill: { name: 'Tartak', price: 75_000, upkeep: 40, recipe: { in: {}, out: 'wood', rate: 1.8 }, accepts: [], text: 'Wycina las i tnie drewno na deski.' },
   furniture: { name: 'Fabryka mebli', price: 120_000, upkeep: 70, recipe: { in: { wood: 1 }, out: 'furniture', rate: 1.6 }, accepts: ['wood'], text: 'Z drewna robi meble albo zabawki.' },
   coal: { name: 'Kopalnia węgla', price: 110_000, upkeep: 60, recipe: { in: {}, out: 'coal', rate: 2.2 }, accepts: [], text: 'Wydobywa węgiel dla hut.' },
@@ -101,7 +101,9 @@ export const SITES: Record<SiteType, SiteDef> = {
   kiosk: { name: 'Mały sklep', price: 38_000, upkeep: 20, accepts: ['bread', 'milk', 'greens'], pull: 0.7, store: 30, text: 'Osiedlowy sklepik z pieczywem, mlekiem i warzywami.' },
   supermarket: { name: 'Supermarket', price: 95_000, upkeep: 60, accepts: ['bread', 'milk', 'spuds', 'greens', 'soap', 'tools'], pull: 1.7, store: 70, text: 'Duży sklep spożywczy z chemią domową i narzędziami.' },
   store: { name: 'Dom handlowy', price: 110_000, upkeep: 70, accepts: ['bread', 'milk', 'spuds', 'greens', 'soap', 'furniture', 'toys', 'tools', 'bikes', 'tv', 'agd'], pull: 1.4, store: 70, text: 'W samym centrum miasta. Sprzedaje wszystko oprócz samochodów.' },
-  mall: { name: 'Centrum handlowe', price: 290_000, upkeep: 175, accepts: ['bread', 'milk', 'spuds', 'greens', 'soap', 'furniture', 'toys', 'tools', 'bikes', 'tv', 'agd'], pull: 3.2, store: 160, text: 'Największy ruch w mieście i ogromny magazyn.' },
+  mall: { name: 'Centrum handlowe', price: 0, upkeep: 0, accepts: [], text: 'Stoi przy rynku i przyciąga tłumy. Kupujesz w nim osobne lokale na swoje sklepy.' },
+  unit: { name: 'Lokal w galerii', price: 62_000, upkeep: 40, accepts: [], pull: 1.15, store: 40, text: 'Sklep w pasażu centrum handlowego. Wybierasz branżę, a klienci i tak przechodzą obok drzwi.' },
+  anchor: { name: 'Duży lokal w galerii', price: 150_000, upkeep: 95, accepts: [], pull: 2.1, store: 90, text: 'Największy lokal w centrum handlowym, na wprost głównego wejścia.' },
   carshop: { name: 'Salon samochodowy', price: 150_000, upkeep: 85, accepts: ['car'], pull: 1.5, store: 60, text: 'Jedyne miejsce, w którym sprzedasz samochody.' },
   bookshop: { name: 'Księgarnia', price: 88_000, upkeep: 50, accepts: ['books', 'games', 'notes'], pull: 1.4, store: 60, text: 'Książki, gry planszowe i artykuły papiernicze w jednym miejscu.' },
   toyshop: { name: 'Sklep z zabawkami', price: 84_000, upkeep: 48, accepts: ['toys', 'games', 'bikes'], pull: 1.4, store: 60, text: 'Zabawki, gry i rowery dla dzieci.' },
@@ -112,7 +114,7 @@ export const SITES: Record<SiteType, SiteDef> = {
   airport: { name: 'Lotnisko', price: 0, upkeep: 0, accepts: AIR_GOODS, text: 'Wspólne dla wszystkich firm. Samolot dowozi lekki towar w kilka dni, ale fracht jest drogi.' },
 };
 
-/** Co zakład może robić do wyboru: zasiew na farmie, mąka w młynie, towar w pakowalni. */
+/** Co zakład może robić do wyboru: zasiew na farmie, mąka w młynie, produkt fabryki. */
 export interface Line {
   name: string;
   recipe: Recipe;
@@ -124,8 +126,8 @@ export const LINES: Partial<Record<Works, { title: string; price: number; list: 
     list: [
       { name: 'Pszenica', recipe: { in: {}, out: 'grain', rate: 1.8 }, text: 'Młyn robi z niej pieczywo.' },
       { name: 'Żyto', recipe: { in: {}, out: 'rye', rate: 2.1 }, text: 'Tańsze, ale rośnie szybciej. Dla młyna.' },
-      { name: 'Ziemniaki', recipe: { in: {}, out: 'potato', rate: 2.6 }, text: 'Duże plony. Trafiają do pakowalni.' },
-      { name: 'Warzywa', recipe: { in: {}, out: 'veg', rate: 1.7 }, text: 'Najdroższe. Trafiają do pakowalni.' },
+      { name: 'Ziemniaki', recipe: { in: {}, out: 'potato', rate: 2.6 }, text: 'Duże plony. Trafiają do centrum logistycznego.' },
+      { name: 'Warzywa', recipe: { in: {}, out: 'veg', rate: 1.7 }, text: 'Najdroższe. Trafiają do centrum logistycznego.' },
     ],
   },
   mill: {
@@ -192,9 +194,9 @@ export const LINES: Partial<Record<Works, { title: string; price: number; list: 
   packer: {
     title: 'Co pakuje', price: 5_000,
     list: [
-      { name: 'Mleko', recipe: { in: { rawmilk: 1 }, out: 'milk', rate: 2.4 }, text: 'Rozlewa mleko do kartonów.' },
-      { name: 'Ziemniaki', recipe: { in: { potato: 1 }, out: 'spuds', rate: 2.8 }, text: 'Myje, sortuje i pakuje do worków.' },
-      { name: 'Warzywa', recipe: { in: { veg: 1 }, out: 'greens', rate: 2.4 }, text: 'Układa warzywa w skrzynkach.' },
+      { name: 'Mleko', recipe: { in: { rawmilk: 1 }, out: 'milk', rate: 4.5 }, text: 'Rozlewa mleko do kartonów.' },
+      { name: 'Ziemniaki', recipe: { in: { potato: 1 }, out: 'spuds', rate: 4.5 }, text: 'Myje, sortuje i pakuje do worków.' },
+      { name: 'Warzywa', recipe: { in: { veg: 1 }, out: 'greens', rate: 4.5 }, text: 'Układa warzywa w skrzynkach.' },
     ],
   },
 };
@@ -202,17 +204,41 @@ export const LINES: Partial<Record<Works, { title: string; price: number; list: 
 export const SOW_DAYS = 25;
 /** Najwyższy poziom daje trzy linie albo trzy pola. */
 export const UNITS = 3;
+/** Branże lokali w centrum handlowym. Sklep z jednym rodzajem towaru przyciąga po niego więcej klientów (`pull`) niż sklep ze wszystkim. */
+export type Trade = 'food' | 'drug' | 'electro' | 'home' | 'play' | 'all';
+export const TRADES: Record<Trade, { name: string; accepts: Retail[]; pull: number; text: string }> = {
+  food: { name: 'Delikatesy', accepts: ['bread', 'milk', 'greens', 'spuds'], pull: 1, text: 'Codzienne zakupy, więc ruch jest przez cały dzień.' },
+  electro: { name: 'Elektronika', accepts: ['tv', 'agd'], pull: 1.1, text: 'Drogie towary i ściana włączonych ekranów.' },
+  home: { name: 'Dom i warsztat', accepts: ['tools', 'furniture'], pull: 1.1, text: 'Meble i narzędzia dla nowych mieszkań.' },
+  play: { name: 'Zabawki i rowery', accepts: ['toys', 'bikes'], pull: 1.3, text: 'Rodziny z dziećmi chętnie tu zaglądają.' },
+  drug: { name: 'Drogeria', accepts: ['soap'], pull: 1.6, text: 'Mały wybór, ale prawie każdy coś kupi.' },
+  all: { name: 'Dom towarowy', accepts: ['bread', 'milk', 'greens', 'spuds', 'soap', 'furniture', 'tools', 'toys', 'bikes', 'tv', 'agd'], pull: 0.85, text: 'Wszystko w jednym miejscu. Mieści się tylko w dużym lokalu.' },
+};
+/** Branża, z którą lokal czeka na kupca: duży lokal, potem pięć małych. */
+export const UNIT_TRADES: Trade[] = ['food', 'electro', 'play', 'home', 'drug', 'electro'];
+export const tradesOf = (type: SiteType): Trade[] => (Object.keys(TRADES) as Trade[]).filter((t) => type === 'anchor' || (type === 'unit' && t !== 'all'));
 /** Punkt razem z tym, co ustawiono na jego liniach; `recipe` to pierwsza z nich. */
 const variants = new Map<string, SiteDef>();
-export function defOf(type: SiteType, lines: number | readonly number[] = 0): SiteDef {
+export function defOf(type: SiteType, lines: number | readonly number[] = 0, trade: Trade | null = null): SiteDef {
   const base = SITES[type];
+  if (trade) {
+    const t = TRADES[trade];
+    let d = variants.get(type + trade);
+    if (!d) variants.set(type + trade, (d = { ...base, name: t.name, accepts: t.accepts, sells: t.accepts, pull: base.pull! * t.pull }));
+    return d;
+  }
   if (!base.recipe) return base.pull ? (base.sells ??= base.accepts as Retail[], base) : base;
   const on = typeof lines === 'number' ? [lines] : lines;
   const key = type + on.join();
   let d = variants.get(key);
   if (!d) {
     const recipes = on.map((l) => LINES[type as Works]?.list[l]?.recipe ?? base.recipe!);
-    d = { ...base, recipe: recipes[0]!, recipes, makes: [...new Set(recipes.map((r) => r.out))], accepts: [...new Set(recipes.flatMap((r) => Object.keys(r.in) as Product[]))] };
+    if (type === 'packer') {
+      // centrum logistyczne pakuje naraz wszystko, co przywieziono, a gotowy towar sklepowy tylko przeładowuje
+      const all = LINES.packer!.list.map((l) => l.recipe);
+      const goods = RETAIL_IDS.filter((p) => p !== 'car' && !isService(p)) as Product[];
+      d = { ...base, recipe: recipes[0]!, recipes: all, makes: goods, accepts: [...new Set([...all.flatMap((r) => Object.keys(r.in) as Product[]), ...goods])] };
+    } else d = { ...base, recipe: recipes[0]!, recipes, makes: [...new Set(recipes.map((r) => r.out))], accepts: [...new Set(recipes.flatMap((r) => Object.keys(r.in) as Product[]))] };
     if (base.pull) d.sells = d.makes as Retail[];
     variants.set(key, d);
   }
@@ -264,7 +290,7 @@ export const CITY_ROLE: Record<CityKind, { bonus: Partial<Record<SiteType, numbe
   port: { bonus: { furniture: 1.25, chem: 1.2 }, demand: { bread: 1.1, milk: 1, spuds: 1, greens: 1.1, soap: 1, furniture: 1, toys: 1, tools: 1, bikes: 1, tv: 1, agd: 1, car: 1, books: 1, games: 1, notes: 1, scooters: 1.1, mopeds: 1.2, fitness: 1, kayaks: 1.6, tents: 1, meal: 1.4, stay: 1.6 }, text: 'Eksport i import morzem. Fabryka mebli i zakład chemiczny pracują tu szybciej.' },
   industry: { bonus: { steel: 1.3, tools: 1.3, carplant: 1.3, sportworks: 1.2 }, demand: { bread: 1.2, milk: 0.9, spuds: 1.4, greens: 0.8, soap: 1.2, furniture: 0.8, toys: 1, tools: 1.5, bikes: 1, tv: 1, agd: 1.1, car: 0.9, books: 0.8, games: 1, notes: 1, scooters: 0.9, mopeds: 1.2, fitness: 1, kayaks: 0.5, tents: 0.9, meal: 1.1, stay: 0.9 }, text: 'Huty, fabryki narzędzi i samochodów pracują tu o 30% szybciej.' },
   mining: { bonus: { coal: 1.3, iron: 1.3 }, demand: { bread: 1.4, milk: 1.1, spuds: 1.5, greens: 0.8, soap: 1.4, furniture: 0.7, toys: 1.1, tools: 1.3, bikes: 0.7, tv: 0.9, agd: 1.1, car: 0.7, books: 0.7, games: 1, notes: 0.9, scooters: 0.7, mopeds: 1, fitness: 0.8, kayaks: 0.4, tents: 0.8, meal: 1, stay: 0.6 }, text: 'Kopalnie wydobywają o 30% więcej. Górnicy kupują dużo pieczywa.' },
-  farming: { bonus: { farm: 1.3, mill: 1.3, dairy: 1.3, packer: 1.2 }, demand: { bread: 0.7, milk: 0.5, spuds: 0.4, greens: 0.4, soap: 1, furniture: 0.8, toys: 1, tools: 1.5, bikes: 1.1, tv: 1, agd: 1, car: 0.8, books: 0.6, games: 0.8, notes: 0.8, scooters: 0.6, mopeds: 1.2, fitness: 0.4, kayaks: 0.8, tents: 0.7, meal: 0.7, stay: 0.5 }, text: 'Farmy i młyny dają o 30% więcej, pakowalnie o 20%. Rolnicy szukają narzędzi.' },
+  farming: { bonus: { farm: 1.3, mill: 1.3, dairy: 1.3, packer: 1.2 }, demand: { bread: 0.7, milk: 0.5, spuds: 0.4, greens: 0.4, soap: 1, furniture: 0.8, toys: 1, tools: 1.5, bikes: 1.1, tv: 1, agd: 1, car: 0.8, books: 0.6, games: 0.8, notes: 0.8, scooters: 0.6, mopeds: 1.2, fitness: 0.4, kayaks: 0.8, tents: 0.7, meal: 0.7, stay: 0.5 }, text: 'Farmy i młyny dają o 30% więcej, centra logistyczne o 20%. Rolnicy szukają narzędzi.' },
   forest: { bonus: { sawmill: 1.3, furniture: 1.15, papermill: 1.3 }, demand: { bread: 1.2, milk: 1.2, spuds: 1.1, greens: 1.1, soap: 1, furniture: 0.6, toys: 1.2, tools: 1.1, bikes: 1.2, tv: 0.9, agd: 1, car: 0.8, books: 0.8, games: 1.1, notes: 0.9, scooters: 0.7, mopeds: 0.9, fitness: 0.5, kayaks: 1.5, tents: 1.7, meal: 0.8, stay: 1 }, text: 'Tartaki i papiernie pracują o 30% wydajniej. Turyści szukają namiotów i kajaków.' },
   tech: { bonus: { electro: 1.3, chem: 1.15, printer: 1.3 }, demand: { bread: 1, milk: 1.2, spuds: 0.8, greens: 1.4, soap: 1, furniture: 1, toys: 1, tools: 0.8, bikes: 1.5, tv: 1.6, agd: 1.2, car: 1.1, books: 1.8, games: 1.6, notes: 1.8, scooters: 1.6, mopeds: 1.3, fitness: 1.4, kayaks: 1, tents: 1.4, meal: 1.5, stay: 1.2 }, text: 'Fabryki elektroniki pracują tu o 30% szybciej, a studenci chętnie kupują telewizory.' },
   resort: { bonus: { dairy: 1.2 }, demand: { bread: 1.3, milk: 1.4, spuds: 0.8, greens: 1.5, soap: 0.9, furniture: 1.1, toys: 1.2, tools: 0.6, bikes: 1.4, tv: 1.2, agd: 0.9, car: 1.3, books: 1.3, games: 1.3, notes: 0.7, scooters: 1.2, mopeds: 1.2, fitness: 1.4, kayaks: 2.4, tents: 2, meal: 2.6, stay: 3.6 }, text: 'Kuracjusze wydają dużo na jedzenie i samochody.' },
@@ -275,6 +301,8 @@ export const LEVELS = [
   { rate: 1.7, upkeep: 1.4 },
   { rate: 2.6, upkeep: 1.9 },
 ];
+/** Jak daleko od punktu na danym poziomie wożą samochody, w metrach. Pociągi, port i lotnisko są bez ograniczeń. */
+export const REACH = [1800, 2800, 4200];
 export const WORKS_STORE = 80; // magazyn zakładu na poziom
 
 export interface VehicleDef {
@@ -396,6 +424,8 @@ export const LOCAL_PULL = 1.1;
 export const DAY_SECONDS = 3; // tyle trwa dzień gry przy prędkości x1
 export const DAYS_PER_MONTH = 30;
 export const START_MONEY = 350_000;
+/** Gotówka w grze testowej: tyle, żeby pieniądze nigdy nie przeszkadzały w sprawdzaniu gry. */
+export const TEST_MONEY = 1_000_000_000;
 export const LOAN_STEP = 50_000;
 export const LOAN_MAX = 500_000;
 export const LOAN_RATE = 0.01; // miesięcznie

@@ -20,7 +20,8 @@ const UP = WALL / 2.9; // metr w górę
 /** Roślina na polu według towaru farmy. */
 const FIELD: Partial<Record<Product, string>> = { grain: 'wheat', rye: 'rye', potato: 'potato', veg: 'veg' };
 /** Napisy nad działami sklepu. */
-const SIGNS: Partial<Record<Retail, string>> = { bread: 'PIECZYWO', milk: 'NABIAŁ', greens: 'WARZYWA', spuds: 'ZIEMNIAKI', soap: 'CHEMIA', tools: 'NARZĘDZIA', toys: 'ZABAWKI', bikes: 'ROWERY', tv: 'TELEWIZORY', agd: 'AGD', furniture: 'MEBLE' };
+const SIGNS: Partial<Record<Retail, string>> = { bread: 'PIECZYWO', milk: 'NABIAŁ', greens: 'WARZYWA', spuds: 'ZIEMNIAKI', soap: 'CHEMIA', tools: 'NARZĘDZIA', toys: 'ZABAWKI', bikes: 'ROWERY', tv: 'TELEWIZORY', agd: 'AGD', furniture: 'MEBLE',
+  books: 'KSIĄŻKI', games: 'GRY', notes: 'PAPIERNICZE', scooters: 'HULAJNOGI', mopeds: 'SKUTERY', fitness: 'SIŁOWNIA', kayaks: 'KAJAKI', tents: 'NAMIOTY' };
 
 export interface Ghost {
   item: Item;
@@ -49,7 +50,7 @@ export class InsideView {
 
   constructor(private readonly canvas: HTMLCanvasElement, private readonly art: InsideArt, private readonly sim: Sim, private readonly id: string) {
     const names = Object.keys(art.meta.sprites);
-    this.shelves = new Shelves(sim, id, (p) => ['', ...names.filter((q) => q.startsWith(`${p}~`) && q.endsWith('_0')).map((q) => q.slice(p.length, -2))]);
+    this.shelves = new Shelves(sim, id, (p) => ['', ...names.filter((q) => q.startsWith(`${p}~`) && q.endsWith('_0') && art.has(q)).map((q) => q.slice(p.length, -2))]);
     this.crowd = new Crowd(sim, id, this.shelves);
     this.yard = isYard(sim.type(id)) ? new Yard(sim.type(id) === 'dairy') : null;
     this.halls = hasHalls(sim.type(id));
@@ -321,7 +322,7 @@ export class InsideView {
     const pick = (name: string, tail: string) => sprites[`${name}_${i.turn}${tail}`] ?? sprites[`${name}_${i.turn & 1}${tail}`] ?? sprites[`${name}_0${tail}`];
     if (isStore(i.kind)) {
       const s = this.stored(i);
-      const name = s ? storeArt(sprites, i.kind as 'rack' | 'pallet', s.p) : i.kind;
+      const name = s ? storeArt(this.art.has, i.kind as 'rack' | 'pallet', s.p) : i.kind;
       const part = s && n >= 0 ? s.part : 1;
       return pick(name, part >= 1 ? '' : part > 0 ? '.half' : '.empty') ?? pick(name, '')!;
     }
@@ -607,7 +608,7 @@ export class InsideView {
     }
   }
 
-  /** Nad pustymi półkami, nad zastawionym sprzętem ostrzeżenie. */
+  /** Wykrzyknik nad pustą półką (żółty) i nad zastawionym sprzętem (czerwony). */
   private tags(g: CanvasRenderingContext2D, blocked: boolean[], ghost: Ghost | null): void {
     const { sim, id, room } = this;
     const st = sim.site(id);
@@ -619,19 +620,21 @@ export class InsideView {
       const [x, y] = [sx(i.x + w / 2, i.y + d / 2), sy(i.x, i.y) + b[6] - 6];
       const p = isShelf(i.kind) ? (i.kind as Retail) : null;
       const part = p ? (st.stock[p] ?? 0) / sim.capacity(id, p) : 1;
-      // jeden napis na wszystkie regały z tym samym towarem
-      const text = blocked[n] ? 'zastawione' : p && part < 0.004 && room.items.findIndex((q) => q.kind === i.kind) === n ? 'brak towaru' : '';
-      if (text) {
-        g.font = `600 ${13 * z}px Barlow, sans-serif`;
-        const tw = g.measureText(text).width + 14 * z;
-        g.fillStyle = blocked[n] ? '#b3261e' : '#e8b23a';
-        g.beginPath();
-        g.roundRect(x - tw / 2, y - 21 * z, tw, 20 * z, 4 * z);
-        g.fill();
-        g.fillStyle = blocked[n] ? '#fff' : '#20191a';
-        g.textAlign = 'center';
-        g.fillText(text, x, y - 6.500 * z);
-      }
+      // sam wykrzyknik, jeden na wszystkie regały z tym samym towarem; pełny opis jest w panelu obok
+      const bad = blocked[n] || (p && part < 0.004 && room.items.findIndex((q) => q.kind === i.kind) === n);
+      if (!bad) return;
+      const r = 11 * z;
+      g.beginPath();
+      g.arc(x, y - r, r, 0, Math.PI * 2);
+      g.fillStyle = blocked[n] ? '#b3261e' : '#e8b23a';
+      g.fill();
+      g.lineWidth = 2 * z;
+      g.strokeStyle = '#ffffff';
+      g.stroke();
+      g.font = `700 ${15 * z}px Barlow, sans-serif`;
+      g.fillStyle = blocked[n] ? '#fff' : '#20191a';
+      g.textAlign = 'center';
+      g.fillText('!', x, y - r + 5.300 * z);
     });
   }
 }

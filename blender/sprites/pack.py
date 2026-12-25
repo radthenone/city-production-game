@@ -1,6 +1,8 @@
 """Składa obrazki z renderu w atlasy dla gry i tworzy powtarzalne tekstury podłoża.
 
-python pack.py <katalog z renderem> <game/public/assets>
+python pack.py <katalog z renderem> <game/public/assets> [--add]
+
+Z `--add` katalog ma tylko nowe budynki: dochodzą jako kolejne warstwy, a reszta atlasu zostaje bez zmian.
 """
 import json
 import os
@@ -11,7 +13,7 @@ from PIL import Image
 
 from atlas import Atlas, crop, load
 
-SRC, OUT = sys.argv[1], sys.argv[2]
+SRC, OUT, ADD = sys.argv[1], sys.argv[2], "--add" in sys.argv
 SIZE, PAD = 2048, 3
 os.makedirs(OUT, exist_ok=True)
 
@@ -38,7 +40,7 @@ for f in sorted(os.listdir(SRC)):
     shadows.append((s[..., 3:], (name, {"x": m["shadow"][0] + cx * q, "y": -m["shadow"][3] + cy * q, "q": q})))
 
 AC = f"{SRC}/actors"
-for f in sorted(os.listdir(AC)):
+for f in sorted(os.listdir(AC)) if os.path.isdir(AC) else []:
     if not f.endswith(".json"):
         continue
     name = f[:-5]
@@ -52,6 +54,27 @@ for f in sorted(os.listdir(AC)):
         cell = sheet[r * ch:(r + 1) * ch, c * cw:(c + 1) * cw].copy()
         img, cx, cy = crop(cell, 26)
         jobs.append((img, ("sheets", name, {"i": i, "x": round(cx - fx, 1), "y": round(cy - fy, 1)})))
+
+if ADD:
+    old = json.load(open(f"{OUT}/atlas.json"))
+    atlas, sh = Atlas(SIZE, PAD), Atlas(SIZE, 2)
+    for img, (group, name, info) in sorted(jobs, key=lambda j: (-j[0].shape[0], -j[0].shape[1])):
+        assert group == "sprites", "z --add można dokładać tylko budynki"
+        layer, u, v = atlas.add(img)
+        old["sprites"][name] = {"box": [old["layers"] + layer, u, v, img.shape[1], img.shape[0]], **info}
+    for img, (name, info) in sorted(shadows, key=lambda j: -j[0].shape[0]):
+        layer, u, v = sh.add(img)
+        old["shadows"][name] = [old["shadowLayers"] + layer, u, v, img.shape[1], img.shape[0], round(info["x"], 1), round(info["y"], 1), info["q"]]
+    for i, a in enumerate(atlas.layers):
+        Image.fromarray(a).save(f"{OUT}/atlas{old['layers'] + i}.webp", quality=86, alpha_quality=92, method=6)
+    for i, a in enumerate(sh.layers):
+        used = max(8, (np.where(a.any(axis=(1, 2)))[0].max() + 8) // 8 * 8)
+        Image.fromarray(np.repeat(a[:used], 3, axis=2)).save(f"{OUT}/shadow{old['shadowLayers'] + i}.webp", quality=82, method=6)
+    old["layers"] += len(atlas.layers)
+    old["shadowLayers"] += len(sh.layers)
+    json.dump(old, open(f"{OUT}/atlas.json", "w"), separators=(",", ":"))
+    print("dołożone obrazki", len(jobs), "warstwy", old["layers"], "cienie", old["shadowLayers"])
+    sys.exit()
 
 # miękki kłąb dymu
 yy, xx = np.mgrid[-1:1:64j, -1:1:64j]

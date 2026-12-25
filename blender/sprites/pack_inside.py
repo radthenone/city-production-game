@@ -1,6 +1,8 @@
 """Składa wnętrza (inside.py) w osobne atlasy, które gra pobiera dopiero po wejściu do budynku.
 
-python pack_inside.py <katalog z renderem> <game/public/assets>
+python pack_inside.py <katalog z renderem> <game/public/assets> [--add]
+
+Z `--add` katalog ma tylko nowe obrazki: ich grupy pakowane są od nowa, a pozostałe warstwy zostają.
 """
 import json
 import os
@@ -11,7 +13,7 @@ from PIL import Image
 
 from atlas import Atlas, crop, load
 
-SRC, OUT = sys.argv[1], sys.argv[2]
+SRC, OUT, ADD = sys.argv[1], sys.argv[2], "--add" in sys.argv
 SIZE, PAD = 2048, 3
 
 
@@ -33,9 +35,16 @@ SHOP = ("bread", "milk_", "greens", "spuds", "soap", "toys", "tools", "bikes", "
 HALL = ("wall", "floor", "rack", "plant", "vending", "poster", "lounge")
 
 
+# drugie zestawy półek i towar na regałach: osobne grupy, bo potrzebują ich tylko niektóre lokale
+LEISURE = ("books", "games", "notes", "scooters", "mopeds", "fitness", "kayaks", "tents")
+DEPOT = tuple(f"{k}_{p}_" for k in ("rack", "pallet") for p in ("milkbox", "milk", "bread", "spuds", "greens", "soap", "toys", "tools", "tv", "agd", "furniture", "paper", "bikes", "car") + LEISURE if (k, p) != ("rack", "milk"))
+NEW = (("press", ("papermaker", "offset")), ("service", ("stove", "laundry", "meal", "stay")), ("homes", ("furniture~",)), ("leisure", LEISURE), ("depot", DEPOT + ("bread~", "soap~", "toys~", "tools~", "greens~")))
+GROUPS = ("hall", "shop", "cars", "works", "farm", "cows", "leisure", "homes", "depot", "service", "press")
+
+
 def group(name):
     """Do czego należy obrazek: gra pobiera i trzyma w pamięci tylko grupy potrzebne w danym budynku."""
-    for g, heads in (("cows", COWS), ("works", WORKS), ("farm", FARM), ("cars", ("car_",)), ("shop", SHOP), ("hall", HALL)):
+    for g, heads in (*NEW, ("cows", COWS), ("works", WORKS), ("farm", FARM), ("cars", ("car_",)), ("shop", SHOP), ("hall", HALL)):
         if name.startswith(heads):
             return g
     return "works"
@@ -68,10 +77,24 @@ for f in sorted(os.listdir(SRC)):
         part, cx, cy = crop(img if name.startswith("wall") else clean(img))
         jobs.append((part, "sprites", name, None, m["rect"][0] + cx, cy - m["rect"][3]))
 
+fresh = {group(j[2]) for j in jobs}
+if ADD:
+    old = json.load(open(f"{OUT}/inside.json"))
+    keep = [i for i, q in enumerate(old["layers"]) if q["group"] not in fresh]
+    files = [open(f"{OUT}/inside{i}.webp", "rb").read() for i in keep]
+    at = {i: k for k, i in enumerate(keep)}
+    meta["layers"] = [old["layers"][i] for i in keep]
+    meta["sprites"] = {n: [at[b[0]], *b[1:]] for n, b in old["sprites"].items() if b[0] in at}
+    meta["people"] = {n: {**p, "frames": [[at[b[0]], *b[1:]] for b in p["frames"]]} for n, p in old["people"].items()}
 for f in os.listdir(OUT):
     if f.startswith("inside"):
         os.remove(f"{OUT}/{f}")
-for g in ("hall", "shop", "cars", "works", "farm", "cows"):
+if ADD:
+    for k, data in enumerate(files):
+        open(f"{OUT}/inside{k}.webp", "wb").write(data)
+for g in GROUPS:
+    if g not in fresh:
+        continue
     atlas, base = Atlas(SIZE, PAD), len(meta["layers"])
     for img, kind, name, i, x, y in sorted((j for j in jobs if group(j[2]) == g), key=lambda j: (-j[0].shape[0], -j[0].shape[1])):
         layer, u, v = atlas.add(img)

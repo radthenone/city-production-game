@@ -1,9 +1,9 @@
 // Symulacja gospodarki i transportu wielu firm. Nie zna WebGL ani DOM, więc da się ją testować.
 import {
   ADS, AD_DAYS, BOX, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, COLORS, DAY_SECONDS, DAYS_PER_MONTH, IMPORT_MARKUP, IMPORTS, LEVELS, LEVELS_AI, LOAD_SPEED, LOAN_MAX, LOAN_RATE, LOAN_STEP, LOCAL_PULL,
-  FACELIFT, WAGONS_MAX, CARGO, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SELL_BACK, SITES, isService, START_MONEY, LINES, UNITS, SOW_DAYS, defOf, VEHICLES, WORKS_STORE, type Difficulty, type Product, type Retail, type SiteDef, type VehicleKind,
+  FACELIFT, WAGONS_MAX, CARGO, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SELL_BACK, SITES, isService, START_MONEY, TEST_MONEY, LINES, REACH, UNITS, SOW_DAYS, defOf, VEHICLES, WORKS_STORE, type Difficulty, type Product, type Recipe, type Retail, type SiteDef, type VehicleKind, UNIT_TRADES, tradesOf, type Trade,
 } from './config';
-import { CITIES, isHq, isHub, spread, type Hub, type Retailer, type SiteType, type Works } from '../world/catalog';
+import { CITIES, isHq, isHub, spread, type Hub, type SiteType, type Works } from '../world/catalog';
 import type { City, MapData, Place, Spot } from '../world/gen';
 import { TILE, type Path, type Pose } from '../world/route';
 import { Network } from './network';
@@ -11,7 +11,7 @@ import { baseOf, designDays, DESIGNS_MAX, draftPrice, firstDesigns, FORMS, isDes
 import { think } from './rivals';
 import { fill, freeBoxes, hubOf, tradeDay, type Order } from './trade';
 import { nextTrain, partsOf, pathOf, runTrains, startTrains, type Train } from './trains';
-import { extend, fits, FLOORS, hasRoom, isYard, ITEMS, layout, MACHINES, RACK_STORE, rebuild, standard, statsOf, WAGE, WAGE_RANGE, WALLS, type FloorStyle, type Item, type Room, type RoomStats, type WallStyle } from './room';
+import { extend, fits, FLOORS, hasRoom, isYard, ITEMS, layout, MACHINES, RACK_STORE, rebuild, standard, statsOf, WAGE, WAGE_RANGE, WALLS, type Fit, type FloorStyle, type Item, type Room, type RoomStats, type WallStyle } from './room';
 
 export const ME = 0; // firma gracza jest zawsze pierwsza
 
@@ -22,7 +22,12 @@ export interface Vehicle {
   kind: VehicleKind;
   from: string;
   to: string;
+  /** Co teraz wiezie albo woził ostatnio. */
   product: Product;
+  /** Jaki towar ma wozić; null = w każdym kursie to, czego najbardziej brakuje u odbiorcy. */
+  want: Product | null;
+  /** Punkty na końcach trasy, którą właśnie jedzie; po zmianie przydziału mogą być inne niż `from` i `to`. */
+  leg: [string, string];
   /** Liczba wagonów w zestawie; dla ciężarówek zawsze 1. */
   count: number;
   /** Pociąg, który ciągnie wagony; -1 = stoją na stacji. */
@@ -61,6 +66,8 @@ export interface SiteState {
   /** Liczba pracowników; null = zawsze tylu, ilu trzeba. */
   staff: number | null;
   wage: number; // zł miesięcznie na osobę
+  /** Branża lokalu w centrum handlowym; inne punkty jej nie mają. */
+  trade: Trade | null;
 }
 /** Umowa na reklamę w jednym miejscu. */
 export interface Ad {
@@ -109,8 +116,9 @@ export interface News {
   text: string;
 }
 export interface State {
-  version: 12;
+  version: 14;
   world: number; // numer świata: z niego powstaje cała mapa
+  layout: number; // układ świata z chwili założenia gry (LAYOUT w gen.ts)
   day: number;
   difficulty: Difficulty;
   companies: Company[];
@@ -134,12 +142,20 @@ export interface Route {
   to: string;
   product: Product;
 }
+/** Przydział pojazdu; `product` null = cokolwiek, czego brakuje u odbiorcy. */
+export interface Haul {
+  from: string;
+  to: string;
+  product: Product | null;
+}
 export interface Founding {
   name: string;
   color: string;
   logo: string;
   rivals: number;
   difficulty: Difficulty;
+  /** Gra testowa: gracz zaczyna z ogromną gotówką, konkurenci ze zwykłą. */
+  rich?: boolean;
 }
 export const DEFAULT_FOUNDING: Founding = { name: 'Moja Firma', color: COLORS[0]!, logo: 'gwiazda', rivals: 4, difficulty: 'normal' };
 
@@ -149,7 +165,7 @@ const perRetail = (v: (p: Retail) => number) => Object.fromEntries(RETAIL_IDS.ma
 
 const trio = <T>(v: T): T[] => Array.from({ length: UNITS }, () => v);
 const idle = () => ({ level: 1, stock: {}, kinds: {}, models: trio(''), lines: trio(0), sown: trio(0), runs: trio(0), running: 0, price: {}, sales: {}, month: 0, last: 0, build: null, room: null, staff: null, wage: WAGE });
-const blank = (p: Place, owner = -1): SiteState => ({ owner, open: p.grow > 0 ? -1 : 0, ...idle() });
+const blank = (p: Place, owner = -1): SiteState => ({ owner, open: p.grow > 0 ? -1 : 0, ...idle(), trade: p.host ? UNIT_TRADES[Number(p.id.split('.')[1]) - 1]! : null });
 
 export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
   const colors = COLORS.filter((c) => c !== f.color);
@@ -158,7 +174,7 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
   const homes = map.cities.map((c) => c.id).sort((a, b) => map.cities[b]!.radius - map.cities[a]!.radius);
   const office = (city: number) => map.places.filter((p) => p.type === 'hq' && p.city === city)[1]!.id;
   const company = (id: number, name: string, color: string, logo: string, home: number, focus: Retail[] | null): Company => ({
-    id, name, color, logo, home, hq: home < 0 ? null : office(home), ai: focus ? { focus: [...focus], next: 1 + id * 2 } : null, money: focus ? cash : START_MONEY, loan: 0,
+    id, name, color, logo, home, hq: home < 0 ? null : office(home), ai: focus ? { focus: [...focus], next: 1 + id * 2 } : null, money: focus ? cash : f.rich ? TEST_MONEY : START_MONEY, loan: 0,
     month: emptyLedger(), lastMonth: emptyLedger(), history: [], redMonths: 0, bankrupt: false, sold: { ...perRetail(() => 0), export: 0 }, designs: firstDesigns(), boxes: 0, yard: { port: {}, airport: {} }, deals: 0,
   });
   const first = Math.floor(map.seed % RIVALS.length);
@@ -173,7 +189,7 @@ export function newState(map: MapData, f: Founding = DEFAULT_FOUNDING): State {
     sites[p.id] = blank(p, owner);
   }
   return {
-    version: 12, world: map.seed, day: 0, difficulty: f.difficulty, companies,
+    version: 14, world: map.seed, layout: map.layout, day: 0, difficulty: f.difficulty, companies,
     cities: map.cities.map((c) => ({ population: CITIES[c.kind].population, coming: 0, local: perRetail((p) => RETAIL[p].ref), served: perRetail(() => 0) })),
     sites, vehicles: [], trains: [], ads: [], orders: [], abroad: {}, nextId: 1, exportMod: Object.fromEntries(PRODUCT_IDS.map((p) => [p, 1])) as Record<Product, number>,
     goals: [], news: [], seed: map.seed ^ 0x5bd1e995,
@@ -187,7 +203,7 @@ export function upgradeSave(s: State): State {
   for (const st of Object.values(s.sites) as Old[]) {
     const sown = st.sown ?? 0;
     Object.assign(st, {
-      room: st.room ?? null, staff: st.staff ?? null, wage: st.wage ?? WAGE, kinds: st.kinds ?? (st.cars ? { car: st.cars } : {}),
+      room: st.room ?? null, staff: st.staff ?? null, wage: st.wage ?? WAGE, trade: st.trade ?? null, kinds: st.kinds ?? (st.cars ? { car: st.cars } : {}),
       models: st.models ?? trio(st.model ?? 'mini'), lines: st.lines ?? trio(st.line ?? 0), sown: Array.isArray(sown) ? sown : trio(sown), runs: st.runs ?? trio(st.running),
     });
     delete st.model;
@@ -244,7 +260,21 @@ export function upgradeSave(s: State): State {
     Object.assign(st, { room, staff: null });
     if (st.owner >= 0) s.companies[st.owner]!.money += refund;
   }
-  return Object.assign(s, { version: 12 });
+  // przed wersją 12 centrum handlowe kupowało się w całości; właściciel zostaje przy największym lokalu i dostaje zwrot różnicy
+  if (s.version < 12) {
+    const moved = (id: string) => (/^mall\d+$/.test(id) ? `${id}.1` : id);
+    for (const [id, st] of Object.entries(s.sites)) if (moved(id) !== id && st.owner >= 0) {
+      s.companies[st.owner]!.money += 140_000 * [1, 1.7, 3.1][st.level - 1]!;
+      s.sites[moved(id)] = { ...st, room: null, staff: null, trade: 'all' };
+      s.sites[id] = { owner: -1, open: st.open, ...idle(), trade: null };
+    }
+    for (const v of s.vehicles) Object.assign(v, { from: moved(v.from), to: moved(v.to) });
+  }
+  for (const v of s.vehicles) {
+    v.leg ??= v.phase === 'toPickup' || v.phase === 'loading' ? [v.to, v.from] : [v.from, v.to];
+    if (v.want === undefined) v.want = v.from === 'port' || v.from === 'airport' ? v.product : null;
+  }
+  return Object.assign(s, { version: 14, layout: s.layout ?? 1 });
 }
 
 export interface Goal {
@@ -257,7 +287,7 @@ export interface Goal {
 export const GOALS: Goal[] = [
   { id: 'works', text: 'Kup pierwszy zakład, na przykład farmę', reward: 0, show: 'farm', done: (s) => s.sitesOf(ME).some((p) => !!SITES[p.type as SiteType].recipe && !SITES[p.type as SiteType].pull) },
   { id: 'shop', text: 'Kup sklep', reward: 5_000, show: 'kiosk', done: (s) => s.sitesOf(ME).some((p) => !!SITES[p.type as SiteType].pull) },
-  { id: 'pack', text: 'Kup pakowalnię: mleko, ziemniaki i warzywa muszą przez nią przejść przed sklepem', reward: 10_000, show: 'packer', done: (s) => s.sitesOf(ME).some((p) => p.type === 'packer') },
+  { id: 'pack', text: 'Kup centrum logistyczne: pakuje mleko, ziemniaki i warzywa, a potem rozwozi je do sklepów', reward: 10_000, show: 'packer', done: (s) => s.sitesOf(ME).some((p) => p.type === 'packer') },
   { id: 'route', text: 'Sprzedaj pierwszy towar we własnym sklepie', reward: 10_000, show: 'kiosk', done: (s) => RETAIL_IDS.some((p) => s.me.sold[p] > 0) },
   { id: 'inside', text: 'Zajrzyj do środka swojego punktu i dostaw coś od siebie', reward: 10_000, done: (s) => s.sitesOf(ME).some((p) => s.site(p.id).room) },
   { id: 'food', text: 'Sprzedaj 100 ton jedzenia', reward: 25_000, show: 'supermarket', done: (s) => s.me.sold.bread + s.me.sold.milk + s.me.sold.spuds + s.me.sold.greens >= 100 },
@@ -265,7 +295,7 @@ export const GOALS: Goal[] = [
   { id: 'cities', text: 'Miej sklepy w 3 miastach', reward: 30_000, show: 'store', done: (s) => new Set(s.sitesOf(ME).filter((p) => SITES[p.type as SiteType].pull).map((p) => p.city)).size >= 3 },
   { id: 'ad', text: 'Wykup reklamę w mieście, w którym masz sklep', reward: 10_000, done: (s) => s.state.ads.some((a) => a.owner === ME && s.sitesOf(ME).some((p) => p.city === s.spot(a.spot).city && SITES[p.type as SiteType].pull)) },
   { id: 'hq', text: 'Rozbuduj centralę do biurowca', reward: 30_000, done: (s) => s.hqLevel(ME) >= 2 },
-  { id: 'mall', text: 'Kup centrum handlowe', reward: 40_000, show: 'mall', done: (s) => s.sitesOf(ME).some((p) => p.type === 'mall') },
+  { id: 'mall', text: 'Kup lokal w centrum handlowym', reward: 40_000, show: 'mall', done: (s) => s.sitesOf(ME).some((p) => !!p.host) },
   { id: 'abroad', text: 'Zrealizuj zamówienie eksportowe', reward: 40_000, show: 'port', done: (s) => s.me.deals > 0 },
   { id: 'tv', text: 'Sprzedaj 50 ton telewizorów', reward: 60_000, show: 'electro', done: (s) => s.me.sold.tv >= 50 },
   { id: 'car', text: 'Sprzedaj 50 ton samochodów', reward: 100_000, show: 'carplant', done: (s) => s.me.sold.car >= 50 },
@@ -323,8 +353,13 @@ export class Sim {
   }
 
   def(id: string): SiteDef {
-    const { lines, level } = this.state.sites[id]!;
-    return defOf(this.type(id), lines.slice(0, level));
+    const { lines, level, trade } = this.state.sites[id]!;
+    return defOf(this.type(id), lines.slice(0, level), trade);
+  }
+  /** Według czego urządza się wnętrze punktu. */
+  fit(id: string): Fit {
+    const { trade } = this.site(id);
+    return (trade ? `${this.type(id)}:${trade}` : this.type(id)) as Fit;
   }
 
   city(id: string): City {
@@ -509,18 +544,18 @@ export class Sim {
   // --- wnętrza ------------------------------------------------------------------
   /** Wnętrze punktu; samego obiektu nie wolno zmieniać poza metodami poniżej. */
   room(id: string): Room {
-    return this.site(id).room ?? layout(this.type(id) as Works | Retailer, this.site(id).level);
+    return this.site(id).room ?? layout(this.fit(id), this.site(id).level);
   }
 
   stats(id: string): RoomStats {
-    if (!this.site(id).room) return standard(this.type(id) as Works | Retailer, this.site(id).level);
+    if (!this.site(id).room) return standard(this.fit(id), this.site(id).level);
     let out = this.rooms.get(id);
-    if (!out) this.rooms.set(id, (out = statsOf(this.room(id), this.type(id) as Works | Retailer)));
+    if (!out) this.rooms.set(id, (out = statsOf(this.room(id), this.fit(id))));
     return out;
   }
 
   private norm(id: string): RoomStats {
-    return standard(this.type(id) as Works | Retailer, this.site(id).level);
+    return standard(this.fit(id), this.site(id).level);
   }
 
   /** Magazyn na jeden towar: w sklepie zależy od liczby półek, regały magazynowe dodają resztę. */
@@ -530,7 +565,7 @@ export class Sim {
     if (!hasRoom(this.type(id))) return WORKS_STORE;
     const [now, norm] = [this.stats(id), this.norm(id)];
     const base = (def.store ?? WORKS_STORE) * st.level;
-    const part = def.pull && p && def.sells!.includes(p as Retail) ? (now.shelves[p as Retail] ?? 0) / (norm.shelves[p as Retail] ?? 1) : 1;
+    const part = def.pull && p && def.sells!.includes(p as Retail) ? Math.max(0.5, (now.shelves[p as Retail] ?? 0) / (norm.shelves[p as Retail] ?? 1)) : 1; // na zaplecze towar trafia nawet wtedy, gdy półki nie ma albo jest zastawiona
     return Math.max(1, Math.round(base * part + (now.racks - norm.racks) * RACK_STORE));
   }
 
@@ -636,6 +671,7 @@ export class Sim {
 
   /** Ile towaru punkt naprawdę teraz robi, w t dziennie. */
   output(id: string, p: Product): number {
+    if (this.type(id) === 'packer') return this.def(id).recipes!.some((r) => r.out === p && (this.site(id).stock[Object.keys(r.in)[0] as Product] ?? 0) > 0.1) ? (this.rate(id) * this.site(id).running) / Math.max(1, this.def(id).recipes!.filter((r) => (this.site(id).stock[Object.keys(r.in)[0] as Product] ?? 0) > 0.1).length) : 0;
     return (this.def(id).recipes ?? []).reduce((a, r, k) => a + (r.out === p ? this.unitRate(id, k) * this.site(id).runs[k]! : 0), 0);
   }
 
@@ -735,6 +771,23 @@ export class Sim {
     return hub === 'port' && IMPORTS.includes(p) && !this.state.orders.some((o) => o.owner === who && o.dir === 'import' && o.way === 'sea' && o.product === p);
   }
 
+  /** Co punkt może wydać: to, co robi, i resztki po dawnej produkcji. */
+  goodsOf(id: string, who = ME): Product[] {
+    const type = this.type(id);
+    if (isHub(type)) return this.hubGoods(type, who);
+    const { makes, accepts } = this.def(id);
+    if (!makes) return [];
+    const { stock } = this.site(id);
+    if (type === 'packer') {
+      // centrum logistyczne ma to, co pakuje, co leży w magazynie i co właśnie do niego jedzie
+      const here = new Set<Product>(this.def(id).recipes!.map((r) => r.out));
+      for (const p of makes) if ((stock[p] ?? 0) > 0.05) here.add(p);
+      for (const v of this.state.vehicles) if (v.to === id && v.owner === who) here.add(v.product);
+      return makes.filter((p) => here.has(p));
+    }
+    return [...makes, ...PRODUCT_IDS.filter((p) => !makes.includes(p) && !accepts.includes(p) && (stock[p] ?? 0) > 0.05)].filter((p) => !isService(p));
+  }
+
   /** Dostępne trasy firmy: skąd, dokąd i z czym. */
   routes(kind: VehicleKind, only?: string, who = ME): Route[] {
     const { rail } = VEHICLES[kind];
@@ -742,25 +795,55 @@ export class Sim {
     const mine = this.map.places.filter((p) => this.usable(p.id, who));
     for (const a of mine) {
       if (only && a.id !== only) continue;
-      const goods = isHub(a.type) ? this.hubGoods(a.type, who) : (this.def(a.id).makes ?? []).filter((p) => !isService(p));
-      for (const product of goods) for (const b of mine) {
-        if (b === a || (isHub(a.type) && isHub(b.type)) || !this.def(b.id).accepts.includes(product) || (rail && a.city === b.city)) continue;
-        out.push({ from: a.id, to: b.id, product });
+      const goods = this.goodsOf(a.id, who);
+      if (!goods.length) continue;
+      for (const b of mine) {
+        // towar z jednego centrum logistycznego nie krąży do drugiego
+        if (b === a || (isHub(a.type) && isHub(b.type)) || (a.type === 'packer' && b.type === 'packer') || (rail && a.city === b.city) || (!rail && !this.inReach(a.id, b.id))) continue;
+        const { accepts } = this.def(b.id);
+        for (const product of goods) if (accepts.includes(product)) out.push({ from: a.id, to: b.id, product });
       }
     }
     return out;
   }
 
-  /** Dokąd punkt już wysyła towar; `except` pomija pojazd, któremu właśnie zmieniamy trasę. */
-  outlets(from: string, who = ME, except = -1): string[] {
-    return [...new Set(this.state.vehicles.filter((v) => v.owner === who && v.from === from && v.id !== except).map((v) => v.to))];
+  /** Dokąd punkt już wysyła towar. */
+  outlets(from: string, who = ME): string[] {
+    return [...new Set(this.state.vehicles.filter((v) => v.owner === who && v.from === from).map((v) => v.to))];
   }
 
-  /** Punkt na poziomie 1 zaopatruje jeden punkt, na 2 dwa, a na 3 trzy. Port i lotnisko wydają towar wszystkim. */
-  canServe(from: string, to: string, who = ME, except = -1): boolean {
-    if (isHub(this.type(from))) return true;
-    const now = this.outlets(from, who, except);
-    return now.includes(to) || now.length < this.site(from).level;
+  /** Jak daleko od punktu wożą samochody, w metrach. */
+  reach(id: string): number {
+    return REACH[Math.min(this.site(id).level, REACH.length) - 1]!;
+  }
+
+  /** Czy samochody dojadą z jednego punktu do drugiego. Port i lotnisko obsługują cały kraj. */
+  inReach(from: string, to: string): boolean {
+    return isHub(this.type(from)) || isHub(this.type(to)) || this.far(from, to) <= this.reach(from);
+  }
+
+  /** Punkty, do których samochody mogą stąd wozić towar: własne i te, które można kupić. */
+  receivers(from: string, who = ME): string[] {
+    const goods = this.goodsOf(from, who);
+    const { type } = this.place(from);
+    if (!goods.length) return [];
+    return this.map.places.filter((p) => {
+      const { owner } = this.site(p.id);
+      if (p.id === from || isHub(p.type) || this.def(p.id).price === 0 || (type === 'packer' && p.type === 'packer') || (owner !== who && (owner >= 0 || !this.isOpen(p.id)))) return false;
+      return this.inReach(from, p.id) && goods.some((g) => this.def(p.id).accepts.includes(g));
+    }).map((p) => p.id);
+  }
+
+  /** Czy taki przydział ma sens; zwraca pasującą trasę. */
+  private fits(kind: VehicleKind, h: Haul, who: number): Route | undefined {
+    if (!h.product && isHub(this.type(h.from))) return undefined; // import trzeba nazwać, bo kosztuje
+    return this.routes(kind, h.from, who).find((r) => r.to === h.to && (!h.product || r.product === h.product));
+  }
+
+  /** Czy pojazd ma jeszcze co wozić na swojej trasie. */
+  hasWork(v: Vehicle): boolean {
+    const { accepts } = this.def(v.to);
+    return this.goodsOf(v.from, v.owner).some((p) => accepts.includes(p) && (!v.want || v.want === p));
   }
 
   /** Długość trasy w metrach. */
@@ -770,8 +853,7 @@ export class Sim {
 
   /** Trasa pojazdu; wagony poza pociągiem stoją na jej początku. */
   path(v: Vehicle): Path {
-    const back = v.phase === 'toPickup' || v.phase === 'loading';
-    const [a, b] = back ? [v.to, v.from] : [v.from, v.to];
+    const [a, b] = v.leg;
     return VEHICLES[v.kind].rail ? this.net.train(a, b) : this.net.truck(a, b);
   }
 
@@ -883,43 +965,61 @@ export class Sim {
   // --- linie i pola: zasiew, mąka, pakowany towar, produkt fabryki ---------------------------
   /** Koszt zmiany; linia, która jeszcze nic nie zrobiła, przestawia się za darmo. */
   linePrice(id: string, k = 0): number {
-    return this.site(id).runs[k]! > 0 ? (LINES[this.type(id) as Works]?.price ?? 0) : 0;
+    return this.type(id) !== 'packer' && this.site(id).runs[k]! > 0 ? (LINES[this.type(id) as Works]?.price ?? 0) : 0;
   }
 
-  /** Nowy towar na linii `k`: resztki starego idą na tani skup, a pojazdy dostają trasę, na której mają co wozić. */
+  /** Nowy towar na linii `k`. Zapas starego zostaje w magazynie, a pojazdy na swoich trasach. */
   setLine(id: string, k: number, line: number, who = ME): boolean {
     const st = this.site(id);
     const cost = this.linePrice(id, k);
-    if (st.owner !== who || k >= st.level || !LINES[this.type(id) as Works]?.list[line] || line === st.lines[k] || !this.spend(who, cost, 'invest')) return false;
+    if (st.owner !== who || this.type(id) === 'packer' || k >= st.level || !LINES[this.type(id) as Works]?.list[line] || line === st.lines[k]) return false;
+    const old = this.def(id).makes!;
+    if (!this.spend(who, cost, 'invest')) return false;
     st.lines[k] = line;
     st.runs[k] = 0;
     if (this.type(id) === 'farm' && cost) st.sown[k] = Math.floor(this.state.day) + SOW_DAYS;
-    const { makes, accepts } = this.def(id);
-    const keep = new Set<Product>([...accepts, ...makes!]);
-    for (const [p, q] of Object.entries(st.stock) as [Product, number][]) {
-      if (keep.has(p)) continue;
-      this.book(who, 'export', q * this.exportPrice(p) * 0.6);
-      delete st.stock[p];
-    }
-    for (const v of this.state.vehicles.filter((q) => q.owner === who && (q.from === id || q.to === id))) this.redirect(v);
+    // pojazd wożący tylko stary towar bierze nowy, jeśli odbiorca go przyjmie
+    const { makes } = this.def(id);
+    const gone = old.filter((p) => !makes!.includes(p));
+    for (const v of this.state.vehicles) if (v.from === id && v.want && gone.includes(v.want) && makes!.some((p) => this.def(v.to).accepts.includes(p))) v.want = null;
     this.changes++;
     return true;
   }
 
-  /** Pojazd, którego towaru już nikt na trasie nie robi albo nie przyjmuje, dostaje najbliższy sensowny cel. */
-  private redirect(v: Vehicle): void {
-    const goods = this.routes(v.kind, v.from, v.owner);
-    if (goods.some((r) => r.to === v.to && r.product === v.product)) return;
-    // najpierw towar, którego nikt stąd jeszcze nie wozi
-    const carried = new Set(this.state.vehicles.filter((o) => o !== v && o.owner === v.owner && o.from === v.from).map((o) => o.product));
-    const near = goods.sort((a, b) => Number(carried.has(a.product)) - Number(carried.has(b.product)) || this.far(v.from, a.to) - this.far(v.from, b.to));
-    const own = near.filter((r) => !isHub(this.type(v.from)) || r.product === v.product);
-    // najpierw cel, który ten punkt po zmianie już zaopatruje, żeby nie przekroczyć jego poziomu
-    const busy = new Set(this.state.vehicles.filter((o) => o !== v && o.owner === v.owner && o.from === v.from && own.some((r) => r.to === o.to && r.product === o.product)).map((o) => o.to));
-    if (!isHub(this.type(v.from)) && busy.size >= this.site(v.from).level) own.splice(0, own.length, ...own.filter((r) => busy.has(r.to)));
-    const r = own.find((q) => q.to === v.to) ?? own.find((q) => !isHub(this.type(q.to))) ?? own[0];
-    if (r) this.assign(v, r);
-    else this.sellVehicle(v.id);
+  /** Zmiana branży lokalu; wolnemu wybiera się ją za darmo, przed zakupem. We własnym to nowe wyposażenie w cenie, stary towar idzie na tani skup, a pojazdy zostają na swoich trasach. */
+  tradePrice(id: string): number {
+    return Math.round(this.def(id).price * 0.25);
+  }
+  setTrade(id: string, trade: Trade, who = ME): boolean {
+    const st = this.site(id);
+    if (st.owner < 0 && tradesOf(this.type(id)).includes(trade)) {
+      st.trade = trade;
+      this.changes++;
+      return true;
+    }
+    if (st.owner !== who || !st.trade || trade === st.trade || !tradesOf(this.type(id)).includes(trade) || !this.spend(who, this.tradePrice(id), 'invest')) return false;
+    Object.assign(st, { trade, room: null, staff: null });
+    this.rooms.delete(id);
+    // stary towar idzie na tani skup; auta, które wożą coś innego, czekają na nowy przydział
+    for (const p of this.leftovers(id)) this.clearStock(id, p, who);
+    this.changes++;
+    return true;
+  }
+
+  /** Resztki, których punkt już nie robi ani nie potrzebuje. */
+  leftovers(id: string): Product[] {
+    const { makes, accepts } = this.def(id);
+    return (Object.keys(this.site(id).stock) as Product[]).filter((p) => this.site(id).stock[p]! > 0.05 && !accepts.includes(p) && !makes?.includes(p));
+  }
+
+  /** Tania wyprzedaż resztek na miejscu, gdy gracz nie chce ich rozwozić. */
+  clearStock(id: string, p: Product, who = ME): boolean {
+    const st = this.site(id);
+    if (st.owner !== who || !this.leftovers(id).includes(p)) return false;
+    this.book(who, 'export', st.stock[p]! * this.exportPrice(p) * 0.6);
+    delete st.stock[p];
+    this.changes++;
+    return true;
   }
 
   /** Zapis sprzed pakowalni: firma wożąca mleko prosto z farmy dostaje najbliższą wolną pakowalnię, a każdy pojazd partnera na drugi odcinek. */
@@ -930,11 +1030,11 @@ export class Sim {
       const near = this.map.places.filter((p) => p.type === 'packer').sort((a, b) => this.far(from, a.id) - this.far(from, b.id));
       const packer = near.find((p) => this.site(p.id).owner === v.owner) ?? near.find((p) => this.site(p.id).owner < 0);
       this.detach(v);
-      Object.assign(v, { product: 'rawmilk', to: 'port', cargo: 0, phase: 'loading', wait: 0, blocked: 0 });
+      Object.assign(v, { product: 'rawmilk', want: null, to: 'port', cargo: 0, phase: 'loading', wait: 0, blocked: 0 });
       if (packer) {
         if (this.site(packer.id).owner < 0) {
           this.site(packer.id).owner = v.owner;
-          if (v.owner === ME) this.notices.push({ text: `Mleko trafia teraz do sklepów w kartonach. Dostajesz pakowalnię: ${this.city(packer.id).name}`, tone: 'good' });
+          if (v.owner === ME) this.notices.push({ text: `Mleko trafia teraz do sklepów w kartonach. Dostajesz centrum logistyczne: ${this.city(packer.id).name}`, tone: 'good' });
         }
         // wagon nie pojedzie do punktu w tym samym mieście, więc pierwszy odcinek robi furgon
         if (VEHICLES[v.kind].rail && packer.city === this.place(from).city) Object.assign(v, { from: packer.id, to, product: 'milk' });
@@ -942,9 +1042,11 @@ export class Sim {
         const first = v.from === from;
         const kind = v.kind === 'wagon' ? 'truck_small' : v.kind;
         const extra: Vehicle = { ...v, id: this.state.nextId++, kind, count: 1, ...(first ? { from: packer.id, to, product: 'milk' as Product } : { from, to: packer.id, product: 'rawmilk' as Product }) };
+        extra.leg = [extra.to, extra.from];
         extra.s = this.path(extra).length;
         this.state.vehicles.push(extra);
       }
+      v.leg = [v.to, v.from];
       v.s = this.path(v).length;
     }
     if (old.length) this.changes++;
@@ -1043,12 +1145,13 @@ export class Sim {
     return false;
   }
 
-  buySite(id: string, who = ME, line = 0): boolean {
+  buySite(id: string, who = ME, line = 0, trade = this.site(id).trade): boolean {
     const st = this.site(id);
     const { price } = this.def(id);
     if (st.owner >= 0 || price === 0 || !this.isOpen(id) || !this.slot(who) || !this.spend(who, price, 'invest')) return false;
     st.owner = who;
     st.lines = trio(line);
+    if (st.trade && trade && tradesOf(this.type(id)).includes(trade)) st.trade = trade;
     this.changes++;
     this.report(who, `kupuje: ${this.name(id)}`);
     return true;
@@ -1098,27 +1201,71 @@ export class Sim {
   }
 
   /** Pojazd od razu z trasą; wagony kupuje się zestawem. */
-  buyVehicle(kind: VehicleKind, r: Route, who = ME, count = 1): Vehicle | null {
-    const ok = this.routes(kind, r.from, who).some((q) => q.to === r.to && q.product === r.product);
+  buyVehicle(kind: VehicleKind, h: Haul, who = ME, count = 1): Vehicle | null {
+    const r = this.fits(kind, h, who);
     const n = VEHICLES[kind].rail ? Math.min(WAGONS_MAX, Math.max(1, Math.round(count))) : 1;
-    if (!ok || !this.canServe(r.from, r.to, who) || !this.spend(who, VEHICLES[kind].price * n, 'invest')) return null;
-    const v: Vehicle = { id: this.state.nextId++, owner: who, kind, ...r, count: n, train: -1, model: null, cargo: 0, phase: 'loading', s: 0, wait: 0, blocked: 0, moving: false };
+    if (!r || !this.spend(who, VEHICLES[kind].price * n, 'invest')) return null;
+    const v: Vehicle = { id: this.state.nextId++, owner: who, kind, ...r, want: h.product, leg: [r.to, r.from], count: n, train: -1, model: null, cargo: 0, phase: 'loading', s: 0, wait: 0, blocked: 0, moving: false };
     v.s = this.path(v).length; // nowy pojazd stoi od razu przy załadunku
     this.state.vehicles.push(v);
     return v;
   }
 
-  reroute(id: number, r: Route): boolean {
+  /** Nowy przydział. Pojazd kończy odcinek, na którym jest, i dopiero skręca; towar, którego nowy odbiorca nie chce, wraca do magazynu albo zostaje tam, dokąd jechał. */
+  reroute(id: number, h: Haul): boolean {
     const v = this.vehicle(id);
-    if (!v || !this.routes(v.kind, r.from, v.owner).some((q) => q.to === r.to && q.product === r.product) || !this.canServe(r.from, r.to, v.owner, id)) return false;
-    this.assign(v, r);
+    const r = v && this.fits(v.kind, h, v.owner);
+    if (!v || !r) return false;
+    const { from, phase } = v;
+    const rail = VEHICLES[v.kind].rail;
+    if (rail) this.detach(v);
+    Object.assign(v, { from: r.from, to: r.to, want: h.product, blocked: 0 });
+    const keeps = v.cargo > 0 && this.def(v.to).accepts.includes(v.product) && (!h.product || h.product === v.product);
+    if (rail || (phase === 'loading' && !(keeps && from === v.from))) this.giveBack(v, from);
+    if (!v.cargo) v.product = r.product;
+    if (rail) this.go(v, v.to, v.from, 'toPickup', true);
+    else if (phase === 'loading') {
+      if (from !== v.from) this.go(v, from, v.from, 'toPickup');
+    } else if (phase === 'unloading' && v.leg[1] !== v.to) {
+      if (keeps) this.go(v, v.leg[1], v.to, 'toDropoff');
+      else if (v.cargo <= 0) this.go(v, v.leg[1], v.from, 'toPickup');
+    }
+    this.changes++;
     return true;
   }
 
-  private assign(v: Vehicle, r: Route): void {
-    this.detach(v);
-    Object.assign(v, r, { cargo: 0, model: null, phase: 'loading', wait: 0, blocked: 0 });
-    v.s = this.path(v).length;
+  /** Wszyscy dostawcy jednego sklepu przechodzą do drugiego. Zwraca, ile pojazdów przeszło, a ile nie mogło. */
+  takeSuppliers(old: string, to: string, who = ME): [number, number] {
+    const list = this.state.vehicles.filter((v) => v.owner === who && v.to === old);
+    const moved = list.filter((v) => this.reroute(v.id, { from: v.from, to, product: v.want })).length;
+    return [moved, list.length - moved];
+  }
+
+  /** Towar z pojazdu wraca do punktu, w którym go załadowano. */
+  private giveBack(v: Vehicle, id: string): void {
+    const hub = this.type(id);
+    const stock = isHub(hub) ? this.company(v.owner).yard[hub] : this.site(id).stock;
+    if (v.cargo > 0) stock[v.product] = (stock[v.product] ?? 0) + v.cargo;
+    if (v.cargo > 0 && v.model !== null && !isHub(hub)) this.addKind(id, v.product, v.model, v.cargo);
+    Object.assign(v, { cargo: 0, model: null });
+  }
+
+  /** Pojazd rusza na nowy odcinek; `there` = od razu stoi na jego końcu. */
+  private go(v: Vehicle, a: string, b: string, phase: Phase, there = false): void {
+    v.wait = 0;
+    if (a !== b) {
+      v.leg = [a, b];
+      v.s = there ? this.path(v).length : 0;
+    }
+    v.phase = a === b || there ? (phase === 'toPickup' ? 'loading' : 'unloading') : phase;
+  }
+
+  /** Koniec odcinka: rampa albo, gdy przydział się zmienił, dalsza droga. */
+  private arrive(v: Vehicle): void {
+    const at = v.leg[1];
+    if (v.phase === 'toPickup') this.go(v, at, v.from, 'toPickup');
+    // starego towaru nowy odbiorca może nie chcieć, wtedy zostaje tu, dokąd jechał
+    else this.go(v, at, this.def(v.to).accepts.includes(v.product) && (!v.want || v.want === v.product) ? v.to : at, 'toDropoff');
   }
 
   private detach(v: Vehicle): void {
@@ -1193,8 +1340,8 @@ export class Sim {
   private finish(id: string): void {
     const st = this.site(id);
     st.build = null;
-    const type = this.type(id);
-    if (st.room && hasRoom(type)) {
+    if (st.room) {
+      const type = this.fit(id);
       // większa sala: ustawienie gracza zostaje, w nowej części stoi nowy sprzęt
       st.room = extend(type, st.room);
       if (st.staff !== null) st.staff += standard(type, st.level + 1).crew - standard(type, st.level).crew;
@@ -1222,15 +1369,16 @@ export class Sim {
       if (!p.grow) continue;
       const st = this.site(p.id);
       const far = st.open < 0 && this.spread(p.city) >= p.grow;
-      const near = p.city === this.me.home || p.type === 'mall';
       if (far) {
         st.open = Math.floor(s.day) + 45;
         this.changes++;
-        this.report(-1, `${this.city(p.id).name}: rusza budowa, ${this.def(p.id).name.toLowerCase()}`);
+        if (!p.host) this.report(-1, `${this.city(p.id).name}: rusza budowa, ${this.def(p.id).name.toLowerCase()}`);
       } else if (st.open > 0 && Math.floor(s.day) === st.open) {
         this.changes++;
-        this.report(-1, `${this.city(p.id).name}: nowy punkt do kupienia, ${this.def(p.id).name.toLowerCase()}`);
-        if (near) this.notices.push({ text: `Nowy punkt do kupienia: ${this.name(p.id)}`, tone: 'info' });
+        if (p.host) continue;
+        this.report(-1, `${this.city(p.id).name}: ${p.type === 'mall' ? 'otwarcie' : 'nowy punkt do kupienia'}, ${this.def(p.id).name.toLowerCase()}`);
+        if (p.type === 'mall') this.notices.push({ text: `Otwarte ${this.name(p.id).toLowerCase().replace(this.city(p.id).name.toLowerCase(), this.city(p.id).name)}: lokale czekają na sklepy`, tone: 'info' });
+        else if (p.city === this.me.home) this.notices.push({ text: `Nowy punkt do kupienia: ${this.name(p.id)}`, tone: 'info' });
       }
     }
     this.dropAds((a) => a.until <= s.day);
@@ -1249,10 +1397,30 @@ export class Sim {
     c.month[key] += amount;
   }
 
+  /** Centrum logistyczne dzieli moc między wszystko, co czeka na zapakowanie. */
+  private pack(id: string, recipes: Recipe[], days: number): void {
+    const st = this.site(id);
+    const power = this.rate(id) * days;
+    const work = recipes.map(({ in: from, out }) => {
+      const raw = Object.keys(from)[0] as Product;
+      return { raw, out, q: Math.max(0, Math.min(st.stock[raw] ?? 0, power, this.capacity(id, out) - (st.stock[out] ?? 0))) };
+    });
+    const all = work.reduce((a, w) => a + w.q, 0);
+    const part = all > power ? power / all : 1;
+    for (const { raw, out, q } of work) {
+      if (q <= 0) continue;
+      st.stock[raw]! -= q * part;
+      st.stock[out] = (st.stock[out] ?? 0) + q * part;
+    }
+    st.running += ((power > 0 ? (all * part) / power : 0) - st.running) * Math.min(1, days * 0.5);
+    for (let k = 0; k < st.level; k++) st.runs[k] = st.running;
+  }
+
   private produce(id: string, days: number): void {
     const st = this.site(id);
     const { recipes } = this.def(id);
     if (!recipes) return;
+    if (this.type(id) === 'packer') return this.pack(id, recipes, days);
     const plan = recipes.map((recipe, k) => ({ recipe, k, want: this.unitRate(id, k) * days, use: this.spec(st.owner, recipe.out, this.lineDesign(id, k)).material }));
     // wspólny surowiec dzielą między siebie linie, które go potrzebują
     const need: Partial<Record<Product, number>> = {};
@@ -1452,18 +1620,35 @@ export class Sim {
     v.s = Math.min(length, v.s + speed * dt);
     v.moving = true;
     if (v.s >= length) {
-      v.phase = v.phase === 'toPickup' ? 'loading' : 'unloading';
-      v.wait = 0;
+      this.arrive(v);
     }
   }
 
-  private depart(v: Vehicle, phase: Phase): void {
-    v.phase = phase;
-    v.wait = 0;
-    v.s = 0;
+  /** Czego najbardziej brakuje u odbiorcy, a stoi u nadawcy. Do portu i na lotnisko jedzie tylko nadwyżka, gdy ten sam punkt zaopatruje też sklepy albo zakłady. */
+  private choose(v: Vehicle): Product | null {
+    const [from, to] = [this.site(v.from).stock, this.site(v.to).stock];
+    const { accepts } = this.def(v.to);
+    const hub = isHub(this.type(v.to));
+    const spare = hub && this.outlets(v.from, v.owner).some((id) => !isHub(this.type(id)));
+    let best: Product | null = null;
+    let least = Infinity;
+    for (const p of this.goodsOf(v.from, v.owner)) {
+      const q = from[p] ?? 0;
+      if (q < 0.05 || !accepts.includes(p)) continue;
+      const lying = q / this.capacity(v.from, p);
+      if (spare && lying < 0.5) continue;
+      // mała resztka może poczekać, jeśli jest co wozić pełnym autem
+      const coming = hub ? 0 : this.state.vehicles.reduce((a, o) => a + (o !== v && o.to === v.to && o.product === p ? o.cargo : 0), 0);
+      const full = hub ? 1 - lying : ((to[p] ?? 0) + coming) / this.capacity(v.to, p);
+      if (!hub && full >= 0.98) continue;
+      const need = full + (q < Math.min(4, this.capacityOf(v) * 0.3) ? 1 : 0);
+      if (need < least) [best, least] = [p, need];
+    }
+    return best;
   }
 
   private load(v: Vehicle, dt: number): void {
+    if (v.cargo < 1e-6 && !isHub(this.type(v.from))) v.product = v.want ?? this.choose(v) ?? v.product;
     const capacity = this.capacityOf(v);
     const speed = this.loadSpeed(v) * dt;
     let q = Math.min(speed, capacity - v.cargo);
@@ -1484,7 +1669,8 @@ export class Sim {
       }
     } else {
       const { stock } = this.site(v.from);
-      q = Math.min(q, stock[v.product] ?? 0);
+      q = this.def(v.to).accepts.includes(v.product) ? Math.min(q, stock[v.product] ?? 0) : 0;
+      if (!v.want && v.cargo < 1e-6 && !this.choose(v)) q = 0;
       if (isDesigned(v.product)) {
         // jeden kurs to jeden model: ten, którego stoi najwięcej
         const list = this.kindsAt(v.from, v.product);
@@ -1497,7 +1683,7 @@ export class Sim {
     v.cargo += q;
     v.wait += dt;
     const full = v.cargo >= capacity - 1e-6;
-    if (full || (v.wait > 12 && v.cargo >= capacity * 0.5) || (v.wait > 30 && v.cargo > 1)) this.depart(v, 'toDropoff');
+    if (full || (v.wait > 12 && v.cargo >= capacity * 0.5) || (v.wait > 30 && v.cargo > 1)) this.go(v, v.from, v.to, 'toDropoff');
   }
 
   private loadSpeed(v: Vehicle): number {
@@ -1506,7 +1692,8 @@ export class Sim {
 
   private unload(v: Vehicle, dt: number): void {
     let q = Math.min(this.loadSpeed(v) * dt, v.cargo);
-    const hub = this.type(v.to);
+    const at = v.leg[1];
+    const hub = this.type(at);
     if (isHub(hub)) {
       // najpierw umowy eksportowe, a nadwyżkę skupuje port
       const worth = v.model ? this.spec(v.owner, v.product, v.model).value : 1;
@@ -1514,17 +1701,18 @@ export class Sim {
       this.book(v.owner, 'export', pay);
       this.company(v.owner).sold.export += pay;
     } else {
-      const { stock } = this.site(v.to);
-      q = Math.max(0, Math.min(q, this.capacity(v.to, v.product) - (stock[v.product] ?? 0)));
+      const { stock } = this.site(at);
+      // po zmianie przydziału auto zostawia resztę ładunku nawet w pełnym magazynie
+      if (at === v.to) q = Math.max(0, Math.min(q, this.capacity(at, v.product) - (stock[v.product] ?? 0)));
       stock[v.product] = (stock[v.product] ?? 0) + q;
-      if (v.model !== null) this.addKind(v.to, v.product, v.model, q);
+      if (v.model !== null) this.addKind(at, v.product, v.model, q);
     }
     v.cargo -= q;
     v.wait += dt;
     if (v.cargo <= 1e-6) {
       v.cargo = 0;
       v.model = null;
-      this.depart(v, 'toPickup');
+      this.go(v, at, v.from, 'toPickup');
     }
   }
 }

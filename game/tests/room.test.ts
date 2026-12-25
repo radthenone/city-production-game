@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import { defOf } from '../src/sim/config';
-import { catalogue, extend, findPlace, fits, footprint, hasRoom, layout, MACHINES, rebuild, standard, statsOf, type Room } from '../src/sim/room';
-import { isService, NEWCOMERS, RETAILERS, type Retailer, type SiteType, type Works } from '../src/world/catalog';
+import { catalogue, extend, findPlace, fits, FITS, footprint, layout, MACHINES, rebuild, standard, statsOf, tradeOf, typeOf, type Fit, type Room } from '../src/sim/room';
+import { isService, type SiteType, type Works } from '../src/world/catalog';
 
-const types = [...new Set([...Object.keys(MACHINES), ...RETAILERS, ...NEWCOMERS])].filter((t): t is Works | Retailer => hasRoom(t as SiteType));
+const types = FITS;
+const sells = (f: Fit) => defOf(typeOf(f), 0, tradeOf(f)).sells ?? [];
 export const draw = (r: Room) => {
   const rows = Array.from({ length: r.d }, () => Array.from({ length: r.w }, () => '.'));
   for (const i of r.items) {
@@ -20,17 +21,16 @@ describe('wnętrza', () => {
       const s = statsOf(r);
       expect(s.blocked.some(Boolean)).toBe(false);
       r.items.forEach((i, k) => expect(fits(r, i, k)).toBe(true));
-      if (type in MACHINES) expect(s.machines).toBe(statsOf(layout(type, 1)).machines * (type === 'farm' || type === 'dairy' ? 1 : level) + (type === 'farm' || type === 'dairy' ? level - 1 : 0) - (isService(type) ? level - 1 : 0));
-      const { sells = [] } = defOf(type);
-      if (sells.length) {
-        for (const p of sells) expect(s.shelves[p as 'bread']).toBeGreaterThan(0);
+      if (type in MACHINES) expect(s.machines).toBe(statsOf(layout(type, 1)).machines * (type === 'farm' || type === 'dairy' ? 1 : level) + (type === 'farm' || type === 'dairy' ? level - 1 : 0) - (isService(type as SiteType) ? level - 1 : 0));
+      if (sells(type).length) {
+        for (const p of sells(type)) expect(s.shelves[p as 'bread']).toBeGreaterThan(0);
         expect(s.checkouts * 6).toBeGreaterThanOrEqual(s.stands);
       }
     }
   });
 
   it.each(types)('%s: jest wolne miejsce na dostawienie czegoś od siebie', (type) => {
-    const main = catalogue(type, defOf(type).sells)[0]!;
+    const main = catalogue(type, sells(type))[0]!;
     expect(findPlace(layout(type, 1), main)).not.toBeNull();
   });
 
@@ -62,7 +62,7 @@ describe('wnętrza', () => {
 
   it('załoga odpowiada wielkości punktu', () => {
     expect(standard('kiosk', 1).crew).toBe(2);
-    expect(standard('mall', 1).crew).toBeGreaterThan(standard('supermarket', 1).crew);
+    expect(standard('supermarket', 1).crew).toBeGreaterThan(standard('unit:play', 1).crew);
     expect(standard('carplant', 1).crew).toBe(6);
     expect(Object.keys(MACHINES).every((t) => standard(t as Works, 1).crew > 0)).toBe(true);
   });

@@ -1,5 +1,5 @@
 // Formularz założenia firmy, pierwszy z dwóch kroków: miejsce na centralę gracz wybiera potem na mapie.
-import { COLORS, DEFAULT_NAMES, LEVELS_AI, LOGO_IDS, START_MONEY, type Difficulty } from '../sim/config';
+import { COLORS, DEFAULT_NAMES, LEVELS_AI, LOGO_IDS, START_MONEY, TEST_MONEY, type Difficulty } from '../sim/config';
 import type { Founding } from '../sim/sim';
 import type { MapData } from '../world/gen';
 import type { Thumbs } from '../view/assets';
@@ -24,7 +24,10 @@ export class FoundForm {
       else if (t.name === 'color') this.f.color = t.value;
       else if (t.name === 'logo') this.f.logo = t.value;
       else if (t.name === 'rivals') this.f.rivals = Number(t.value);
-      else if (t.name === 'level') this.f.difficulty = t.value as Difficulty;
+      else if (t.name === 'mode') {
+        this.f.rich = t.value === 'test';
+        this.hint();
+      } else if (t.name === 'level') this.f.difficulty = t.value as Difficulty;
       else return;
       this.sign();
       this.on.look(this.f);
@@ -52,14 +55,21 @@ export class FoundForm {
       <fieldset class="seg"><legend>Ilu konkurentów</legend>${[0, 1, 2, 3, 4, 5].map((n) => radio('rivals', n, n === f.rivals, `<span>${n}</span>`)).join('')}</fieldset>
       <fieldset class="seg"><legend>Konkurencja</legend>${(Object.keys(LEVELS_AI) as Difficulty[]).map((k) => radio('level', k, k === f.difficulty, `<span>${LEVELS_AI[k].name}</span>`)).join('')}</fieldset>
       <div class="field">Świat<div class="row"><input name="world" type="number" min="1" max="999999" inputmode="numeric" aria-label="Numer świata" value="${map.seed}"><button type="button" class="second" data-found="dice">Wylosuj inny</button></div></div>
-      <p class="hint">Zaczynasz z ${zl(START_MONEY)}. W następnym kroku wybierzesz na mapie miejsce na pierwszą centralę.</p>
+      <fieldset class="seg"><legend>Rodzaj gry</legend>${radio('mode', 'normal', !f.rich, '<span>Zwykła</span>')}${radio('mode', 'test', !!f.rich, '<span>Testowa</span>')}</fieldset>
+      <p class="hint" id="cash"></p>
       </div><div class="foot"><button class="go" type="submit">Dalej: wybierz miejsce na centralę</button>${back ? '<button type="button" class="second" data-found="cancel">Wróć do gry</button>' : ''}</div>`;
     $('found').hidden = false;
     this.sign();
+    this.hint();
   }
 
   hide(): void {
     $('found').hidden = true;
+  }
+
+  private hint(): void {
+    const cash = this.f.rich ? `Do sprawdzania gry: zaczynasz z ${zl(TEST_MONEY)}` : `Zaczynasz z ${zl(START_MONEY)}`;
+    $('cash').textContent = `${cash}. W następnym kroku wybierzesz na mapie miejsce na pierwszą centralę.`;
   }
 
   private sign(): void {

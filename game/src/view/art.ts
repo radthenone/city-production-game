@@ -5,7 +5,7 @@ import { isService, type SiteType } from '../world/catalog';
 import { ASSETS, sharpen, tint } from './assets';
 
 export type Box = [layer: number, u: number, v: number, w: number, h: number, x: number, y: number];
-export type Group = 'hall' | 'shop' | 'cars' | 'works' | 'farm' | 'cows' | 'leisure' | 'homes' | 'depot' | 'service';
+export type Group = 'hall' | 'shop' | 'cars' | 'works' | 'farm' | 'cows' | 'leisure' | 'homes' | 'depot' | 'service' | 'press';
 export interface Sheet {
   walk: number;
   work: number;
@@ -24,9 +24,9 @@ export const groupsOf = (t: SiteType, shop: boolean): Group[] => {
   if (t === 'farm') return ['hall', 'farm'];
   if (t === 'dairy') return ['hall', 'farm', 'cows'];
   if (isService(t)) return ['hall', 'shop', 'depot', 'service'];
-  if (t === 'carshop') return ['hall', 'shop', 'cars'];
+  if (t === 'carshop') return ['hall', 'shop', 'cars', 'depot'];
   if (t === 'bookshop' || t === 'toyshop' || t === 'sportshop') return ['hall', 'shop', 'leisure', 'depot'];
-  return shop ? ['hall', 'shop', 'depot', ...(t === 'store' || t === 'mall' ? (['homes'] as const) : [])] : ['hall', 'works', 'depot'];
+  return shop ? ['hall', 'shop', 'depot', ...(t === 'store' || t === 'unit' || t === 'anchor' ? (['homes'] as const) : [])] : ['hall', 'works', 'depot', ...(t === 'papermill' || t === 'printer' ? (['press'] as const) : [])];
 };
 /**
  * Kawałek ściany. Nie każdy styl ma każdy rodzaj (rury są tylko na cegle i blasze, witryny tylko na jasnych ścianach),
@@ -40,12 +40,12 @@ export const wallArt = (sprites: Record<string, Box>, style: string, side: 0 | 1
 /** Regał i paleta dla towarów, które leżą w workach, beczkach albo luzem; reszta ma własne `rack_<towar>` i `pallet_<towar>`. */
 const STORES: Partial<Record<Product, [rack: string, pallet: string]>> = {
   grain: ['rack', 'pallet_sack'], rye: ['rack', 'pallet_sack'], potato: ['rack_spuds', 'pallet_sack'], veg: ['rack_greens', 'pallet_greens'], rawmilk: ['rack_milk', 'pallet_milk'],
-  wood: ['rack_wood', 'pallet_plank'], coal: ['rack_coal', 'pallet_bag'], ore: ['rack_ore', 'pallet_bag'], steel: ['rack_steel', 'pallet_plate'], oil: ['rack_drum', 'pallet_drum'], plastic: ['rack_drum', 'pallet_drum'],
+  milk: ['rack_milkbox', 'pallet_milk'], wood: ['rack_wood', 'pallet_plank'], coal: ['rack_coal', 'pallet_bag'], ore: ['rack_ore', 'pallet_bag'], steel: ['rack_steel', 'pallet_plate'], oil: ['rack_drum', 'pallet_drum'], plastic: ['rack_drum', 'pallet_drum'],
 };
 /** W czym leży dany towar w magazynie. */
-export const storeArt = (sprites: Record<string, Box>, kind: 'rack' | 'pallet', p: Product): string => {
+export const storeArt = (has: (sprite: string) => boolean, kind: 'rack' | 'pallet', p: Product): string => {
   const name = STORES[p]?.[kind === 'rack' ? 0 : 1] ?? `${kind}_${p}`;
-  return sprites[`${name}_0`] ? name : kind;
+  return has(`${name}_0`) ? name : kind;
 };
 /** Niektóre przedmioty wyglądają inaczej w innym lokalu: w salonie i w hotelu zamiast kasy stoi biurko. */
 export const skin = (kind: ItemKind, t: SiteType): string => (kind === 'checkout' && (t === 'carshop' || t === 'hotel') ? 'desk' : kind === 'car' ? 'car_sedan' : kind);
@@ -84,6 +84,9 @@ export class InsideArt {
       this.layers[i] = c;
     }));
   }
+
+  /** Czy obrazek istnieje i jego grupa jest teraz pobrana. */
+  has = (name: string): boolean => !!this.layers[this.meta.sprites[name]?.[0] ?? -1];
 
   draw(g: CanvasRenderingContext2D, b: Box, x: number, y: number): void {
     const { q } = this;

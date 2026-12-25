@@ -58,7 +58,7 @@ export function projectsWindow(sim: Sim, d: Draft, quit: string, thumb: Thumb): 
 
   const board = `<div class="board">
       <div class="sheet">${picture(d, 'class="big"')}
-        <dl><dt>Zwykła cena za tonę</dt><dd>${zl(ref * spec.value)}</dd><dt>Surowce na tonę</dt><dd>${spec.material === 1 ? 'jak zwykle' : sign(spec.material)}</dd><dt>Tempo linii</dt><dd>${spec.pace === 1 ? 'jak zwykle' : sign(spec.pace)}</dd><dt>Praca nad projektem</dt><dd>${left(designDays(p)).replace('zostało ', '')}</dd></dl>
+        <dl><dt>Zwykła cena za tonę</dt><dd>${zl(ref * spec.value)}</dd><dt>Surowce na tonę</dt><dd>${spec.material === 1 ? 'jak zwykle' : sign(spec.material)}</dd><dt>Tempo linii</dt><dd>${spec.pace === 1 ? 'jak zwykle' : sign(spec.pace)}</dd><dt>Praca nad projektem</dt><dd>${designDays(p)} dni</dd></dl>
         <p class="hint">Najchętniej kupią: ${likes(sim, d) || 'nikt nie wyróżnia się na tle innych miast'}.</p></div>
       <div class="tools">
         <h3>Forma</h3><div class="forms">${Object.entries(FORMS[p]).map(([id, f]) => `<button data-do="draft" data-a="form:${id}" aria-pressed="${id === d.form}" title="${f.text}">${picture({ ...d, form: id })}<span>${f.name}</span></button>`).join('')}</div>

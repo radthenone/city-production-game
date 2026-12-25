@@ -722,7 +722,8 @@ def _rack(p):
 
 for _p in PACKED:
     store.STORE[f"pallet_{_p}"] = (1, 1, _pallet(_p))
-    store.STORE[f"rack_{_p}"] = (2, 1, _rack(_p))
+    # `rack_milk` to kany z farmy mlecznej, więc kartony mają inną nazwę
+    store.STORE["rack_milkbox" if _p == "milk" else f"rack_{_p}"] = (2, 1, _rack(_p))
 # drugi zestaw towaru na tych samych półkach: nazwa zmienia losowanie, więc na regale leży co innego
 AGAIN = ("bread", "soap", "toys", "tools", "greens", "books", "games", "notes", "scooters", "mopeds", "kayaks", "tents", "fitness")
 for _p in AGAIN:

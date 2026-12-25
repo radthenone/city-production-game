@@ -29,7 +29,7 @@ export class Chase {
   add(sim: Sim, v: Vehicle, from: { x: number; y: number }, s = 0): void {
     const path = sim.path(v);
     const q = path.at(s);
-    this.late.set(v.id, { path, s, dx: from.x - q.x, dy: from.y - q.y, end: v.phase === 'toDropoff' || v.phase === 'unloading' ? v.to : v.from });
+    this.late.set(v.id, { path, s, dx: from.x - q.x, dy: from.y - q.y, end: v.leg[1] });
   }
 
   /** Dalej jedzie starą trasą do punktu `end`. */
@@ -38,7 +38,7 @@ export class Chase {
   }
 
   /** `lots.visit` próbuje wpuścić na plac pojazd, który w symulacji zdążył już stamtąd odjechać. */
-  update(dt: number, rush: number, sim: Sim, alive: Map<number, Vehicle>, lots: { open(place: string): boolean; visit(sim: Sim, v: Vehicle, place: string, at: Pose): boolean }): void {
+  update(dt: number, rush: number, sim: Sim, alive: Map<number, Vehicle>, lots: { open(place: string): boolean; host(place: string): string; visit(sim: Sim, v: Vehicle, place: string, at: Pose): boolean }): void {
     for (const [id, l] of this.late) {
       const v = alive.get(id);
       if (!v) {
@@ -47,7 +47,7 @@ export class Chase {
       }
       const same = sim.path(v) === l.path;
       // przed bramą placu czeka się kawałek wcześniej, żeby było skąd skręcić
-      const end = l.path.length - (lots.open(l.end) ? NEAR : 0);
+      const end = l.path.length - (lots.open(lots.host(l.end)) ? NEAR : 0);
       const goal = same ? Math.min(v.s, end) : end;
       l.s = Math.min(goal, l.s + 17 * (1 + 1.3 * rush) * dt);
       // przesunięcie znika płynnie, ale nigdy szybciej, niż jeździ pojazd
@@ -55,9 +55,9 @@ export class Chase {
       const k = off > 0 ? 1 - Math.min(off * (1 - Math.exp(-dt * 1.2)), 20 * (1 + 1.3 * rush) * dt) / off : 0;
       l.dx *= k;
       l.dy *= k;
-      if (!same && l.s >= goal && lots.open(l.end)) {
+      if (!same && l.s >= goal && lots.open(lots.host(l.end))) {
         const part = v.s / sim.path(v).length;
-        if (part < 0.6 && lots.visit(sim, v, l.end, this.pose(id)!)) {
+        if (part < 0.6 && lots.visit(sim, v, lots.host(l.end), this.pose(id)!)) {
           this.late.delete(id);
           continue;
         }

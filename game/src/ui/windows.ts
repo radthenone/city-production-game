@@ -78,7 +78,7 @@ function firmWindow(sim: Sim, n: Names): string {
       const st = sim.site(p.id);
       return `<tr><td>${go(p.id, n.site(p.id))}</td><td>${live(() => pct(st.running))}</td><td>${live(() => signed(st.month))}</td><td>${live(() => signed(st.last))}</td><td class="t">${live(() => (st.running < 0.9 ? cap(n.why(p.id)) : 'Pełna moc'))}</td></tr>`;
     }).join('')}</table></div><p class="hint">Zakłady wysyłają towar do Twoich sklepów bez faktury, więc u nich widać tylko koszty. Zarobek liczy się w sklepach i w porcie.</p>`
-      : '<p>Nie masz jeszcze żadnego punktu. Na mapie białe etykiety z ceną oznaczają miejsca do kupienia. Dobry początek to farma mleczna, pakowalnia i sklep w pobliżu.</p>'}`;
+      : '<p>Nie masz jeszcze żadnego punktu. Na mapie białe etykiety z ceną oznaczają miejsca do kupienia. Dobry początek to farma mleczna, centrum logistyczne i sklep w pobliżu.</p>'}`;
 }
 
 export const ranking = (sim: Sim): Company[] => [...sim.state.companies].sort((a, b) => Number(a.bankrupt) - Number(b.bankrupt) || sim.worth(b.id) - sim.worth(a.id));
@@ -228,8 +228,9 @@ function helpWindow(sim: Sim, asking: boolean): string {
   return `<h2>Jak grać</h2><div class="cols"><div>
     <p>Kupuj zakłady i sklepy, woź między nimi towar i zarabiaj na sprzedaży. Inne firmy robią to samo i wykupują punkty w okolicy. Budynki każdej firmy mają obrys w jej kolorze.</p>
     <h3>Na początek</h3>
-    <p>Kup farmę mleczną, pakowalnię i mały sklep w pobliżu. W panelu farmy kup furgon i wyślij mleko do pakowalni, a z pakowalni do sklepu. Tak samo działają ziemniaki i warzywa z pól, a zboże idzie do młyna. Potem sięgnij po pieczywo, meble, narzędzia, telewizory, a na końcu samochody.</p>
-    <p>Punkt na poziomie 1 wysyła towar do jednego punktu, na 2 do dwóch, a na 3 do trzech. Jedną trasę może obsługiwać wiele pojazdów.</p>
+    <p>Kup farmę mleczną, centrum logistyczne i mały sklep w pobliżu. W panelu farmy kup furgon i wyślij mleko do centrum logistycznego, a stamtąd do sklepu. Tak samo działają ziemniaki i warzywa z pól, a zboże idzie do młyna. Potem sięgnij po pieczywo, meble, narzędzia, telewizory, a na końcu samochody.</p>
+    <p>Każdy pojazd ma przydział: skąd, dokąd i co wozi. Możesz go zmienić w każdej chwili, nic przy tym nie ginie. Z jednego punktu wyślesz towar do ilu sklepów chcesz, byle w zasięgu, a zasięg rośnie z poziomem. Centrum logistyczne zbiera różne towary i jednym autem dowiezie do sklepu to, czego w nim brakuje.</p>
+    <p>Żółty wykrzyknik nad punktem znaczy, że coś w nim nie działa. Kliknij punkt, a panel powie co.</p>
     <h3>Centrala i miasta</h3>
     <p>Od wielkości centrali zależy, ile punktów możesz mieć. Rozbuduj ją albo kup większy teren. Miejsca pracy w centrali i pełne półki w sklepach przyciągają mieszkańców, więc miasto się rozrasta i powstają w nim nowe punkty.</p>
     <h3>Wnętrza</h3>
