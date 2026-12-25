@@ -6,6 +6,7 @@ Wszystkie liczby są w `game/src/sim/config.ts`. Tu jest opis tego, co z nich wy
 
 - Dzień trwa 3 sekundy przy prędkości x1, miesiąc ma 30 dni. Raz w miesiącu jest bilans.
 - Punkt i wyposażenie sprzedaje się za 60% ceny. Kredyt do 500 000 zł.
+- Gra testowa (wybór „Rodzaj gry” w formularzu) różni się od zwykłej tylko tym, że gracz zaczyna z miliardem złotych (`TEST_MONEY`).
 
 ## Firma i centrala
 

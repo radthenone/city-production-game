@@ -330,6 +330,8 @@ export const LOCAL_PULL = 1.1;
 export const DAY_SECONDS = 3; // tyle trwa dzień gry przy prędkości x1
 export const DAYS_PER_MONTH = 30;
 export const START_MONEY = 350_000;
+/** Gotówka w grze testowej: tyle, żeby pieniądze nigdy nie przeszkadzały w sprawdzaniu gry. */
+export const TEST_MONEY = 1_000_000_000;
 export const LOAN_STEP = 50_000;
 export const LOAN_MAX = 500_000;
 export const LOAN_RATE = 0.01; // miesięcznie
