@@ -431,7 +431,11 @@ export class Crowd {
     const stay: Stop = { x: cell[0] + 0.5, y: cell[1] + 0.5, dir: (FACE[i.turn] + (side < 0 ? 4 : 0)) % 8, time: rnd(6, 13), act: 'work' };
     if (till) return [stay];
     const racks = this.kinds((q) => isStore(q.kind));
-    if (this.sim.site(this.id).running <= 0.08) return [{ ...stay, time: rnd(1.5, 4), act: 'work', chore: Math.random() < 0.5 }, ...this.chore(p)];
+    if (this.sim.site(this.id).running <= 0.08) {
+      // bez drugiego zajęcia zostaje przy maszynie, więc nie może przy niej stać bezczynnie raz po raz
+      const next = this.chore(p);
+      return [{ ...stay, time: rnd(1.5, 4), act: 'work', chore: !next.length || Math.random() < 0.5 }, ...next];
+    }
     const rack = racks.length ? this.front(pickOne(racks)!, p, rnd(1.2, 2), 'work') : null;
     return rack ? [{ ...stay, then: 'load' }, { ...rack, then: 'drop' }] : [stay];
   }
@@ -439,8 +443,11 @@ export class Crowd {
   /** Porządki, gdy nie ma czego robić: przegląd maszyn, układanie na regałach, przecieranie półek. */
   private chore(p: Person): Stop[] {
     const list = this.kinds((i) => isMachine(i.kind) || isStore(i.kind) || isShelf(i.kind));
-    const s = list.length ? this.front(pickOne(list)!, p, rnd(2, 5), 'work') : null;
-    return s ? [{ ...s, chore: true }] : [];
+    for (let n = 0; n < 4 && list.length; n++) {
+      const s = this.front(pickOne(list)!, p, rnd(2, 5), 'work');
+      if (s) return [{ ...s, chore: true }];
+    }
+    return [];
   }
 
   /** Noszenie towaru z regału do maszyny, gdy w zakładzie jest więcej ludzi niż stanowisk. */
