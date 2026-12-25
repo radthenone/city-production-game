@@ -159,11 +159,11 @@ export class Scene {
     }
   }
 
-  sprite(list: List, name: string, x: number, y: number, key: number, light = 1): void {
+  sprite(list: List, name: string, x: number, y: number, key: number, light = 1, color: Tint | null = null): void {
     const s = this.atlas.sprites[name];
     if (!s) return;
     const [layer, u, v, w, h] = s.box;
-    list.add(key, px(x, y) + s.x, py(x, y) + s.y, w, h, u, v, w, h, layer, 1, light);
+    list.add(key, px(x, y) + s.x, py(x, y) + s.y, w, h, u, v, w, h, layer, 1, light, color);
   }
 
   private shadow(name: string, x: number, y: number): void {

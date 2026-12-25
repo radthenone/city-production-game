@@ -57,6 +57,10 @@ Pojedynczy budynek: `render_all.py build/obrazki --only tenement1 --force`, a po
 
 - Obrazek portu nie ma suwnic. Każda to trzy osobne obrazki (`craneb`, `cranef`, `cranet`), bo tiry jeżdżą między nogami, a statek stoi pod wysięgnikiem.
 - Stanowiska, rampy i pasy ciężarówek w `works.py` muszą się zgadzać z liczbami w `view/freight.ts` i `view/cranes.ts` (metry na działce). Zmiana jednego wymaga zmiany drugiego.
+- Hangary (`dockbay`) i bramki na stacji (`gatebay`) to osobne obrazki, bo gra maluje je na kolor firmy, która ma tu towar: zlecenie, własny pojazd albo wagon (`lease` w `freight.ts`). Wolne są szare. Port z frontem w prawo ma jeden hangar w obrazku, bo przed jego rampą stoją kontenery.
+- Obce ciężarówki dojeżdżają i odjeżdżają kawałkiem prawdziwej drogi (`approach.ts`). Własna po wyjeździe włącza się od razu w swoją trasę.
+- Tir na działce o szerokości 2 pól nie ma gdzie zawrócić, więc wjeżdża przodem i cofa na drogę (`astern` w `lots.ts`).
+- Aut i przechodniów jest tyle, ile dróg widać na ekranie, ważonych odległością od rynku i wielkością miasta (`traffic` w `ambient.ts`).
 - Zakłady, supermarket, salon i centrum handlowe mają wjazd od frontu: `driveway(g, w, lane)` z `kit.py` rysuje bramę i pas postojowy, a `LANES` w `view/lanes.ts` trzyma tę samą odległość pasa od drogi. Pas zostaje pusty, a przed nim nie stawiaj nic wysokiego, bo ciężarówki rysują się nad budynkiem. Brama działek o parzystej szerokości wypada gdzie indziej w obu obrotach (`gate_x`, `g.turn`).
 
 ## Modele

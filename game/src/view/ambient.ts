@@ -86,6 +86,8 @@ export class Ambient {
   abroad: { day: () => number; deck: (ship: number) => (string | null)[] } = { day: () => 0, deck: () => [] };
   private readonly turns = new Map<string, Path>();
   private emit = 0;
+  private recount = 0;
+  private crowds = { cars: 0, people: 0 };
   /** Losuje samochód firmy sprzedany w mieście; null = zwykłe auto. */
   brand: (city: number, r: number) => { model: string; color: string } | null = () => null;
 
@@ -124,7 +126,7 @@ export class Ambient {
     this.voyage = lane(edge + 0.95, 1, n + 14, 88);
     const place = map.places.find((p) => p.type === 'airport');
     this.flight = place ? flight(place) : null;
-    this.cranes = new Cranes(map.places.find((p) => p.type === 'port')!, scene, atlas.sheets, atlas.sprites);
+    this.cranes = new Cranes(map, map.places.find((p) => p.type === 'port')!, scene, atlas.sheets, atlas.sprites);
     const out = lane(far + 3, -1);
     this.ships.push({ sheet: 'ship_bulk', path: out, s: out.length * 0.45 });
     for (let i = 0; i < 4; i++) {
@@ -224,6 +226,30 @@ export class Ambient {
     return opts.length ? opts[Math.floor(Math.random() * opts.length)]! : -1;
   }
 
+  /** Ile aut przypada zwykle na pole drogi: najwięcej przy rynku dużego miasta, najmniej na szosie. */
+  private traffic(x: number, y: number): number {
+    const city = this.map.street[y * this.map.n + x]! - 1;
+    if (city < 0) return 0.06;
+    const c = this.map.cities[city]!;
+    const near = Math.max(0, 1 - Math.hypot(x - c.x, y - c.y) / c.radius);
+    return 0.1 + 0.45 * near * Math.min(1, 0.35 + this.scene.town.spreads[city]!);
+  }
+
+  private count(view: View): { cars: number; people: number } {
+    const n = this.map.n;
+    let [cars, people] = [0, 0];
+    // pola na skos ekranu: po = x + y, mo = x - y
+    for (let po = Math.max(0, Math.floor(view.y0 / 48)); po <= view.y1 / 48; po++) for (let mo = Math.floor(view.x0 / 96); mo <= view.x1 / 96; mo++) {
+      if ((po + mo) & 1) continue;
+      const [x, y] = [(po + mo) / 2, (po - mo) / 2];
+      if (x < 0 || y < 0 || x >= n || y >= n || !this.road[y * n + x]) continue;
+      const k = this.traffic(x, y);
+      cars += k;
+      if (this.map.street[y * n + x]) people += k * 2.6;
+    }
+    return { cars, people };
+  }
+
   private spawn(view: View): void {
     const { map } = this;
     const n = map.n;
@@ -238,14 +264,18 @@ export class Ambient {
       return x > 0 && y > 0 && x < n - 1 && y < n - 1 ? [x, y] : null;
     };
     const area = ((view.x1 - view.x0) * (view.y1 - view.y0)) / (192 * 48);
-    const carsMax = view.zoom < 0.2 ? 0 : Math.min(420, area * 0.16);
-    const walkMax = view.zoom < 0.42 ? 0 : Math.min(420, area * 0.34);
+    if ((this.recount -= 1) < 0) {
+      this.recount = 30;
+      this.crowds = this.count(view);
+    }
+    const carsMax = view.zoom < 0.2 ? 0 : Math.min(420, this.crowds.cars);
+    const walkMax = view.zoom < 0.42 ? 0 : Math.min(420, area * 0.34, this.crowds.people);
     for (let k = 0; k < 24 && this.cars.length < carsMax; k++) {
       const t = pickTile();
       if (!t) continue;
       const q = t[1] * n + t[0];
       const m = this.road[q]!;
-      if (!m || map.rail[q] || (!map.street[q] && Math.random() < 0.8)) continue;
+      if (!m || map.rail[q] || Math.random() > this.traffic(...t) / 0.55) continue;
       const din = Math.floor(Math.random() * 4);
       if (!(m & (1 << (din ^ 2)))) continue;
       const dout = this.choose(...t, din);
@@ -257,7 +287,7 @@ export class Ambient {
     }
     for (let k = 0; k < 24 && this.walkers.length < walkMax; k++) {
       const t = pickTile();
-      if (!t || !map.street[t[1] * n + t[0]] || !this.road[t[1] * n + t[0]]) continue;
+      if (!t || !map.street[t[1] * n + t[0]] || !this.road[t[1] * n + t[0]] || Math.random() > this.traffic(...t) / 0.55) continue;
       const c = Math.floor(Math.random() * 4);
       const w: Walker = { look: Math.floor(Math.random() * 8), x: t[0], y: t[1], c, tx: t[0], ty: t[1], tc: c, t: 1, speed: 1.5 + Math.random() * 0.7, ox: Math.random() * 1.3 - 0.65, oy: Math.random() * 1.3 - 0.65 };
       this.stroll(w);
@@ -269,7 +299,7 @@ export class Ambient {
       const Y = py(x + 0.5, y + 0.5);
       return X < view.x0 - 200 || X > view.x1 + 200 || Y < view.y0 - 200 || Y > view.y1 + 200;
     };
-    this.cars = this.cars.filter((c) => !out(c.x, c.y)).slice(0, Math.max(40, carsMax * 1.3));
+    this.cars = this.cars.filter((c) => !out(c.x, c.y)).slice(0, Math.max(12, carsMax * 1.4));
     this.walkers = view.zoom < 0.42 ? [] : this.walkers.filter((c) => !out(c.x, c.y));
   }
 
