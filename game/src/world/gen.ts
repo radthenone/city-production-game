@@ -1,7 +1,9 @@
 // Generator świata: morze, rzeka, jeziora, miasta z funkcjami, zakłady, drogi, kolej, pola i lasy.
-import { BIG_ORDER, HUGE_NAMES, HUGE_ORDER, BIG_SITES, CITIES, CITY_ORDER, FOOT, KIOSKS, NAMES, NEWCOMERS, RETAILERS, MALL_UNITS, MORE_NAMES, RURAL, isHub, spread, type AdKind, type CityKind, type Newcomer, type SiteType, type Works } from './catalog';
+import { BIG_ORDER, HUGE_NAMES, HUGE_ORDER, BIG_SITES, CITIES, CITY_ORDER, FOOT, KIOSKS, NAMES, NEWCOMERS, POOL, RETAILERS, MALL_UNITS, MORE_NAMES, RURAL, SIGHTS, isHub, spread, type AdKind, type CityKind, type Newcomer, type SiteType, type Works } from './catalog';
 import { fbm, hash, Rng } from './rng';
 import * as way from './highway';
+import * as sea from './shore';
+import type { Shore } from './shore';
 import { DIRS, findPath, TILE, type Cell } from './route';
 
 /** Bok mapy w polach w dawnych układach (1 i 2) i w obecnym. */
@@ -19,7 +21,7 @@ export interface Lot {
   rank: number;
   /** Tuż przed miejscem na centralę: zabudowa zostaje niska, żeby jej nie zasłonić. */
   low?: boolean;
-  use: 'mix' | 'works' | 'park' | 'church' | 'town_hall' | 'school' | 'hospital' | 'stadium' | 'gas_station';
+  use: 'sight' | 'mix' | 'works' | 'park' | 'church' | 'town_hall' | 'school' | 'hospital' | 'stadium' | 'gas_station';
 }
 export interface City {
   id: number;
@@ -97,6 +99,8 @@ export interface MapData {
   quay: { x: number; y: number };
   /** Autostrady; w światach z dawnych układów ich nie ma. */
   high: way.Highway | null;
+  /** Miasta nad jeziorem z plażą i molem. */
+  shores: Shore[];
 }
 
 const FREE = 0;
@@ -111,6 +115,8 @@ const WAY_X = 7;
 const WAY_Y = 8;
 const KNOT = 9;
 const VERGE = 10;
+/** Promenada, plaża i jezioro przy mieście: nic innego tu nie stanie. */
+const SHORE = 11;
 
 const opp = (d: number) => d ^ 2;
 /** Zostawia na liście tylko elementy spełniające warunek, w tej samej kolejności. */
@@ -122,10 +128,11 @@ function keep<T>(list: T[], ok: (q: T) => boolean): void {
 
 /**
  * Układ świata. Każda gra pamięta swój, żeby zapis trafił na te same miasta: 1 = centra handlowe na obrzeżach, 2 = w środku miast,
- * 3 = mapa cztery razy większa i zakłady także na wsi, 4 = dziewięć razy większa, 5 = autostrady.
+ * 3 = mapa cztery razy większa i zakłady także na wsi, 4 = dziewięć razy większa, 5 = autostrady,
+ * 6 = miasta nad jeziorami, z plażą i molem, oraz miejsca dla turystów.
  * Zmiana, która przesuwa miejsca, dostaje kolejny numer.
  */
-export const LAYOUT = 5;
+export const LAYOUT = 6;
 
 /** Kolejne próby z innym ziarnem, aż powstanie mapa, na której wszystko jest połączone. */
 export function generate(seed: number, layout = LAYOUT): MapData {
@@ -140,6 +147,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
   const big = layout > 2;
   const huge = layout > 3;
   const motor = layout > 4;
+  const coastal = layout > 5;
   const n = huge ? HUGE : big ? BIG : SMALL;
   const order = huge ? HUGE_ORDER : big ? BIG_ORDER : CITY_ORDER;
   const rng = new Rng(seed);
@@ -262,9 +270,13 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
   // --- położenie miast ----------------------------------------------------------------
   const sites: { kind: CityKind; x: number; y: number }[] = [];
   let quay = { x: 0, y: 0 };
-  for (const kind of order) {
+  const shores: Shore[] = [];
+  for (const [nth, kind] of order.entries()) {
     const r = CITIES[kind].radius;
     let best: Cell | null = null;
+    let lake: Shore | null = null;
+    const seaside = coastal && sea.wants(seed, nth, kind);
+    const apart = ([x0, y0, x1, y1]: [number, number, number, number]) => sites.every((s) => Math.hypot(Math.max(x0 - s.x, s.x - x1, 0), Math.max(y0 - s.y, s.y - y1, 0)) > CITIES[s.kind].radius + 9) && shores.map((s) => sea.bounds(s)).every((q) => x0 > q[2] + 3 || x1 < q[0] - 3 || y0 > q[3] + 3 || y1 < q[1] - 3);
     let score = -Infinity;
     for (let t = 0; t < 320; t++) {
       let x: number;
@@ -279,6 +291,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
       const gap = Math.min(...sites.map((s) => Math.hypot(s.x - x, s.y - y) - CITIES[s.kind].radius - r), 60);
       if (gap < 15) continue;
       if (motor && (toWay(x, y) < r + 7 || knots.some((k) => Math.max(Math.abs(k[0] - x), Math.abs(k[1] - y)) < r + 15))) continue;
+      if (shores.map((s) => sea.bounds(s)).some((q) => Math.hypot(Math.max(q[0] - x, x - q[2], 0), Math.max(q[1] - y, y - q[3], 0)) < r + 9)) continue;
       // rynek i miejsce na centrum handlowe muszą być na suchym
       if (big) {
         let wet = false;
@@ -296,12 +309,28 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
       const room = !big ? -Math.abs(gap - 24) * 0.5 : r > 10 ? Math.min(gap, 60) * 0.9 : -Math.abs(gap - 26) * 0.4;
       // większe miasta trzymają się węzłów autostrady
       const ramp = motor && r > 10 ? Math.max(0, Math.min(...knots.map((k) => Math.hypot(k[0] - x, k[1] - y))) - r - 26) * 0.35 : 0;
-      const v = (ok / all) * 100 + room - ramp + rng.next() * (big ? 26 : 12);
-      if (ok / all > (big ? 0.86 : 0.8) && v > score) [best, score] = [[x, y], v];
+      let v = (ok / all) * 100 + room - ramp + rng.next() * (big ? 26 : 12);
+      if (ok / all <= (big ? 0.86 : 0.8) || v + (seaside ? 80 : 0) <= score) continue;
+      const bay = seaside ? sea.plan(seed, nth, sites.length, x, y, r, n, (i, j) => !used[at(i, j)], dry, apart) : null;
+      if (bay) v += 80;
+      if (v > score) [best, score, lake] = [[x, y], v, bay];
     }
     if (!best && kind === 'town') continue;
     if (!best) return null;
     sites.push({ kind, x: best[0], y: best[1] });
+    if (lake) shores.push(lake);
+  }
+  for (const s of shores) {
+    const [x0, y0, x1, y1] = sea.bounds(s, 6).map(Math.round) as [number, number, number, number];
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) {
+      if (!inside(x, y)) continue;
+      const q = at(x, y);
+      const [u, v] = sea.local(s, x, y);
+      const d = sea.depth(seed, s, x, y);
+      if (u <= s.street) continue;
+      if (d < 6) land[q] = Math.max(-6, Math.min(land[q]!, Math.max(d, u <= s.street + sea.PROM ? 1.5 : -6)));
+      if ((d < 2.4 || (Math.abs(v) <= s.half + 1 && u < s.street + sea.WATER)) && !used[q]) used[q] = SHORE;
+    }
   }
 
   // --- port: nabrzeże na brzegu, przed nim głęboka woda --------------------------------
@@ -353,8 +382,15 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
   };
   for (const [id, s] of sites.entries()) {
     const prof = CITIES[s.kind];
-    const R = prof.radius;
-    const shape = (x: number, y: number) => Math.hypot(x - s.x, y - s.y) / (R * (0.82 + fbm(seed + 31 + id, x * 0.13, y * 0.13, 2) * 0.42));
+    // jezioro zabiera miastu jedną stronę, więc po pozostałych sięga trochę dalej
+    const bay = shores.find((q) => q.city === id);
+    const R = Math.round(prof.radius * (bay ? 1.12 : 1));
+    const round = (x: number, y: number) => Math.hypot(x - s.x, y - s.y) / (R * (0.82 + fbm(seed + 31 + id, x * 0.13, y * 0.13, 2) * 0.42));
+    // nad wodą miasto rośnie z dwóch środków: rynku i bulwaru, a za bulwarem już go nie ma
+    const shape = !bay ? round : (x: number, y: number) => {
+      const [u, v] = sea.local(bay, x, y);
+      return u > bay.street ? 9 : Math.min(round(x, y), 0.16 + Math.hypot((bay.street - u) * 1.3, v * 0.7) / (R * 1.02));
+    };
     // przy rynku kwartał w sam raz na centrum handlowe, frontem do jednej z dwóch głównych ulic
     const central = layout > 1 && s.kind !== 'town';
     const across = hash(seed, id, 41) < 0.5;
@@ -368,6 +404,11 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     };
     const xs = new Set(!central ? lines(s.x) : across ? lines(s.x, 0, 5) : lines(s.x, 4));
     const ys = new Set(!central ? lines(s.y) : across ? lines(s.y, 4) : lines(s.y, 0, 5));
+    if (bay) {
+      const [own, c] = bay.axis ? [ys, s.y] : [xs, s.x];
+      for (const p of own) if (p > c && p > c + bay.street - 3) own.delete(p);
+      own.add(c + bay.street);
+    }
     const isStreet = (x: number, y: number) => (xs.has(x) || ys.has(y)) && shape(x, y) < 1 && dry(x, y) && !used[at(x, y)];
     // zostaje tylko część połączona z rynkiem
     const seen = new Set<number>();
@@ -398,7 +439,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
       street[q] = 0;
       road[o]! &= ~(1 << opp(d));
     }
-    const city: City = { id, kind: s.kind, name: rng.pick((big ? [...NAMES[s.kind], ...(MORE_NAMES[s.kind] ?? []), ...((huge && HUGE_NAMES[s.kind]) || [])] : NAMES[s.kind]).filter((q) => !cities.some((c) => c.name === q))), x: s.x, y: s.y, radius: R, lots: [], tram: [] };
+    const city: City = { id, kind: s.kind, name: rng.pick((coastal ? POOL : big ? [...NAMES[s.kind], ...(MORE_NAMES[s.kind] ?? []), ...((huge && HUGE_NAMES[s.kind]) || [])] : NAMES[s.kind]).filter((q) => !cities.some((c) => c.name === q))), x: s.x, y: s.y, radius: R, lots: [], tram: [] };
     cities.push(city);
     // przedłużenia ulic zostają wolne, żeby drogi miały którędy wyjechać z miasta
     for (let y = s.y - R - 6; y <= s.y + R + 6; y++) for (let x = s.x - R - 6; x <= s.x + R + 6; x++) {
@@ -474,6 +515,9 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     const special: [Lot['use'], number, number, number][] = [['town_hall', 2, 2, 0.15], ['church', 2, 2, 0.35], ['school', 2, 2, 0.55], ['gas_station', 2, 1, 0.8]];
     if (prof.full > 40_000) special.push(['hospital', 3, 2, 0.6], ['stadium', 3, 3, 0.7]);
     if (s.kind === 'capital') special.push(['school', 2, 2, 0.8], ['church', 2, 2, 0.75], ['gas_station', 2, 1, 0.6]);
+    if (coastal) for (let k = 0, many = SIGHTS[s.kind]; k < many; k++) special.push(['sight', 2, 2, 0.12 + (0.6 * k) / many]);
+    // duże działki pod wieżowce i biurowce, zanim drobna zabudowa zajmie całe kwartały
+    if (coastal && R > 13) for (let k = 0; k < R - 6; k++) special.push(['mix', 2, 2, 0.15 + (0.55 * k) / (R - 6)]);
     for (const [use, w, d, r0] of special) {
       const from = cells.findIndex(([x, y]) => shape(x, y) > r0);
       for (const [x, y] of cells.slice(Math.max(0, from))) {
@@ -488,7 +532,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     for (const [x, y] of cells) {
       const h = hash(seed + 77, x, y);
       const q = shape(x, y);
-      const works = q > 0.55 && fbm(seed + 88, x * 0.18, y * 0.18, 2) < prof.works * 0.95 + 0.06;
+      const works = q > 0.55 && fbm(seed + 88, x * 0.18, y * 0.18, 2) < (coastal && s.kind === 'port' ? 0.5 : prof.works) * 0.95 + 0.06;
       const use = works ? 'works' : 'mix';
       if (h < (q < 0.7 ? 0.8 : 0.45) && put(x, y, 2, 2, h > 0.76 && !works ? 'park' : use)) continue;
       if (h < 0.92) {
@@ -584,7 +628,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
   }
 
   // --- kolej: drzewo rozpinające stacje i jedna pętla ----------------------------------------------
-  const solid = (x: number, y: number) => used[at(x, y)] === LOT || used[at(x, y)] === PLACE || used[at(x, y)] === PLOT || used[at(x, y)] === KNOT;
+  const solid = (x: number, y: number) => used[at(x, y)] === LOT || used[at(x, y)] === PLACE || used[at(x, y)] === PLOT || used[at(x, y)] === KNOT || used[at(x, y)] === SHORE;
   const lane = (q: number) => used[q] === WAY_X || used[q] === WAY_Y;
   /** Pas autostrady przecina się tylko w poprzek jej osi. */
   const under = (q: number, d: number) => (!lane(q) ? 0 : d % 2 === (used[q] === WAY_X ? 1 : 0) ? Infinity : 1);
@@ -1008,7 +1052,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     used[q] = VERGE;
     last = t;
   }
-  return { seed: id, layout, n, land, forest, road, rail, street, paved, used, cities, places, stations, spots, stops, fields, trees, plots, seaSide, quay, high };
+  return { seed: id, layout, n, land, forest, road, rail, street, paved, used, cities, places, stations, spots, stops, fields, trees, plots, seaSide, quay, high, shores };
 }
 
 /** Główne ulice (dojazdy do punktów i wyloty z miasta) istnieją od początku, a boczne powstają razem z zabudową wokół nich. */

@@ -1,7 +1,8 @@
 // Decyzje firm konkurencyjnych. Grają według tych samych zasad co gracz: kupują, wożą i sprzedają za własne pieniądze.
-import { AD_DAYS, HQ, IMPORTS, LOAN_MAX, MAKERS, PARTNER_IDS, RETAIL, RETAIL_IDS, VEHICLES, defOf, isService, type Partner, type Product, type Retail, type VehicleKind } from './config';
+import { AD_DAYS, HQ, IMPORTS, LOAN_MAX, MAKERS, PARTNER_IDS, RETAIL, RETAIL_IDS, SELL_BACK, VEHICLES, defOf, isService, type Partner, type Product, type Retail, type VehicleKind } from './config';
 import { DESIGNED, draftPrice, FORMS, GRADE_IDS, PARTS, specOf, tasteOf, type Draft } from './projects';
 import { isHub, type Works } from '../world/catalog';
+import { putUp } from './market';
 import { daysOf, freeBoxes, ordersOf, place, quote, type Deal } from './trade';
 import { total, type Company, type Route, type Sim, type Vehicle } from './sim';
 
@@ -140,10 +141,10 @@ function finances(sim: Sim, c: Company): void {
   if (c.money < 15_000 && c.loan < LOAN_MAX * 0.7) sim.borrow(1, c.id);
   else if (c.money > 250_000 && c.loan > 0) sim.borrow(-1, c.id);
   if (c.money > 0 || c.loan < LOAN_MAX * 0.7) return;
-  // ratunek: najsłabszy punkt idzie na sprzedaż
+  // ratunek: najsłabszy punkt idzie pod młotek, a bez chętnych do skupu
   const [worst, other] = sim.sitesOf(c.id).filter((p) => sim.def(p.id).pull).sort((a, b) => sim.site(a.id).last - sim.site(b.id).last);
   // bez ostatniego sklepu fabryka nie miałaby gdzie sprzedawać
-  if (worst && other && sim.site(worst.id).last < 0) sim.sellSite(worst.id, c.id);
+  if (worst && other && sim.site(worst.id).last < 0 && !sim.state.auctions.some((a) => a.seller === c.id)) putUp(sim, worst.id, sim.value(worst.id) * SELL_BACK, c.id);
 }
 
 /** Dokupuje pojazdy tam, gdzie towar zalega, i przestawia te, które wożą do pełnego magazynu. */

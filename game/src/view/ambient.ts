@@ -6,6 +6,7 @@ import { DIRS, lanePath, Path, TILE, type Cell } from '../world/route';
 import type { Atlas } from './assets';
 import { List, px, py, tint, type Emitter, type Scene } from './scene';
 import { Cranes } from './cranes';
+import { sailors, strollers } from './shore';
 import { flight, type Flight } from './flight';
 
 const LANE = 1.8;
@@ -78,6 +79,9 @@ export class Ambient {
   private walkers: Walker[] = [];
   private puffs: Puff[] = [];
   private readonly ships: Ship[] = [];
+  private readonly sailors: ReturnType<typeof sailors>;
+  private readonly strollers: ReturnType<typeof strollers>;
+  private clock = 0;
   /** Tor ogólnych kontenerowców; ich położenie wynika z rozkładu, a nie z czasu animacji. */
   private readonly voyage: Path;
   private readonly flight: Flight | null;
@@ -124,6 +128,8 @@ export class Ambient {
       return new Path(pts);
     };
     this.voyage = lane(edge + 0.95, 1, n + 14, 88);
+    this.sailors = sailors(map);
+    this.strollers = strollers(map);
     const place = map.places.find((p) => p.type === 'airport');
     this.flight = place ? flight(place) : null;
     this.cranes = new Cranes(map, map.places.find((p) => p.type === 'port')!, scene, atlas.sheets, atlas.sprites);
@@ -406,6 +412,7 @@ export class Ambient {
       w.t += (w.speed * dt) / L;
       if (w.t >= 1) this.stroll(w);
     }
+    this.clock += dt;
     for (const s of this.ships) s.s = (s.s + (s.sheet === 'boat' ? 5 : 9) * dt) % s.path.length;
     // dym z kominów czynnych zakładów i pary z parowozów
     this.emit += dt;
@@ -458,6 +465,7 @@ export class Ambient {
       const p = s.path.at(s.s);
       if (sh) this.scene.frame(sh, list, p.x, p.y, p.heading, 1, undefined, SEA);
     }
+    this.lakes(list, view);
     this.liners(list);
     this.cranes.draw(list, this.abroad.day(), (k) => SEA + k * 100, SEA + 800, (k) => this.abroad.deck(k));
     this.flight?.draw(this.abroad.day(), this.scene, sheets, list, SEA * 1.5);
@@ -467,6 +475,31 @@ export class Ambient {
       const r = p.size * (0.7 + q * 2.6);
       const [layer, u, v, w, h] = puff.box;
       list.add(p.key, p.x - r, p.y - r, 2 * r, 2 * r, u, v, w, h, layer, 0.5 * (1 - q) * Math.min(1, p.age * 4), p.dark);
+    }
+  }
+
+  /** Łódki na jeziorach i ludzie na promenadach; ich położenie wynika z czasu, więc te poza ekranem nic nie kosztują. */
+  private lakes(list: List, view: View): void {
+    const { sheets } = this.atlas;
+    const seen = (x: number, y: number, pad: number) => {
+      const [X, Y] = [px(x / TILE, y / TILE), py(x / TILE, y / TILE)];
+      return X > view.x0 - pad && X < view.x1 + pad && Y > view.y0 - pad && Y < view.y1 + pad;
+    };
+    for (const b of this.sailors) {
+      const [x, y] = b.path.pts[0]!;
+      const sheet = sheets[b.sheet];
+      if (!sheet || !seen(x, y, 1600)) continue;
+      const p = b.path.at((b.from + this.clock * b.speed) % b.path.length);
+      this.scene.frame(sheet, list, p.x, p.y, p.heading);
+    }
+    const { people } = sheets;
+    if (people && view.zoom >= 0.42) for (const w of this.strollers) {
+      const L = w.path.length;
+      const s = (w.from + this.clock * w.speed) % (2 * L);
+      const p = w.path.at(s < L ? s : 2 * L - s);
+      if (w.grow > this.scene.town.spreads[w.city]! || !seen(p.x, p.y, 60)) continue;
+      const dir = ((Math.round((p.heading / (2 * Math.PI)) * 8) + (s < L ? 0 : 4)) % 8 + 8) % 8;
+      this.scene.frame(people, list, p.x, p.y, 0, 1, w.look * 32 + dir * 4 + (Math.floor(s * 2.1) % 4), w.z ? 0.6 : 0, null, w.z);
     }
   }
 

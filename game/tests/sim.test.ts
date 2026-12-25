@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ADS, AD_DAYS, CARS, DAY_SECONDS, EXPORT_DAYS, HQ, IMPORT_MARKUP, PARTNERS, PLANES, REACH, SELL_BACK, SHIPS, SITES, TEST_MONEY, UNIT_TRADES, UPGRADE_DAYS, VEHICLES } from '../src/sim/config';
 import { designDays, type Draft } from '../src/sim/projects';
 import { DEFAULT_FOUNDING, ME, newState, Sim, slim, total, upgradeSave, type State, type Vehicle } from '../src/sim/sim';
+import { answer, asking, auctionOf, AUCTION_DAYS, bid, nextBid, propose, putUp } from '../src/sim/market';
 import { troubles } from '../src/sim/trouble';
 import { findPlace, ITEMS } from '../src/sim/room';
 import { abroad, deck, fill, freeBoxes, freight, giveUp, next, ordersOf, place, quote, shipPhase, type Deal } from '../src/sim/trade';
@@ -101,7 +102,7 @@ describe('gospodarka', () => {
     for (const c of old.companies) delete (c.sold as Partial<typeof c.sold>).greens;
     for (const p of map.places) if (p.type === 'packer') delete old.sites[p.id];
     sim = new Sim(map, upgradeSave(old));
-    expect(sim.state.version).toBe(18);
+    expect(sim.state.version).toBe(19);
     expect(sim.site('dairy1').stock).toEqual({ rawmilk: 12 });
     expect(sim.sitesOf(ME).filter((p) => p.type === 'packer')).toHaveLength(1);
     sim.step(4 * month);
@@ -365,6 +366,83 @@ describe('konkurencja', () => {
     expect(sim.site(shop).owner).toBe(ME);
     expect(sim.state.vehicles).toHaveLength(0);
     expect(sim.takeOver(sim.company(1).hq!)).toBe(false);
+  });
+
+  describe('licytacje i targowanie się', () => {
+    const rich = () => {
+      sim = begin(newState(map, { ...DEFAULT_FOUNDING, rich: true }));
+      huge();
+      const shop = nearest('supermarket', 'dairy1');
+      sim.company(1).money = 1e6;
+      expect(sim.buySite(shop, 1)).toBe(true);
+      return shop;
+    };
+
+    it('przebity dostaje pieniądze z powrotem, a punkt idzie do zwycięzcy', () => {
+      const shop = rich();
+      for (const c of sim.state.companies) if (c.ai) c.ai.next = 1e9; // konkurenci nic poza licytacją nie robią
+      expect(putUp(sim, shop, 50_000, 1)).toBe(true);
+      expect(bid(sim, shop, 40_000)).toBe(false); // poniżej ceny wywoławczej
+      const before = sim.me.money;
+      expect(bid(sim, shop, 50_000)).toBe(true);
+      expect(sim.me.money).toBe(before - 50_000);
+      expect(bid(sim, shop, 60_000)).toBe(false); // siebie się nie przebija
+      sim.company(2).money = 1e6;
+      expect(bid(sim, shop, nextBid(auctionOf(sim, shop)!), 2)).toBe(true);
+      expect(sim.me.money).toBe(before);
+      expect(sim.takeOver(shop)).toBe(false); // pod młotkiem nie ma sprzedaży od ręki
+      expect(bid(sim, shop, 900_000)).toBe(true);
+      const seller = sim.company(1).money;
+      sim.step((AUCTION_DAYS + 2) * DAY_SECONDS);
+      expect(auctionOf(sim, shop)).toBeUndefined();
+      expect(sim.site(shop).owner).toBe(ME);
+      expect(sim.company(1).money).toBeGreaterThan(seller + 700_000);
+    });
+
+    it('konkurenci licytują punkty wystawione przez gracza', () => {
+      rich();
+      for (const c of sim.state.companies) if (c.ai) Object.assign(c, { money: 2e6 });
+      const own = nearest('furniture', 'dairy1');
+      sim.buySite(own);
+      expect(putUp(sim, own, 30_000)).toBe(true);
+      sim.step(20 * DAY_SECONDS);
+      const a = auctionOf(sim, own)!;
+      expect(a.bids).toBeGreaterThan(0);
+      expect(a.bid).toBeLessThan(sim.value(own) * 2);
+      expect(sim.sellSite(own)).toBe(false); // jest już oferta
+      for (let d = 0; d < 120 && auctionOf(sim, own); d++) sim.step(DAY_SECONDS);
+      expect(sim.site(own).owner).toBeGreaterThan(ME);
+    });
+
+    it('właściciel schodzi z ceny, przyjmuje rozsądną ofertę i obraża się na śmieszną', () => {
+      const shop = rich();
+      const ask = sim.askingPrice(shop);
+      expect(propose(sim, shop, ask * 0.6)).toBe('counter');
+      const lower = asking(sim, shop);
+      expect(lower).toBeLessThan(ask);
+      const { money } = sim.me;
+      expect(propose(sim, shop, lower)).toBe('sold');
+      expect(sim.me.money).toBe(money - lower);
+      expect(sim.site(shop).owner).toBe(ME);
+      sim.company(1).money = 1e6;
+      const other = nearest('kiosk', 'dairy1');
+      sim.buySite(other, 1);
+      expect(propose(sim, other, 1000)).toBe('insulted');
+      expect(propose(sim, other, sim.askingPrice(other) * 0.95)).toBe('closed');
+    });
+
+    it('gracz może przyjąć ofertę konkurenta', () => {
+      rich();
+      const own = nearest('kiosk', 'dairy1');
+      sim.buySite(own);
+      sim.company(2).money = 1e6;
+      sim.state.proposals.push({ id: own, from: 2, price: 200_000, until: 99 });
+      const { money } = sim.me;
+      expect(answer(sim, own, true)).toBe(true);
+      expect(sim.me.money).toBe(money + 200_000);
+      expect(sim.site(own).owner).toBe(2);
+      expect(sim.state.proposals).toHaveLength(0);
+    });
   });
 
   it('po upadłości punkty firmy znów są do kupienia', () => {
@@ -693,7 +771,7 @@ describe('projekty towarów i usługi', () => {
     Object.assign(old.sites[lot], { stock: { car: 5 }, cars: { suv: 3, mini: 2 } });
     for (const c of old.companies) Object.assign(c, { designs: { mini: 0, suv: 12 }, soldCars: { suv: 7 } });
     const next = new Sim(map, upgradeSave(old));
-    expect(next.state.version).toBe(18);
+    expect(next.state.version).toBe(19);
     expect(next.design(ME, 'suv')).toMatchObject({ product: 'car', form: 'suv', day: 12, sold: 7 });
     expect(Object.fromEntries(next.kindsAt(lot, 'car'))).toEqual({ suv: 3, mini: 2 });
   });

@@ -3,6 +3,7 @@ import type { MapData } from '../world/gen';
 import type { Atlas, Images } from './assets';
 import { VERTEX, type Chunk, type Deck } from './deck';
 import type { Part } from './scene';
+import { sandy } from './shore';
 
 /** Rozmiar pola na ekranie przy skali 1. */
 export const HW = 96;
@@ -124,7 +125,7 @@ void main() {
   vec3 grass = mix(g(0.0, t / 4.5), g(0.0, t.yx / 7.3 + 0.37), 0.4);
   grass *= mix(vec3(0.86, 0.92, 0.84), vec3(1.16, 1.08, 0.98), smoothstep(0.25, 0.75, macro));
   vec3 col = mix(grass, g(1.0, t / 3.7), smoothstep(0.25, 0.8, m.g + rough * 0.4) * 0.9);
-  float beach = 1.0 - smoothstep(0.12, 0.42, land);
+  float beach = max(1.0 - smoothstep(0.12, 0.42, land), smoothstep(0.32, 0.62, m.b + rough * 0.35));
   vec3 wet = g(2.0, t / 3.0) * mix(0.62, 1.0, smoothstep(-0.05, 0.16, land));
   col = mix(col, wet, beach);
   if (land < 0.06) {
@@ -414,9 +415,11 @@ export class Renderer {
     gl.bufferData(gl.ARRAY_BUFFER, deck?.data ?? new Float32Array(0), gl.STATIC_DRAW);
     this.n = map.n;
     const px = new Uint8Array(map.n * map.n * 4);
+    const sand = sandy(map);
     for (let i = 0; i < map.n * map.n; i++) {
       px[i * 4] = Math.round(((map.land[i]! + 6) / 12) * 255);
       px[i * 4 + 1] = Math.round(map.forest[i]! * 255);
+      px[i * 4 + 2] = sand[i]!;
     }
     gl.bindTexture(gl.TEXTURE_2D, this.tex.map);
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, map.n, map.n, 0, gl.RGBA, gl.UNSIGNED_BYTE, px);

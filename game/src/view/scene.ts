@@ -1,5 +1,5 @@
 // Zamienia mapę i stan gry na obrazki: co, gdzie i w jakiej kolejności narysować.
-import { KINDS, CITIES, spread } from '../world/catalog';
+import { KINDS, CITIES, SIGHTS, spread, type CityKind } from '../world/catalog';
 import type { City, Lot, MapData, Place, Spot } from '../world/gen';
 import { fbm, hash } from '../world/rng';
 import { TILE } from '../world/route';
@@ -7,6 +7,7 @@ import type { Atlas, Sheet } from './assets';
 import { HEIGHT, HH, HW, STRIDE, viewOf, type Box, type Camera } from './gl';
 import { hasLot } from './lanes';
 import { covers } from './deck';
+import { quays, type Quay } from './shore';
 import { Town } from './town';
 
 /** Pola -> piksele świata. */
@@ -125,6 +126,34 @@ export interface Look {
 }
 
 /** Co stoi na działce przy danej liczbie mieszkańców. */
+/** Dokąd ludzie przyjeżdżają; pierwsze na liście stają najbliżej rynku. */
+const ATTRACTIONS: Record<CityKind, string[]> = {
+  capital: ['theatre', 'square', 'museum', 'cinema', 'opera', 'castle', 'funfair'], metro: ['cinema', 'square', 'theatre', 'museum', 'funfair', 'castle', 'opera'], resort: ['square', 'spa', 'cinema', 'aquapark', 'spa', 'funfair'],
+  port: ['square', 'cinema', 'museum'], tech: ['museum', 'square', 'cinema', 'opera'], industry: ['cinema', 'square'], mining: ['square', 'cinema'], farming: ['square', 'castle'], forest: ['castle', 'square'], town: ['square', 'castle', 'cinema'],
+};
+const seats = new WeakMap<City, Map<Lot, string>>();
+/** Które działki zajmują atrakcje. W światach z dawnych układów biorą kilka zwykłych dużych działek. */
+function sights(city: City, seed: number): Map<Lot, string> {
+  let out = seats.get(city);
+  if (out) return out;
+  out = new Map();
+  const own = city.lots.filter((l) => l.use === 'sight');
+  const list = ATTRACTIONS[city.kind];
+  const lots = (own.length ? own : city.lots.filter((l) => l.w === 2 && l.d === 2 && l.use === 'mix' && !l.low)).sort((a, b) => a.rank - b.rank);
+  // w miasteczku jest jedna atrakcja, za każdym razem inna; w większych miastach kolejność zaczyna się od różnych miejsc
+  const from = Math.floor(hash(seed + 13, city.x, city.y) * (SIGHTS[city.kind] < 3 ? list.length : 2));
+  // w dawnych układach najwyżej co trzecia duża działka, żeby zostało miejsce na wieżowce
+  const many = own.length ? own.length : Math.min(SIGHTS[city.kind], Math.ceil(lots.length / 3));
+  const step = own.length ? 1 : Math.max(2, Math.floor(lots.length / many));
+  for (let k = 0; k < many; k++) {
+    const lot = lots[own.length ? k : Math.min(lots.length - 1, k * step + 1)];
+    if (lot) out.set(lot, list[(from + k) % list.length]!);
+  }
+  seats.set(city, out);
+  return out;
+}
+const SQUARES = ['fountain', 'cafe', 'playground', 'bandstand', 'obelisk'];
+
 export function buildingsOn(city: City, lot: Lot, population: number, seed: number): Piece[] {
   const prof = CITIES[city.kind];
   const v = spread(city.kind, population) - lot.rank; // <0: jeszcze pusto, im więcej, tym gęściej
@@ -137,9 +166,15 @@ export function buildingsOn(city: City, lot: Lot, population: number, seed: numb
     return out;
   };
   const from = (list: readonly string[], x: number, y: number) => list[Math.floor(hash(seed + 21, x, y) * list.length)]!;
+  const squareAt = (x: number, y: number) => {
+    const s = from(SQUARES, x, y);
+    return `${s}_${s === 'cafe' ? lot.turn : 0}`;
+  };
   if (v < -0.02) return each((x, y) => (hash(seed + 3, x, y) < 0.35 ? `copse${1 + Math.floor(hash(seed, x, y) * 3)}_0` : ''));
+  const sight = sights(city, seed).get(lot);
+  if (sight) return one(sight, sight === 'funfair' ? 0 : lot.turn);
   const big = lot.w === 2 && lot.d === 2;
-  if (lot.use === 'park') return big ? one('big_park', 0) : each((x, y) => (v > 0.75 && h < 0.4 ? 'plaza_0' : `${from(['park1', 'park2', 'park3'], x, y)}_0`));
+  if (lot.use === 'park') return big ? one('big_park', 0) : each((x, y) => (v > 0.1 && hash(seed + 15, x, y) < 0.5 ? squareAt(x, y) : v > 0.75 && h < 0.4 ? 'plaza_0' : `${from(['park1', 'park2', 'park3'], x, y)}_0`));
   if (lot.use === 'stadium') return one('stadium', 0);
   if (lot.use !== 'mix' && lot.use !== 'works') return one(lot.use);
   if (lot.use === 'works') return big ? one(pick(KINDS.plant)) : lot.w + lot.d === 3 ? one(pick(KINDS.warehouse)) : each((x, y) => `${from(KINDS.shop, x, y)}_${lot.turn}`);
@@ -226,8 +261,11 @@ export class Scene {
   /** Pierwszy obrazek każdego zakładu, do podświetlenia zaznaczenia. */
   glow: string | null = null;
 
+  private readonly shores: Map<number, Quay[]>;
+
   constructor(readonly atlas: Atlas, readonly map: MapData, populations: number[]) {
     this.town = new Town(map, atlas);
+    this.shores = new Map(map.shores.map((s) => [s.city, quays(map, s)]));
     this.covers = map.high ? covers(map.high, map.n) : new Map();
     this.town.reset(populations);
     this.parts = [new Part(65536), ...map.cities.map(() => new Part(1024))];
@@ -361,6 +399,7 @@ export class Scene {
       else this.block(`${q.kind === 'way' ? 'billboard' : q.kind}_${q.turn}`, q.x, q.y, light, color);
     }
     this.town.each(city, day, (sprite, x, y) => this.block(sprite, x, y));
+    for (const q of this.shores.get(city) ?? []) if (q.grow <= spreads[city]!) this.block(q.sprite, q.x, q.y);
     // latarnie i drzewa przy ulicach
     for (const q of this.town.streets[city]!) {
       const m = road[q]!;
