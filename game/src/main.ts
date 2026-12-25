@@ -73,7 +73,7 @@ async function start(): Promise<void> {
     const p = cam.toWorld(sx, sy);
     const v = pickVehicle(sim, freight, p, cam.zoom);
     if (v !== null) return select({ kind: 'vehicle', id: v });
-    const seen = sim.map.places.flatMap((q) => {
+    const seen = sim.map.places.filter((q) => !q.host).flatMap((q) => {
       const l = look(q);
       return l ? [{ ...q, sprite: `${l.sprite}_${l.turn}` }] : isHq(q.type) ? [{ ...q, sprite: 'plaza_0' }] : [];
     });
@@ -92,7 +92,7 @@ async function start(): Promise<void> {
 
   let series = 0;
   /** Odbiorcy towaru z zaznaczonego punktu albo pojazdu; na mapie dostają kolor firmy. */
-  let lit = new Set<string>();
+  let lit = new Map<string, number>();
   let litKey = '';
   const highlight = () => {
     const s = hud.selection;
@@ -101,7 +101,12 @@ async function start(): Promise<void> {
     const key = from && `${series}.${from}.${sim.changes}.${sim.site(from).level}`;
     if (key === litKey) return;
     litKey = key;
-    lit = new Set(from ? sim.receivers(from) : []);
+    lit = new Map();
+    // lokal świeci razem ze swoim centrum; własne punkty mocniej niż te do kupienia
+    if (from) for (const id of sim.receivers(from)) {
+      const at = sim.place(id).host ?? id;
+      lit.set(at, Math.max(lit.get(at) ?? 0, sim.site(id).owner === ME ? 1.3 : 1.17));
+    }
   };
   const owner = (id: string) => {
     const o = sim.site(id).owner;
@@ -120,7 +125,7 @@ async function start(): Promise<void> {
     const stage = sim.stage(p.id);
     if (stage === 0) return null;
     if (stage < 3) return works(stage === 2);
-    return lit.has(p.id) ? { sprite: p.sprite, turn: p.turn, color: sim.me.color, wash: st.owner === ME ? 1.36 : 1.2 } : { sprite: p.sprite, turn: p.turn, color };
+    return lit.has(p.id) ? { sprite: p.sprite, turn: p.turn, color: sim.me.color, wash: lit.get(p.id)! } : { sprite: p.sprite, turn: p.turn, color };
   };
   const adColor = (spot: string) => {
     const a = sim.ad(spot);
@@ -167,7 +172,7 @@ async function start(): Promise<void> {
   };
   const randomWorld = () => Math.floor(Math.random() * 999_999) + 1;
   const open = (seed: number, state?: State) => {
-    const map = generate(seed);
+    const map = generate(seed, state?.layout);
     sim = new Sim(map, state ?? newState(map));
     series++;
     scene = new Scene(atlas, map, sim.state.cities.map((c) => c.population));

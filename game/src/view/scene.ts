@@ -149,7 +149,7 @@ export class Scene {
     this.town = new Town(map, atlas);
     this.town.reset(populations);
     this.buildGround();
-    for (const p of map.places) {
+    for (const p of map.places) if (!p.host) {
       for (const [bx, by, z] of STACKS[p.type] ?? []) {
         const [w, d] = p.turn ? [p.d, p.w] : [p.w, p.d];
         const gx = p.x + (p.turn ? d - by / TILE : bx / TILE);
@@ -209,7 +209,7 @@ export class Scene {
     for (const p of map.plots) if (p.kind === 'pasture') for (let j = 0; j < p.d; j++) for (let i = 0; i < p.w; i++) this.sprite(g, `pasture${1 + ((i * 3 + j) % 2)}_0`, p.x + i, p.y + j, p.x + i + p.y + j);
     // droga dochodzi do samej bramy, choć dla tras kończy się przed działką
     const arms = new Map<number, number>();
-    for (const p of [...map.places, ...map.stations]) if (hasLot(p) || p.type === 'port' || p.type === 'airport' || p.type === 'station') {
+    for (const p of [...map.places.filter((q) => !q.host), ...map.stations]) if (hasLot(p) || p.type === 'port' || p.type === 'airport' || p.type === 'station') {
       const [x, y] = p.gate;
       const arm = y === p.y - 1 ? 4 : x === p.x + p.w ? 8 : y === p.y + p.d ? 1 : 2;
       arms.set(y * n + x, (arms.get(y * n + x) ?? 0) | arm);
@@ -261,11 +261,11 @@ export class Scene {
       this.prop('trough_0', p.x, p.y, 0.6, 0.35);
     }
     for (const p of map.stations) this.block(`station_${p.turn}`, p.x, p.y, 1, NOBODY);
-    for (const p of map.places) {
+    for (const p of map.places) if (!p.host) {
       const light = this.glow === p.id ? 1.28 : 1;
       const q = look(p);
       if (q) this.block(`${q.sprite}_${q.turn}`, p.x, p.y, light, q.color ? tint(q.color) : NOBODY, !!q.color, q.wash ?? 1);
-      else if (p.type === 'hqbig') for (let j = 0; j < p.d; j++) for (let i = 0; i < p.w; i++) this.block((i + j) % 2 ? 'park1_0' : 'plaza_0', p.x + i, p.y + j, light);
+      else if (p.type === 'hqbig' || p.sprite === 'galeria') for (let j = 0; j < p.d; j++) for (let i = 0; i < p.w; i++) this.block((i + j) % 2 ? 'park1_0' : 'plaza_0', p.x + i, p.y + j, light);
     }
     for (const q of map.spots) {
       if (q.kind === 'bus' || q.kind === 'tram' || q.grow > spreads[q.city]!) continue;

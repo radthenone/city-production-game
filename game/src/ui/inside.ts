@@ -6,7 +6,6 @@ import { ME, type Sim } from '../sim/sim';
 import { small } from '../view/assets';
 import { groupsOf, InsideArt, skin } from '../view/art';
 import { InsideView, type Ghost } from '../view/inside';
-import type { Retailer, Works } from '../world/catalog';
 import { $, bar, ICONS, live, many, Pane, pct, signed, swatch, tons, zl } from './parts';
 import { pct1 } from './windows';
 
@@ -301,8 +300,7 @@ export class Inside {
     if (sim.site(id).owner !== ME) return this.close();
     const { money } = sim.me;
     const st = sim.site(id);
-    const type = sim.type(id) as Works | Retailer;
-    const list = catalogue(type, sim.def(id).accepts);
+    const list = catalogue(sim.fit(id), sim.def(id).accepts);
     const can = list.map((k) => (money >= ITEMS[k].price ? 1 : 0)).join('');
     const bad = this.tab === 'goods' || this.tab === 'items' ? troubles(sim, id) : [];
     const key = [this.tab, id, this.version, bad.join(), st.level, !!st.build, this.selected, !!this.view, this.tab === 'items' ? `${can}${this.trial.floor}${this.trial.wall}${sim.def(id).pull ? '' : `${sim.changes}${[0, 1, 2].map((k) => sim.linePrice(id, k))}${money >= 10_000}`}` : '', this.tab === 'goods' ? sim.changes + sim.state.vehicles.length : ''].join('|');

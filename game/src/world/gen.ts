@@ -1,5 +1,5 @@
 // Generator świata: morze, rzeka, jeziora, miasta z funkcjami, zakłady, drogi, kolej, pola i lasy.
-import { CITIES, CITY_ORDER, FOOT, KIOSKS, NAMES, RETAILERS, isHub, spread, type AdKind, type CityKind, type SiteType, type Works } from './catalog';
+import { CITIES, CITY_ORDER, FOOT, KIOSKS, NAMES, RETAILERS, MALL_UNITS, isHub, spread, type AdKind, type CityKind, type SiteType, type Works } from './catalog';
 import { fbm, hash, Rng } from './rng';
 import { DIRS, findPath, type Cell } from './route';
 
@@ -51,6 +51,8 @@ export interface Place {
   sprite: string; // nazwa obrazka bez obrotu
   /** Miasto zbuduje ten punkt, gdy zabudowa sięgnie tak daleko (patrz `spread`); 0 = stoi od początku. */
   grow: number;
+  /** Centrum handlowe, w którym jest ten lokal. */
+  host?: string;
 }
 export interface Deco {
   sprite: string;
@@ -68,6 +70,7 @@ export interface Plot {
 }
 export interface MapData {
   seed: number;
+  layout: number;
   n: number;
   /** Odległość od brzegu w polach: dodatnia na lądzie, ujemna na wodzie. */
   land: Float32Array;
@@ -101,15 +104,21 @@ const PLOT = 6;
 const opp = (d: number) => d ^ 2;
 
 /** Kolejne próby z innym ziarnem, aż powstanie mapa, na której wszystko jest połączone. */
-export function generate(seed: number): MapData {
+/**
+ * Układ świata. Każda gra pamięta swój, żeby zapis trafił na te same miasta: 1 = centra handlowe na obrzeżach, 2 = w środku miast.
+ * Zmiana, która przesuwa miejsca, dostaje kolejny numer.
+ */
+export const LAYOUT = 2;
+
+export function generate(seed: number, layout = LAYOUT): MapData {
   for (let k = 0; k < 40; k++) {
-    const m = attempt(seed, (seed + k * 7919) >>> 0);
+    const m = attempt(seed, (seed + k * 7919) >>> 0, layout);
     if (m) return m;
   }
   throw new Error(`Nie udało się ułożyć mapy dla świata ${seed}`);
 }
 
-function attempt(id: number, seed: number): MapData | null {
+function attempt(id: number, seed: number, layout: number): MapData | null {
   const n = N;
   const rng = new Rng(seed);
   const at = (x: number, y: number) => y * n + x;
@@ -248,19 +257,25 @@ function attempt(id: number, seed: number): MapData | null {
   const count: Record<string, number> = {};
   const addPlace = (type: SiteType, city: number, x: number, y: number, w: number, d: number, at0: { turn: 0 | 1; gate: Cell }, grow = 0) => {
     const k = (count[type] = (count[type] ?? 0) + 1);
-    places.push({ id: `${type}${k}`, type, city, x, y, w, d, ...at0, sprite: type === 'kiosk' ? `kiosk${1 + (k % KIOSKS)}` : type, grow });
+    places.push({ id: `${type}${k}`, type, city, x, y, w, d, ...at0, sprite: type === 'kiosk' ? `kiosk${1 + (k % KIOSKS)}` : type === 'mall' && layout > 1 ? 'galeria' : type, grow });
   };
   for (const [id, s] of sites.entries()) {
     const prof = CITIES[s.kind];
     const R = prof.radius;
     const shape = (x: number, y: number) => Math.hypot(x - s.x, y - s.y) / (R * (0.82 + fbm(seed + 31 + id, x * 0.13, y * 0.13, 2) * 0.42));
-    const lines = (c: number) => {
+    // przy rynku kwartał w sam raz na centrum handlowe, frontem do jednej z dwóch głównych ulic
+    const central = layout > 1;
+    const across = hash(seed, id, 41) < 0.5;
+    const lines = (c: number, back = 0, ahead = 0) => {
       const out = [c];
-      for (const sign of [-1, 1]) for (let p = c; Math.abs(p - c) < R + 4;) out.push((p += sign * rng.pick([3, 3, 4, 4, 5])));
+      for (const sign of [-1, 1]) for (let p = c; Math.abs(p - c) < R + 4;) {
+        const step = rng.pick([3, 3, 4, 4, 5]);
+        out.push((p += sign * ((p === c && (sign < 0 ? back : ahead)) || step)));
+      }
       return out;
     };
-    const xs = new Set(lines(s.x));
-    const ys = new Set(lines(s.y));
+    const xs = new Set(!central ? lines(s.x) : across ? lines(s.x, 0, 5) : lines(s.x, 4));
+    const ys = new Set(!central ? lines(s.y) : across ? lines(s.y, 4) : lines(s.y, 0, 5));
     const isStreet = (x: number, y: number) => (xs.has(x) || ys.has(y)) && shape(x, y) < 1 && dry(x, y) && !used[at(x, y)];
     // zostaje tylko część połączona z rynkiem
     const seen = new Set<number>();
@@ -305,6 +320,16 @@ function attempt(id: number, seed: number): MapData | null {
       for (let j = 0; j < d; j++) if (isRoad(x - 1, y + j)) return { turn: 1, gate: [x - 1, y + j] };
       return null;
     };
+    if (central) {
+      const [w, d] = size('mall', across ? 0 : 1);
+      const [x, y] = across ? [s.x + 1, s.y - d] : [s.x - w, s.y + 1];
+      const gate: Cell = across ? [x + (w >> 1), y + d] : [x + w, y + (d >> 1)];
+      if (!freeRect(x, y, w, d) || !isRoad(...gate)) return null;
+      mark(x, y, w, d, PLACE);
+      // duże miasto ma je od razu, w mniejszym działka jest skwerem, dopóki miasto nie urośnie
+      const now = spread(s.kind, prof.population);
+      addPlace('mall', id, x, y, w, d, { turn: across ? 0 : 1, gate }, prof.shops.mall ? 0 : now + (prof.later.mall ? 0.08 : 0.2));
+    }
     // punkty handlowe i działka pod siedzibę firmy: od rynku po obrzeża
     const cells: Cell[] = [];
     for (let y = s.y - R - 4; y <= s.y + R + 4; y++) for (let x = s.x - R - 4; x <= s.x + R + 4; x++) if (inside(x, y) && shape(x, y) < 1.12) cells.push([x, y]);
@@ -313,7 +338,7 @@ function attempt(id: number, seed: number): MapData | null {
     const trade: [SiteType, number, boolean][] = [['hqbig', 0.2, true], ['hq', 0.14, true], ['hq', 0.34, true], ['hq', 0.5, true]];
     if (prof.ads.metro) trade.push(['hqbig', 0.42, true]);
     const reach: Partial<Record<SiteType, number>> = { store: 0.02, supermarket: 0.2, carshop: 0.35, kiosk: 0.1 };
-    for (const type of RETAILERS) if (type !== 'mall') {
+    for (const type of RETAILERS) {
       const [first, more] = [prof.shops[type] ?? 0, prof.later[type] ?? 0];
       for (let k = 0; k < first; k++) trade.push([type, reach[type]! + (k / first) * (now - 0.08 - reach[type]!), true]);
       for (let k = 0; k < more; k++) trade.push([type, now + 0.06 + ((k + 0.3) / more) * (0.94 - now), false]);
@@ -438,7 +463,7 @@ function attempt(id: number, seed: number): MapData | null {
   // --- zakłady wokół miast --------------------------------------------------------------------
   const wanted = cities.flatMap((c) => {
     const { shops, later, sites: works } = CITIES[c.kind];
-    const malls = Array.from({ length: (shops.mall ?? 0) + (later.mall ?? 0) }, (_, k) => ['mall', c, k < (shops.mall ?? 0) ? 0 : 0.78 + 0.16 * k] as const);
+    const malls = Array.from({ length: layout > 1 ? 0 : (shops.mall ?? 0) + (later.mall ?? 0) }, (_, k) => ['mall', c, k < (shops.mall ?? 0) ? 0 : 0.78 + 0.16 * k] as const);
     return [...malls, ...works.map((type) => [type, c, 0] as const)];
   });
   for (const [type, c, grow] of wanted) {
@@ -730,7 +755,9 @@ function attempt(id: number, seed: number): MapData | null {
   for (const p of places) if (p.type === 'hq' || p.type === 'hqbig') {
     for (const l of cities[p.city]!.lots) if (l.x + l.w > p.x && l.y + l.d > p.y && l.x < p.x + p.w + 3 && l.y < p.y + p.d + 3) l.low = true;
   }
-  return { seed: id, n, land, forest, road, rail, street, paved, used, cities, places, stations, spots, stops, fields, trees, plots, seaSide, quay };
+  // lokale w centrach handlowych: osobne punkty pod wspólnym dachem i z tą samą bramą
+  for (const m of places.filter((p) => p.type === 'mall')) MALL_UNITS.forEach((type, k) => places.push({ ...m, id: `${m.id}.${k + 1}`, type, host: m.id }));
+  return { seed: id, layout, n, land, forest, road, rail, street, paved, used, cities, places, stations, spots, stops, fields, trees, plots, seaSide, quay };
 }
 
 /** Główne ulice (dojazdy do punktów i wyloty z miasta) istnieją od początku, a boczne powstają razem z zabudową wokół nich. */

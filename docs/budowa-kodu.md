@@ -8,6 +8,7 @@ Vite i TypeScript bez frameworka. Mapa to własny renderer WebGL 2, wnętrza to 
 | `game/src/world/` | generator świata, katalog budynków i miast, trasy: [swiat.md](swiat.md) |
 | `game/src/sim/config.ts` | wszystkie liczby gry |
 | `game/src/sim/sim.ts` | stan gry, produkcja, sprzedaż, pojazdy, zapis |
+| `game/src/sim/trouble.ts` | co w punkcie nie działa, pełnymi zdaniami |
 | `game/src/sim/room.ts` | wyposażenie i układ wnętrz oraz co z nich wynika |
 | `game/src/sim/trains.ts`, `trade.ts`, `rivals.ts` | ogólne pociągi, handel zagraniczny, decyzje konkurentów |
 | `game/src/view/scene.ts`, `gl.ts`, `town.ts` | co i w jakiej kolejności narysować na mapie, rosnące miasta |
@@ -16,7 +17,7 @@ Vite i TypeScript bez frameworka. Mapa to własny renderer WebGL 2, wnętrza to 
 | `game/src/view/lanes.ts`, `lots.ts`, `chase.ts` | place przed zakładami i sklepami: które działki mają wjazd, manewry ciężarówek i kolejka przed bramą, doganianie pozycji z symulacji po wyjeździe |
 | `game/src/view/inside.ts`, `yard.ts`, `pasture.ts`, `lift.ts`, `crowd.ts`, `art.ts` | wnętrza i farma z bliska: [wnetrza.md](wnetrza.md) |
 | `game/src/ui/` | pasek, panele, okna firmy, formularz założenia, mała mapa |
-| `game/tests/` | testy zasad gry, wnętrz i generatora |
+| `game/tests/` | testy zasad gry, wnętrz i generatora; `chains.test.ts` wozi każdy towar na każdą półkę |
 
 ## Zasady
 
@@ -25,6 +26,6 @@ Vite i TypeScript bez frameworka. Mapa to własny renderer WebGL 2, wnętrza to 
 
 ## Zapis
 
-- Stan jest w `localStorage` jako JSON, z polem `version`. Obecnie wersja 11.
+- Stan jest w `localStorage` jako JSON, z polem `version`. Obecnie wersja 13.
 - Zmiana kształtu stanu: podnieś wersję i dopisz przejście ze starszych w `upgradeSave` (`sim.ts`) razem z testem.
-- W zapisie jest numer świata, a nie mapa, więc mapa musi dać się odtworzyć bez zmian.
+- W zapisie jest numer świata i układu (`world`, `layout`), a nie mapa, więc mapa musi dać się odtworzyć bez zmian.

@@ -1,7 +1,7 @@
 // Interfejs mapy: pasek górny, menu firmy, etykiety nad budynkami i panel zaznaczonego miejsca. Zwykły DOM, bez bibliotek.
 import {
-  ADS, AD_DAYS, REACH, defOf, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, DAYS_PER_MONTH, IMPORTS, LINES, MAKERS, SOW_DAYS, PRODUCTS, RETAIL, RETAIL_IDS, SELL_BACK, SITES, CARS, CAR_IDS, TRAIN, WAGON_OF, WAGONS_MAX, VEHICLES, VEHICLE_KINDS,
-  type Product, type CarModel, type Retail, type VehicleKind,
+  ADS, AD_DAYS, REACH, defOf, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, DAYS_PER_MONTH, IMPORTS, LINES, MAKERS, SOW_DAYS, PRODUCTS, RETAIL, RETAIL_IDS, SELL_BACK, SITES, CARS, CAR_IDS, TRAIN, WAGON_OF, WAGONS_MAX, VEHICLES, VEHICLE_KINDS, TRADES, tradesOf,
+  type Product, type CarModel, type Retail, type Trade, type VehicleKind,
 } from '../sim/config';
 import { GOALS, ME, total, type Notice, type Haul, type Sim, type Vehicle } from '../sim/sim';
 import type { Thumbs } from '../view/assets';
@@ -112,7 +112,9 @@ export class Hud {
   /** Nazwa z miastem, a gdy w mieście są dwa takie same zakłady, także z numerem. */
   private name(id: string): string {
     const { sim } = this;
-    const same = sim.map.places.filter((p) => p.type === sim.type(id) && p.city === sim.place(id).city);
+    const { host, city } = sim.place(id);
+    if (host) return `${sim.name(id)}, lokal ${id.split('.')[1]}`;
+    const same = sim.map.places.filter((p) => p.type === sim.type(id) && p.city === city);
     return `${sim.name(id)}${same.length > 1 ? ` ${same.findIndex((p) => p.id === id) + 1}` : ''}`;
   }
 
@@ -176,6 +178,11 @@ export class Hud {
       }
       case 'upHq': sim.upgradeHq(); break;
       case 'buy': sim.buySite(a); break;
+      case 'trade': {
+        const [id, trade] = a.split('>') as [string, Trade];
+        if (sim.setTrade(id, trade) && sim.site(id).owner === ME) this.toast({ text: `Nowa branża: ${TRADES[trade].name.toLowerCase()}. Sprawdź, skąd przywieźć towar.`, tone: 'good' });
+        break;
+      }
       case 'offer': {
         const from = sim.company(sim.site(a).owner).name;
         if (sim.takeOver(a)) this.toast({ text: `${from} sprzedaje Ci punkt: ${this.name(a)}`, tone: 'good' });
@@ -293,7 +300,7 @@ export class Hud {
       this.marks.set(key, { el, x, y, type, w: 0 });
     };
     for (const c of this.sim.map.cities) add(`city${c.id}`, 'city', String(c.id), px(c.x, c.y), py(c.x, c.y), 'city');
-    for (const p of this.sim.map.places) add(p.id, 'site', p.id, px(p.x + p.w / 2, p.y + p.d / 2), py(p.x, p.y) - this.roof(p), 'site');
+    for (const p of this.sim.map.places) if (!p.host) add(p.id, 'site', p.id, px(p.x + p.w / 2, p.y + p.d / 2), py(p.x, p.y) - this.roof(p), 'site');
     for (const q of this.sim.map.spots) if (q.kind !== 'bus' && q.kind !== 'tram') add(q.id, 'ad', q.id, px(q.x + 0.5, q.y + 0.5), py(q.x, q.y) - (q.kind === 'stop' ? -8 : q.kind === 'metro' ? 34 : 74), 'ad');
   }
 
@@ -380,7 +387,11 @@ export class Hud {
           html = `<b>${logo(c.logo)}<i>${def.name}</i></b><small>${esc(c.name)}</small>${bad ? '<em title="Coś tu nie działa, kliknij">!</em>' : ''}`;
         } else {
           state = def.price === 0 ? 'public' : 'sale';
-          html = `<b><i>${def.name}</i></b>${def.price ? `<small>${zl(def.price)}</small>` : ''}`;
+          const units = p.type === 'mall' ? this.units(id) : [];
+          const free = units.filter((q) => sim.site(q.id).owner < 0).length;
+          // centrum z moim sklepem ma na mapie mój znak
+          const own = units.some((q) => sim.site(q.id).owner === ME);
+          html = `<b>${own ? logo(sim.me.logo) : ''}<i>${def.name}</i></b>${def.price ? `<small>${zl(def.price)}</small>` : units.length ? `<small>${free ? many(free, 'wolny lokal', 'wolne lokale', 'wolnych lokali') : 'wszystko zajęte'}</small>` : ''}`;
         }
       }
       if (m.el.dataset.state !== state || m.el.dataset.html !== html || m.el.dataset.color !== color) {
@@ -538,6 +549,7 @@ export class Hud {
     const def = sim.def(id);
     const type = sim.type(id);
     if (isHq(type)) return this.renderHq(id, force);
+    if (type === 'mall') return this.renderMall(id, force);
     const city = sim.city(id);
     const mine = st.owner === ME;
     const here = sim.state.vehicles.filter((v) => v.owner === ME && (v.from === id || v.to === id));
@@ -545,10 +557,12 @@ export class Hud {
     const up = sim.upgradePrice(id);
     const ask = st.owner > 0 ? sim.askingPrice(id) : 0;
     const bad = mine ? troubles(sim, id) : [];
-    const key = ['site', id, bad.join(), mine ? this.held(id).join() + sim.leftovers(id).join() : '', sim.changes, st.level, !!st.build, sim.isOpen(id), sim.hasRoom(ME), here.map((v) => v.id).join(), afford(def.price), afford(ask), Math.round(ask / 5000), up !== null && afford(up), isHub(type) && sim.hubGoods(type).join(), ...[0, 1, 2].map((k) => sim.linePrice(id, k)), hasRoom(type) ? sim.stats(id).lines.join() : 0, me.money >= (LINES[type as Works]?.price ?? 0), this.quit, VEHICLE_KINDS.map((k) => afford(VEHICLES[k].price)).join(), this.selling].join('|');
+    const { host } = sim.place(id);
+    const key = ['site', id, st.trade, bad.join(), mine ? this.held(id).join() + sim.leftovers(id).join() : '', sim.changes, st.level, !!st.build, sim.isOpen(id), sim.hasRoom(ME), here.map((v) => v.id).join(), afford(def.price), afford(ask), Math.round(ask / 5000), up !== null && afford(up), isHub(type) && sim.hubGoods(type).join(), ...[0, 1, 2].map((k) => sim.linePrice(id, k)), hasRoom(type) ? sim.stats(id).lines.join() : 0, me.money >= (LINES[type as Works]?.price ?? 0), this.quit, VEHICLE_KINDS.map((k) => afford(VEHICLES[k].price)).join(), this.selling].join('|');
     this.setPanel(key, () => {
       const owner = st.owner < 0 ? null : sim.company(st.owner);
       let h = this.head(sim.place(id).sprite, def.name, def.text, owner?.color);
+      if (host) h += `<button class="link" data-do="site" data-a="${host}">Lokal ${id.split('.')[1]}, ${SITES.mall.name.toLowerCase()}</button>`;
       if (owner) h += `<button class="owner" data-do="company" data-a="${owner.id}">${firm(owner)}</button>`;
       const bonus = sim.bonus(id);
       h += `<button class="link" data-do="city" data-a="${city.id}">${city.name}, ${CITIES[city.kind].title}${bonus > 1 ? `: wydajność +${Math.round((bonus - 1) * 100)}%` : ''}</button>`;
@@ -567,6 +581,7 @@ export class Hud {
       if (!sim.isOpen(id)) return `${h}<p class="hint">Miasto dopiero to buduje. ${live(() => cap(left(st.open - sim.state.day)))}, potem będzie można kupić.</p></div>`;
       if (!mine) {
         const price = owner ? ask : def.price;
+        if (host && !owner) h += `<h3>Co tu sprzedawać?</h3>${this.trades(id)}`;
         h += `<dl>${owner ? `<dt>Wartość punktu</dt><dd>${zl(sim.value(id))}</dd>` : ''}<dt>${owner ? 'Właściciel odda za' : 'Cena zakupu'}</dt><dd>${zl(price)}</dd><dt>Utrzymanie</dt><dd>${zl(def.upkeep * DAYS_PER_MONTH)} miesięcznie</dd><dt>Pensje załogi (${sim.crew(id)})</dt><dd>${zl(sim.crew(id) * WAGE)} miesięcznie</dd></dl>
           ${sim.hasRoom(ME) ? '' : `<p class="hint">Twoja centrala obsługuje najwyżej ${sim.siteLimit(ME)} punktów.</p><button class="second" data-do="site" data-a="${me.hq}">Rozbuduj centralę</button>`}
           <button class="go" data-do="${owner ? 'offer' : 'buy'}" data-a="${id}" ${afford(price) && sim.hasRoom(ME) ? '' : 'disabled'}>${afford(price) ? `${owner ? 'Odkup' : 'Kup'} za ${zl(price)}` : `Brakuje ${zl(price - me.money)}`}</button>`;
@@ -587,9 +602,39 @@ export class Hud {
       h += `<h3>Poziom ${st.level} z 3</h3><p class="hint">Utrzymanie ${zl(sim.upkeep(id) * DAYS_PER_MONTH)}, pensje ${zl(sim.wages(id) * DAYS_PER_MONTH)} miesięcznie.</p>`;
       if (st.build) h += `<h3>Rozbudowa ${live(() => pct(1 - (st.build ? st.build.until - sim.state.day : 0) / UPGRADE_DAYS), 'num')}</h3>${bar(() => 1 - (st.build ? st.build.until - sim.state.day : 0) / UPGRADE_DAYS, 'work')}`;
       else if (up !== null) h += `<button class="second" data-do="upgrade" data-a="${id}" ${afford(up) ? '' : 'disabled'}>${def.recipe ? `Rozbuduj: ${sim.rate(id, st.level + 1).toFixed(1).replace('.', ',')} t dziennie ${type === 'farm' ? `, ${st.level === 1 ? 'drugie' : 'trzecie'} pole` : type === 'packer' ? '' : `, ${st.level === 1 ? 'druga' : 'trzecia'} linia`} i dostawy do ${km(REACH[st.level] ?? 0)}` : 'Powiększ sklep, przyjdzie więcej klientów,'} za ${zl(up)}</button>`;
+      if (host) h += `<h3>Zmiana branży</h3>${this.trades(id)}<p class="hint">Kosztuje ${zl(sim.tradePrice(id))} razem z nowym wyposażeniem. Stary towar pójdzie na tani skup.</p>`;
       const back = zl(sim.value(id) * SELL_BACK);
       h += `<button class="plainer" data-do="sellSite" data-a="${id}">${this.selling === id ? `Na pewno sprzedać za ${back}? Kliknij jeszcze raz` : `Sprzedaj punkt za ${back}`}</button>`;
       return `${h}</div>`;
+    }, force);
+  }
+
+  private units(mall: string): Place[] {
+    return this.sim.map.places.filter((p) => p.host === mall);
+  }
+
+  /** Branże do wyboru: w wolnym lokalu to tylko plan, we własnym od razu przebudowa. */
+  private trades(id: string): string {
+    const { sim } = this;
+    const { trade, owner } = sim.site(id);
+    const poor = owner === ME && sim.me.money < sim.tradePrice(id);
+    return `<div class="picks trades">${tradesOf(sim.type(id)).map((t) => `<button data-do="trade" data-a="${id}>${t}" aria-pressed="${t === trade}" title="${TRADES[t].text}" ${poor && t !== trade ? 'disabled' : ''}><b>${TRADES[t].name}</b><span>${t === 'all' ? 'każdy towar' : TRADES[t].accepts.map((p) => swatch(p)).join('')}</span></button>`).join('')}</div>`;
+  }
+
+  /** Centrum handlowe: lista lokali z ceną albo firmą, która już tam sprzedaje. */
+  private renderMall(id: string, force: boolean): void {
+    const { sim } = this;
+    const city = sim.city(id);
+    this.setPanel(['mall', id, sim.changes, sim.isOpen(id)].join('|'), () => {
+      const def = sim.def(id);
+      let h = `${this.head(sim.place(id).sprite, def.name, def.text)}<button class="link" data-do="city" data-a="${city.id}">${city.name}, ${CITIES[city.kind].title}</button>`;
+      if (!sim.isOpen(id)) return `${h}<p class="hint">Miasto dopiero to buduje. ${live(() => cap(left(sim.site(id).open - sim.state.day)))}, potem będzie można kupić lokale.</p></div>`;
+      return `${h}<h3>Lokale</h3><ul class="list places">${this.units(id).map((p, k) => {
+        const st = sim.site(p.id);
+        const d = sim.def(p.id);
+        const c = st.owner >= 0 ? sim.company(st.owner) : null;
+        return `<li><button data-do="site" data-a="${p.id}"><span class="slot" style="${c ? `background:${c.color};color:#fff` : ''}">${k + 1}</span><span><b>${c ? d.name : p.type === 'anchor' ? 'Duży wolny lokal' : 'Wolny lokal'}</b><small>${c ? firm(c) : `do kupienia za ${zl(d.price)}`}</small></span></button></li>`;
+      }).join('')}</ul></div>`;
     }, force);
   }
 
@@ -685,10 +730,10 @@ export class Hud {
   /** Skąd sklep może dostać towar, którego nikt do niego nie wozi. */
   private suppliers(id: string): string {
     const { sim } = this;
-    const lacking = sim.def(id).accepts.filter((p) => !sim.state.vehicles.some((v) => v.to === id && v.product === p));
+    const lacking = sim.def(id).accepts.filter((p) => !sim.state.vehicles.some((v) => v.to === id && (v.want ? v.want === p : sim.goodsOf(v.from, v.owner).includes(p))));
     if (!lacking.length) return '';
     return `<h3>Tego nikt tu nie wozi</h3>${lacking.map((p) => {
-      const from = sim.sitesOf(ME).find((q) => sim.def(q.id).makes?.includes(p));
+      const from = sim.sitesOf(ME).find((q) => sim.goodsOf(q.id).includes(p));
       const { type } = MAKERS[p];
       return `<button class="link" data-do="${from ? 'site' : 'show'}" data-a="${from ? from.id : type}">${PRODUCTS[p].name}: ${from ? `wyślij z punktu ${this.name(from.id)}` : `znajdź na sprzedaż: ${SITES[type].name.toLowerCase()}`}</button>`;
     }).join('')}`;
@@ -711,10 +756,10 @@ export class Hud {
       <div class="stock"><span>Zabudowa miasta</span>${live(() => pct(this.size(id)), 'num')}${bar(() => this.size(id))}</div><p class="hint">Największe może mieć ${int(CITIES[c.kind].full)} mieszkańców.</p>
       <button class="link" data-do="adsOf" data-a="${id}">Reklama w mieście: ${sim.spotsIn(id).filter((q) => !sim.ad(q.id)).length} wolnych miejsc${sim.adBoost(id, ME) ? `, Twoja premia +${pct1(sim.adBoost(id, ME))}` : ''}</button>
       ${this.marketTable(id)}
-      <h3>Punkty</h3><ul class="list places">${sim.map.places.filter((p) => p.city === id && !isHq(p.type) && sim.stage(p.id) > 0).sort((a, b) => SITES[b.type as SiteType].price - SITES[a.type as SiteType].price).map((p) => {
+      <h3>Punkty</h3><ul class="list places">${sim.map.places.filter((p) => p.city === id && !p.host && !isHq(p.type) && sim.stage(p.id) > 0).sort((a, b) => SITES[b.type as SiteType].price - SITES[a.type as SiteType].price).map((p) => {
         const { owner } = sim.site(p.id);
         const def = sim.def(p.id);
-        return `<li><button data-do="site" data-a="${p.id}"><img src="${this.thumbs.get(p.sprite, owner < 0 ? undefined : sim.company(owner).color)}" alt="" width="480" height="240"><span><b>${def.name}</b><small>${owner >= 0 ? firm(sim.company(owner)) : !sim.isOpen(p.id) ? 'w budowie' : def.price ? `do kupienia za ${zl(def.price)}` : 'otwarty dla każdego'}</small></span></button></li>`;
+        return `<li><button data-do="site" data-a="${p.id}"><img src="${this.thumbs.get(p.sprite, owner < 0 ? undefined : sim.company(owner).color)}" alt="" width="480" height="240"><span><b>${def.name}</b><small>${owner >= 0 ? firm(sim.company(owner)) : !sim.isOpen(p.id) ? 'w budowie' : def.price ? `do kupienia za ${zl(def.price)}` : p.type === 'mall' ? many(this.units(p.id).filter((q) => sim.site(q.id).owner < 0).length, 'wolny lokal', 'wolne lokale', 'wolnych lokali') : 'otwarty dla każdego'}</small></span></button></li>`;
       }).join('')}</ul></div>`, force);
   }
 
