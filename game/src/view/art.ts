@@ -4,7 +4,7 @@ import type { SiteType, Works } from '../world/catalog';
 import { ASSETS, sharpen, tint } from './assets';
 
 export type Box = [layer: number, u: number, v: number, w: number, h: number, x: number, y: number];
-export type Group = 'hall' | 'shop' | 'cars' | 'works' | 'farm' | 'cows';
+export type Group = 'hall' | 'shop' | 'cars' | 'works' | 'farm' | 'cows' | 'mall';
 export interface Sheet {
   walk: number;
   work: number;

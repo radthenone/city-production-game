@@ -7,14 +7,15 @@ import type { Sim } from '../sim/sim';
 import { hash } from '../world/rng';
 import { skin, wallArt, type Box, type InsideArt } from './art';
 import { Crowd, eighth, frameOf } from './crowd';
+import { sorted } from './depth';
 import { SIDE, Yard, type Plot, type Thing } from './yard';
 
 export const CX = 48; // pół pola na ekranie
 export const CY = 24;
 export const sx = (x: number, y: number) => (x - y) * CX;
 export const sy = (x: number, y: number) => (x + y) * CY;
-const WALL = 176; // wysokość ściany w pikselach
-const UP = WALL / 2.9; // metr w górę
+export const WALL = 176; // wysokość ściany w pikselach
+export const UP = WALL / 2.9; // metr w górę
 
 /** Roślina na polu według towaru farmy. */
 const FIELD: Partial<Record<Product, string>> = { grain: 'wheat', rye: 'rye', potato: 'potato', veg: 'veg' };
@@ -26,7 +27,6 @@ export interface Ghost {
   moving: number; // numer przestawianego przedmiotu, -1 = nowy
   ok: boolean;
 }
-const behind = (a: Thing, b: Thing) => (a.x1 <= b.x0 + 1e-3 || a.y1 <= b.y0 + 1e-3) && !(b.x1 <= a.x0 + 1e-3 || b.y1 <= a.y0 + 1e-3);
 
 export class InsideView {
   zoom = 1;
@@ -516,25 +516,9 @@ export class InsideView {
       const load = p.cart.load ? 1 : 0;
       things.push({ x0: cx - 0.2 - Math.abs(ax) * 0.2, y0: cy - 0.2 - Math.abs(ay) * 0.2, x1: cx + 0.2 + Math.abs(ax) * 0.2, y1: cy + 0.2 + Math.abs(ay) * 0.2, draw: () => art.draw(g, carts.frames[c * carts.cols + load]!, sx(cx, cy), sy(cx, cy)) });
     }
-    for (const t of this.sorted(things)) t.draw();
+    for (const t of sorted(things)) t.draw();
     if (this.halls) this.boards(g);
     this.tags(g, o.blocked, o.ghost);
-  }
-
-  /** Od najdalszych do najbliższych; przedmioty zajmują różną liczbę pól, więc sama suma x + y nie wystarcza. */
-  private sorted(list: Thing[]): Thing[] {
-    const n = list.length;
-    list.sort((a, b) => a.x0 + a.y0 - b.x0 - b.y0);
-    const state = new Uint8Array(n);
-    const out: Thing[] = [];
-    const visit = (i: number) => {
-      if (state[i]) return;
-      state[i] = 1;
-      for (let j = 0; j < n; j++) if (!state[j] && behind(list[j]!, list[i]!)) visit(j);
-      out.push(list[i]!);
-    };
-    for (let i = 0; i < n; i++) visit(i);
-    return out;
   }
 
   /** Ulica za szybą jest jaśniejsza i bledsza niż wnętrze. */
