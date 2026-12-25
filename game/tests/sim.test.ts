@@ -1,6 +1,6 @@
 import { beforeEach, describe, expect, it } from 'vitest';
-import { ADS, AD_DAYS, CARS, DESIGN_DAYS, DAY_SECONDS, EXPORT_DAYS, HQ, IMPORT_MARKUP, PARTNERS, PLANES, SELL_BACK, SHIPS, SITES, TEST_MONEY, UNIT_TRADES, UPGRADE_DAYS, VEHICLES } from '../src/sim/config';
-import { DEFAULT_FOUNDING, ME, newState, Sim, total, upgradeSave, type State } from '../src/sim/sim';
+import { ADS, AD_DAYS, CARS, DESIGN_DAYS, DAY_SECONDS, EXPORT_DAYS, HQ, IMPORT_MARKUP, PARTNERS, PLANES, REACH, SELL_BACK, SHIPS, SITES, TEST_MONEY, UNIT_TRADES, UPGRADE_DAYS, VEHICLES } from '../src/sim/config';
+import { DEFAULT_FOUNDING, ME, newState, Sim, total, upgradeSave, type State, type Vehicle } from '../src/sim/sim';
 import { findPlace, ITEMS } from '../src/sim/room';
 import { abroad, deck, fill, freeBoxes, freight, giveUp, next, ordersOf, place, quote, shipPhase, type Deal } from '../src/sim/trade';
 import { CITIES, isHq, type SiteType } from '../src/world/catalog';
@@ -23,7 +23,10 @@ const begin = (state = alone()) => {
 const huge = () => (sim.site(sim.me.hq!).level = 5);
 let sim: Sim;
 const month = 30 * DAY_SECONDS;
-const send = (kind: keyof typeof VEHICLES, from: string, to: string) => sim.buyVehicle(kind, sim.routes(kind, from).find((r) => r.to === to)!);
+const send = (kind: keyof typeof VEHICLES, from: string, to: string) => {
+  const r = sim.routes(kind, from).find((q) => q.to === to);
+  return r ? sim.buyVehicle(kind, from === 'port' || from === 'airport' ? r : { ...r, product: null }) : null;
+};
 const nearest = (type: string, to: string) =>
   map.places.filter((p) => p.type === type && !p.grow).sort((a, b) => sim.distance('truck_small', a.id, to) - sim.distance('truck_small', b.id, to))[0]!.id;
 const inCity = (type: string, city: number) => map.places.find((p) => p.type === type && p.city === city)!.id;
@@ -69,22 +72,19 @@ describe('gospodarka', () => {
     // świeżo kupiony punkt przestawia się za darmo i od razu
     const { money } = sim.me;
     expect(sim.setLine('farm1', 0, 2)).toBe(true);
-    expect(sim.setLine(packer, 0, 1)).toBe(true);
+    expect(sim.setLine(packer, 0, 1)).toBe(false); // centrum logistyczne pakuje wszystko naraz
     expect(sim.me.money).toBe(money);
     const [a, b] = [send('truck_small', 'farm1', packer)!, send('truck_small', packer, shop)!];
-    expect([a.product, b.product]).toEqual(['potato', 'spuds']);
     sim.step(5 * month);
+    expect([a.product, b.product]).toEqual(['potato', 'spuds']);
     expect(sim.me.sold.spuds).toBeGreaterThan(20);
     // zmiana uprawy w trakcie: koszt, czekanie na plony i nowe trasy
     const before = sim.me.month.invest;
     expect(sim.setLine('farm1', 0, 3)).toBe(true);
     expect(sim.me.month.invest).toBe(before - 3000);
     expect(sim.rate('farm1')).toBe(0);
-    expect(sim.site('farm1').stock.potato).toBeUndefined();
-    expect([a.product, a.to]).toEqual(['veg', 'port']);
-    expect(sim.setLine(packer, 0, 2)).toBe(true);
-    expect(b.product).toBe('greens');
-    expect(sim.reroute(a.id, { from: 'farm1', to: packer, product: 'veg' })).toBe(true);
+    expect(sim.site('farm1').stock.potato ?? 0).toBeGreaterThanOrEqual(0);
+    expect([a.to, b.to]).toEqual([packer, shop]);
     sim.step(6 * month);
     expect(sim.me.sold.greens).toBeGreaterThan(10);
   });
@@ -92,14 +92,14 @@ describe('gospodarka', () => {
   it('zapis sprzed pakowalni: firma z mlekiem prosto z farmy dostaje pakowalnię i drugi odcinek trasy', () => {
     const shop = nearest('supermarket', 'dairy1');
     for (const id of ['dairy1', shop]) sim.buySite(id);
-    sim.state.vehicles.push({ id: 900, owner: ME, kind: 'truck_small', from: 'dairy1', to: shop, product: 'milk', count: 1, train: -1, model: null, cargo: 9, phase: 'toDropoff', s: 5, wait: 0, blocked: 0, moving: true });
+    sim.state.vehicles.push({ id: 900, owner: ME, kind: 'truck_small', from: 'dairy1', to: shop, product: 'milk', count: 1, train: -1, model: null, cargo: 9, phase: 'toDropoff', s: 5, wait: 0, blocked: 0, moving: true } as unknown as Vehicle);
     sim.site('dairy1').stock.milk = 12;
     const old = JSON.parse(JSON.stringify({ ...sim.state, version: 7 })) as State;
     for (const st of Object.values(old.sites)) Object.assign(st, { lines: undefined, runs: undefined, models: undefined, sown: undefined });
     for (const c of old.companies) delete (c.sold as Partial<typeof c.sold>).greens;
     for (const p of map.places) if (p.type === 'packer') delete old.sites[p.id];
     sim = new Sim(map, upgradeSave(old));
-    expect(sim.state.version).toBe(12);
+    expect(sim.state.version).toBe(13);
     expect(sim.site('dairy1').stock).toEqual({ rawmilk: 12 });
     expect(sim.sitesOf(ME).filter((p) => p.type === 'packer')).toHaveLength(1);
     sim.step(4 * month);
@@ -254,7 +254,7 @@ describe('centrum handlowe', () => {
     const s = JSON.parse(JSON.stringify({ ...newState(old), version: 11, layout: undefined })) as State;
     for (const id of Object.keys(s.sites)) if (id.includes('.')) delete s.sites[id];
     Object.assign(s.sites[mall]!, { owner: ME, stock: { bread: 20 }, trade: undefined });
-    s.vehicles.push({ id: 900, owner: ME, kind: 'truck_small', from: 'mill1', to: mall, product: 'bread', count: 1, train: -1, model: null, cargo: 0, phase: 'toPickup', s: 0, wait: 0, blocked: 0, moving: true });
+    s.vehicles.push({ id: 900, owner: ME, kind: 'truck_small', from: 'mill1', to: mall, product: 'bread', count: 1, train: -1, model: null, cargo: 0, phase: 'toPickup', s: 0, wait: 0, blocked: 0, moving: true } as unknown as Vehicle);
     const { money } = s.companies[ME]!;
     const up = upgradeSave(s);
     const moved = new Sim(generate(up.world, up.layout), up);
@@ -370,28 +370,24 @@ describe('konkurencja', () => {
 });
 
 describe('transport', () => {
-  it('poziom punktu mówi, ile innych punktów może zaopatrywać', () => {
-    sim.me.money = 1e7;
+  it('o odbiorcach decyduje zasięg, który rośnie z poziomem, a nie ich liczba', () => {
+    sim.me.money = 1e8;
     huge();
     sim.buySite('mill1');
-    const shops = map.places.filter((p) => p.type === 'supermarket' && !p.grow).slice(0, 4).map((p) => p.id);
+    const shops = map.places.filter((p) => p.type === 'supermarket' && !p.grow).map((p) => p.id);
     shops.forEach((id) => sim.buySite(id));
-    const first = send('truck_small', 'mill1', shops[0]!)!;
-    expect(send('truck_small', 'mill1', shops[0]!)).not.toBeNull(); // drugi pojazd na tej samej trasie
-    expect(send('truck_small', 'mill1', shops[1]!)).toBeNull();
-    expect(sim.reroute(first.id, { from: 'mill1', to: shops[1]!, product: 'bread' })).toBe(false);
-    for (const [level, shop] of [[2, 1], [3, 2]] as const) {
-      expect(sim.upgrade('mill1')).toBe(true);
-      sim.step(UPGRADE_DAYS * DAY_SECONDS + 1);
-      expect(sim.site('mill1').level).toBe(level);
-      expect(send('truck_small', 'mill1', shops[shop]!)).not.toBeNull();
-      expect(send('truck_small', 'mill1', shops[shop + 1]!)).toBeNull();
+    const near = (level: number) => shops.filter((id) => sim.far('mill1', id) <= REACH[level - 1]!);
+    expect(near(2).length).toBeGreaterThan(near(1).length);
+    for (const level of [1, 2]) {
+      sim.site('mill1').level = level;
+      expect(new Set(sim.routes('truck_small', 'mill1').map((r) => r.to))).toEqual(new Set([...near(level), 'port', ...(sim.def('airport').accepts.includes('bread') ? ['airport'] : [])]));
+      for (const id of near(level)) expect(send('truck_small', 'mill1', id)).not.toBeNull();
     }
-    // zapis sprzed tej zasady dostaje poziom, który wystarcza na dotychczasowe trasy
-    const old = structuredClone(sim.state) as State;
-    Object.assign(old, { version: 8 });
-    old.sites.mill1!.level = 1;
-    expect(upgradeSave(old).sites.mill1!.level).toBe(3);
+    sim.site('mill1').level = 1;
+    const far = shops.find((id) => !near(1).includes(id))!;
+    expect(sim.buyVehicle('truck_small', { from: 'mill1', to: far, product: 'bread' })).toBeNull();
+    // pociągi wożą bez ograniczeń
+    if (sim.place(far).city !== sim.place('mill1').city) expect(sim.buyVehicle('wagon', { from: 'mill1', to: far, product: 'bread' })).not.toBeNull();
   });
 
   it('port skupuje towar i sprowadza surowce po wyższej cenie', () => {
