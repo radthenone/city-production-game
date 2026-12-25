@@ -17,7 +17,7 @@ export function approach(map: MapData, place: Place): Approach {
   const c = map.cities[place.city]!;
   const cells = (follow(map.road, map.n, place.gate, [c.x, c.y], undefined, map.paved) ?? [place.gate]).slice(0, FAR) as Cell[];
   if (cells.length < 2) return { inn: [], out: [] };
-  return { inn: lanePath([...cells].reverse(), ROAD_LANE).pts, out: lanePath(cells, ROAD_LANE).pts };
+  return { inn: lanePath([...cells].reverse(), ROAD_LANE).pts as Point[], out: lanePath(cells, ROAD_LANE).pts as Point[] };
 }
 
 /** Róg, w którym spotykają się dwa pasy ruchu; null, gdy biegną równolegle. */

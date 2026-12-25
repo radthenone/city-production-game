@@ -1,7 +1,8 @@
 // Generator świata: morze, rzeka, jeziora, miasta z funkcjami, zakłady, drogi, kolej, pola i lasy.
 import { BIG_ORDER, HUGE_NAMES, HUGE_ORDER, BIG_SITES, CITIES, CITY_ORDER, FOOT, KIOSKS, NAMES, NEWCOMERS, RETAILERS, MALL_UNITS, MORE_NAMES, RURAL, isHub, spread, type AdKind, type CityKind, type Newcomer, type SiteType, type Works } from './catalog';
 import { fbm, hash, Rng } from './rng';
-import { DIRS, findPath, type Cell } from './route';
+import * as way from './highway';
+import { DIRS, findPath, TILE, type Cell } from './route';
 
 /** Bok mapy w polach w dawnych układach (1 i 2) i w obecnym. */
 const SMALL = 240;
@@ -94,6 +95,8 @@ export interface MapData {
   plots: Plot[];
   seaSide: 0 | 1; // 0 = morze od +y, 1 = morze od +x
   quay: { x: number; y: number };
+  /** Autostrady; w światach z dawnych układów ich nie ma. */
+  high: way.Highway | null;
 }
 
 const FREE = 0;
@@ -103,6 +106,11 @@ const PLACE = 3;
 const FIELD = 4;
 const WOOD = 5;
 const PLOT = 6;
+// pas autostrady: droga i tor mogą przejść tylko na wprost pod spodem, w węźle wcale, a pobocze zostaje niezabudowane
+const WAY_X = 7;
+const WAY_Y = 8;
+const KNOT = 9;
+const VERGE = 10;
 
 const opp = (d: number) => d ^ 2;
 /** Zostawia na liście tylko elementy spełniające warunek, w tej samej kolejności. */
@@ -112,14 +120,14 @@ function keep<T>(list: T[], ok: (q: T) => boolean): void {
   list.length = k;
 }
 
-/** Kolejne próby z innym ziarnem, aż powstanie mapa, na której wszystko jest połączone. */
 /**
  * Układ świata. Każda gra pamięta swój, żeby zapis trafił na te same miasta: 1 = centra handlowe na obrzeżach, 2 = w środku miast,
- * 3 = mapa cztery razy większa, czterdzieści miast i zakłady także na wsi między nimi.
+ * 3 = mapa cztery razy większa i zakłady także na wsi, 4 = dziewięć razy większa, 5 = autostrady.
  * Zmiana, która przesuwa miejsca, dostaje kolejny numer.
  */
-export const LAYOUT = 4;
+export const LAYOUT = 5;
 
+/** Kolejne próby z innym ziarnem, aż powstanie mapa, na której wszystko jest połączone. */
 export function generate(seed: number, layout = LAYOUT): MapData {
   for (let k = 0; k < 40; k++) {
     const m = attempt(seed, (seed + k * 7919) >>> 0, layout);
@@ -131,6 +139,7 @@ export function generate(seed: number, layout = LAYOUT): MapData {
 function attempt(id: number, seed: number, layout: number): MapData | null {
   const big = layout > 2;
   const huge = layout > 3;
+  const motor = layout > 4;
   const n = huge ? HUGE : big ? BIG : SMALL;
   const order = huge ? HUGE_ORDER : big ? BIG_ORDER : CITY_ORDER;
   const rng = new Rng(seed);
@@ -204,6 +213,52 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) if (inside(i, j)) used[at(i, j)] = v;
   };
 
+  // --- autostrady: najpierw ich przebieg, a miasta staną obok --------------------------
+  let lines: way.Line[] = [];
+  if (motor) {
+    // woda zliczona narastająco; rzeki nie wolno zasypać, więc waży bardzo dużo
+    const sum = new Float64Array((n + 1) * (n + 1));
+    for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
+      const q = at(x, y);
+      sum[(y + 1) * (n + 1) + x + 1] = (riverDist[q]! < 1.2 ? 1000 : land[q]! < 1.2 ? 1 : 0) + sum[y * (n + 1) + x + 1]! + sum[(y + 1) * (n + 1) + x]! - sum[y * (n + 1) + x]!;
+    }
+    const bad = (x: number, y: number, w: number, d: number) => (x < 2 || y < 2 || x + w > n - 2 || y + d > n - 2 ? 1e6 : sum[(y + d) * (n + 1) + x + w]! - sum[y * (n + 1) + x + w]! - sum[(y + d) * (n + 1) + x]! + sum[y * (n + 1) + x]!);
+    let found: way.Line[] | null = null;
+    for (let k = 0; k < 60 && !found; k++) found = way.plan(n, rng, seaSide, bad, coast);
+    if (!found) return null;
+    lines = found;
+    for (const l of lines) {
+      const code = l.axis ? WAY_Y : WAY_X;
+      for (let t = l.from; t < l.to; t += 0.5) {
+        const p = way.spot(l, t);
+        const [cx, cy] = [p.x / TILE, p.y / TILE];
+        for (let y = Math.floor(cy - 5); y <= cy + 5; y++) for (let x = Math.floor(cx - 5); x <= cx + 5; x++) {
+          if (!inside(x, y)) continue;
+          const far = Math.hypot(x + 0.5 - cx, y + 0.5 - cy);
+          if (far < 2.4) used[at(x, y)] = code;
+          else if (far < 4.4 && (!used[at(x, y)] || (far < 3.5 && used[at(x, y)] === BLOCK))) used[at(x, y)] = far < 3.5 ? VERGE : BLOCK;
+        }
+      }
+    }
+    for (const l of lines) for (const p of l.pins) if (p.kind !== 'edge') {
+      const [x, y, w, d] = way.zone(l, p);
+      mark(x, y, w, d, KNOT);
+      for (let j = y; j < y + d; j++) for (let i = x; i < x + w; i++) land[at(i, j)] = Math.max(land[at(i, j)]!, 1.4);
+    }
+    // przedłużenia dróg pod węzłami i końce autostrad też muszą zostać wolne
+    for (const c of [...way.crossings(lines).flatMap((q) => q.ends), ...way.terminals(lines)]) {
+      if (!dry(...c)) return null;
+      used[at(...c)] = BLOCK;
+    }
+  }
+  /** Odległość od najbliższej osi autostrady. */
+  const toWay = (x: number, y: number) => Math.min(...lines.map((l) => {
+    const [u, v] = l.axis ? [y, x] : [x, y];
+    const [lat, slope] = way.lateral(l, u);
+    return u > l.to + 6 ? 99 : Math.abs(v - lat) / Math.hypot(1, slope);
+  }), 99);
+  const knots = lines.flatMap((l) => l.pins.filter((p) => p.kind === 'town').map((p): Cell => (l.axis ? [p.lat, p.t] : [p.t, p.lat])));
+
   // --- położenie miast ----------------------------------------------------------------
   const sites: { kind: CityKind; x: number; y: number }[] = [];
   let quay = { x: 0, y: 0 };
@@ -223,6 +278,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
       y = Math.round(y);
       const gap = Math.min(...sites.map((s) => Math.hypot(s.x - x, s.y - y) - CITIES[s.kind].radius - r), 60);
       if (gap < 15) continue;
+      if (motor && (toWay(x, y) < r + 7 || knots.some((k) => Math.max(Math.abs(k[0] - x), Math.abs(k[1] - y)) < r + 15))) continue;
       // rynek i miejsce na centrum handlowe muszą być na suchym
       if (big) {
         let wet = false;
@@ -238,7 +294,9 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
       }
       // na dużej mapie większe miasta stają daleko od siebie, a małe wypełniają luki
       const room = !big ? -Math.abs(gap - 24) * 0.5 : r > 10 ? Math.min(gap, 60) * 0.9 : -Math.abs(gap - 26) * 0.4;
-      const v = (ok / all) * 100 + room + rng.next() * (big ? 26 : 12);
+      // większe miasta trzymają się węzłów autostrady
+      const ramp = motor && r > 10 ? Math.max(0, Math.min(...knots.map((k) => Math.hypot(k[0] - x, k[1] - y))) - r - 26) * 0.35 : 0;
+      const v = (ok / all) * 100 + room - ramp + rng.next() * (big ? 26 : 12);
       if (ok / all > (big ? 0.86 : 0.8) && v > score) [best, score] = [[x, y], v];
     }
     if (!best && kind === 'town') continue;
@@ -526,7 +584,10 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
   }
 
   // --- kolej: drzewo rozpinające stacje i jedna pętla ----------------------------------------------
-  const solid = (x: number, y: number) => used[at(x, y)] === LOT || used[at(x, y)] === PLACE || used[at(x, y)] === PLOT;
+  const solid = (x: number, y: number) => used[at(x, y)] === LOT || used[at(x, y)] === PLACE || used[at(x, y)] === PLOT || used[at(x, y)] === KNOT;
+  const lane = (q: number) => used[q] === WAY_X || used[q] === WAY_Y;
+  /** Pas autostrady przecina się tylko w poprzek jej osi. */
+  const under = (q: number, d: number) => (!lane(q) ? 0 : d % 2 === (used[q] === WAY_X ? 1 : 0) ? Infinity : 1);
   const water = (x: number, y: number) => land[at(x, y)]! <= 0.75;
   for (const t of seeRail) t.cells.forEach((c, i) => i && link(rail, t.cells[i - 1]!, c));
   const inTrack = new Set(seeRail.flatMap((t) => t.cells.map((c) => at(...c))));
@@ -541,7 +602,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     }
     if (inTrack.has(q)) return (rail[q]! & 5 && d % 2 === 0) || (rail[q]! & 10 && d % 2 === 1) ? 0.6 : Infinity;
     if (rail[q]) return 0.4;
-    return water(x, y) ? 5 : 1;
+    return (water(x, y) ? 5 : 1) + under(q, d);
   };
   const joinRail = (a: number, b: number): boolean => {
     const goalCells = seeRail[b]!.cells;
@@ -550,7 +611,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     for (const [i, s] of [seeRail[a]!.cells[0]!, seeRail[a]!.cells[seeRail[a]!.cells.length - 1]!].entries()) {
       const horiz = seeRail[a]!.cells[0]![1] === seeRail[a]!.cells[1]![1];
       const startDir = horiz ? (i ? 1 : 3) : i ? 2 : 0;
-      const p = findPath({ n, cost: railCost, straight: (x, y) => water(x, y) || street[at(x, y)]! > 0 || inTrack.has(at(x, y)), turn: 3.5, startDir, ...(big && { pull: 1 }) }, s, (x, y) => ends.some((e) => e[0] === x && e[1] === y), big ? goalCells[4] : undefined);
+      const p = findPath({ n, cost: railCost, straight: (x, y) => water(x, y) || lane(at(x, y)) || street[at(x, y)]! > 0 || inTrack.has(at(x, y)), turn: 3.5, startDir, ...(big && { pull: 1 }) }, s, (x, y) => ends.some((e) => e[0] === x && e[1] === y), big ? goalCells[4] : undefined);
       if (p && (!best || p.length < best.length)) best = p;
     }
     if (!best) return false;
@@ -572,10 +633,10 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     const q = at(x, y);
     if (solid(x, y)) return Infinity;
     if (road[q]) return rail[q] ? (road[q]! & (1 << d) ? 0.5 : Infinity) : street[q] ? 0.5 : 0.3;
-    if (rail[q]) return !water(x, y) && crossable(q, d) && !inTrack.has(q) ? 3 : Infinity;
-    return water(x, y) ? 5 : 1;
+    if (rail[q]) return !water(x, y) && crossable(q, d) && !inTrack.has(q) && !lane(q) ? 3 : Infinity;
+    return (water(x, y) ? 5 : 1) + under(q, d);
   };
-  const straight = (x: number, y: number) => water(x, y) || rail[at(x, y)]! > 0;
+  const straight = (x: number, y: number) => water(x, y) || rail[at(x, y)]! > 0 || lane(at(x, y));
   const network = new Set<number>();
   const flood = (q0: number) => {
     const st = [q0];
@@ -619,6 +680,24 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
       if (k) link(road, p[k - 1]!, c);
       network.add(at(...c));
     });
+  }
+  // drogi pod węzłami łączą się z siecią z obu stron, a koniec autostrady przechodzi w zwykłą drogę
+  if (motor) {
+    const closest = ([x, y]: Cell): Cell => {
+      const c = cities.reduce((a, b) => (Math.hypot(b.x - x, b.y - y) < Math.hypot(a.x - x, a.y - y) ? b : a));
+      return [c.x, c.y];
+    };
+    const reach = (c: Cell) => {
+      if (!network.has(at(...c)) && !build(c, (x, y) => network.has(at(x, y)), closest(c))) return false;
+      flood(at(...c));
+      return true;
+    };
+    for (const { ends, cells } of way.crossings(lines)) {
+      if (!reach(ends[0]) || !reach(ends[1])) return null;
+      cells.forEach((c, i) => i && link(road, cells[i - 1]!, c));
+      for (const c of cells) network.add(at(...c));
+    }
+    if (!way.terminals(lines).every(reach)) return null;
   }
   // druga droga między dwoma najbliższymi miastami bez bezpośredniego połączenia dałaby skrót, ale zostawiamy sieć prostą
   for (const p of [...places, ...stations]) {
@@ -690,6 +769,11 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     } else if (h < 0.045) trees.push({ sprite: `single${3 + Math.floor(h * 1000) % 4}_0`, x, y });
     else if (h > 0.988) trees.push({ sprite: `rocks${1 + (Math.floor(h * 1e5) % 2)}_0`, x, y });
   }
+  /** Droga zbudowana na końcu zabiera pola i drzewa ze swojego śladu. */
+  const bare = (x: number, y: number) => {
+    paved[at(x, y)] = forest[at(x, y)] = 0;
+    if (!lane(at(x, y))) used[at(x, y)] = 0;
+  };
   // --- lotnisko: wielki prostokąt za miastem, jak najbliżej stolicy ---------------------------------------
   // powstaje na końcu i bez losowania, więc reszta świata nie zależy od tego, gdzie się zmieści
   {
@@ -702,7 +786,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
       const sum = new Uint32Array((n + 1) * (n + 1));
       for (let y = 0; y < n; y++) for (let x = 0; x < n; x++) {
         const q = at(x, y);
-        const bad = !dry(x, y) || road[q] || rail[q] || used[q] === LOT || used[q] === PLACE || used[q] === BLOCK ? 1 : 0;
+        const bad = !dry(x, y) || road[q] || rail[q] || used[q] === LOT || used[q] === PLACE || used[q] === BLOCK || used[q]! >= WAY_X ? 1 : 0;
         sum[(y + 1) * (n + 1) + x + 1] = bad + sum[y * (n + 1) + x + 1]! + sum[(y + 1) * (n + 1) + x]! - sum[y * (n + 1) + x]!;
       }
       const full = (x: number, y: number, i: number, j: number) => sum[j * (n + 1) + i]! - sum[y * (n + 1) + i]! - sum[j * (n + 1) + x]! + sum[y * (n + 1) + x]!;
@@ -716,9 +800,9 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     }
     if (!best) return null;
     mark(best.x, best.y, best.w, best.d, PLACE);
-    const way = build(best.gate, (x, y) => network.has(at(x, y)) && !paved[at(x, y)], [capital.x, capital.y]);
-    if (!way) return null;
-    for (const [x, y] of way) paved[at(x, y)] = used[at(x, y)] = forest[at(x, y)] = 0;
+    const access = build(best.gate, (x, y) => network.has(at(x, y)) && !paved[at(x, y)], [capital.x, capital.y]);
+    if (!access) return null;
+    for (const [x, y] of access) bare(x, y);
     const { x: x0, y: y0, w: w0, d: d0 } = best;
     // także drzewa tuż przed pasem, bo by go zasłoniły
     const veil = (x: number, y: number) => x >= x0 && y >= y0 && x < x0 + w0 + 3 && y < y0 + d0 + 3;
@@ -753,13 +837,13 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
       if (!wild(x - 1, y - 1, w + 2, d + 2)) return false;
       const gate: Cell = turn ? [x + w, y + (d >> 1)] : [x + (w >> 1), y + d];
       mark(x, y, w, d, PLACE);
-      const way = build(gate, (a, b) => network.has(at(a, b)) && !paved[at(a, b)], [c.x, c.y]);
-      if (!way) {
+      const access = build(gate, (a, b) => network.has(at(a, b)) && !paved[at(a, b)], [c.x, c.y]);
+      if (!access) {
         mark(x, y, w, d, FREE);
         return false;
       }
-      for (const [a, b] of way) {
-        paved[at(a, b)] = used[at(a, b)] = forest[at(a, b)] = 0;
+      for (const [a, b] of access) {
+        bare(a, b);
         cleared.add(at(a, b));
       }
       flood(at(...gate));
@@ -896,7 +980,25 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
   }
   // lokale w centrach handlowych: osobne punkty pod wspólnym dachem i z tą samą bramą
   for (const m of places.filter((p) => p.type === 'mall')) MALL_UNITS.forEach((type, k) => places.push({ ...m, id: `${m.id}.${k + 1}`, type, host: m.id }));
-  return { seed: id, layout, n, land, forest, road, rail, street, paved, used, cities, places, stations, spots, stops, fields, trees, plots, seaSide, quay };
+  // --- autostrady na gotowych drogach i torach, a przy nich billboardy po stronie, z której nie zasłaniają jezdni ---
+  const high = motor ? way.raise(n, lines, (x, y) => (!inside(x, y) ? 0 : road[at(x, y)] || rail[at(x, y)] ? 1 : land[at(x, y)]! < 0.5 ? 2 : 0)) : null;
+  const boards = new Map<number, number>();
+  for (const l of high?.lines ?? []) for (let t = l.from + 20, last = -99; t < l.to - 14; t++) {
+    const p = way.spot(l, t);
+    const x = Math.floor(p.x / TILE - (l.axis ? 2.5 : 0));
+    const y = Math.floor(p.y / TILE - (l.axis ? 0 : 2.5));
+    if (t - last < 34 || Math.abs(way.lateral(l, t)[1]) > 0.12 || way.heightAt(l, t) > 1.2 || !dry(x, y)) continue;
+    const q = at(x, y);
+    if (road[q] || rail[q] || used[q] === KNOT || used[q] === PLACE || used[q] === LOT || used[q] === PLOT) continue;
+    const c = cities.reduce((a, b) => (Math.hypot(b.x - x, b.y - y) - b.radius < Math.hypot(a.x - x, a.y - y) - a.radius ? b : a));
+    if (Math.hypot(c.x - x, c.y - y) > c.radius + 48) continue;
+    const k = boards.get(c.id) ?? 0;
+    boards.set(c.id, k + 1);
+    spots.push({ id: `way${c.id}.${k}`, kind: 'way', city: c.id, x, y, turn: l.axis, grow: 0 });
+    used[q] = VERGE;
+    last = t;
+  }
+  return { seed: id, layout, n, land, forest, road, rail, street, paved, used, cities, places, stations, spots, stops, fields, trees, plots, seaSide, quay, high };
 }
 
 /** Główne ulice (dojazdy do punktów i wyloty z miasta) istnieją od początku, a boczne powstają razem z zabudową wokół nich. */

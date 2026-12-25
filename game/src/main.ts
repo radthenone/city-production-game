@@ -16,11 +16,13 @@ import { Farms } from './view/farm';
 import { Freight } from './view/freight';
 import { loadAssets, Thumbs } from './view/assets';
 import { MapCamera } from './view/camera';
-import { HH, HW, Renderer, viewOf } from './view/gl';
+import { deckMesh } from './view/deck';
+import { HEIGHT, HH, HW, Renderer, viewOf } from './view/gl';
+import { Motorway } from './view/motorway';
 import { List, px, py, Scene } from './view/scene';
 import { drawVehicles, pickPlace, pickVehicle } from './view/fleet';
 import type { Look } from './view/scene';
-import { isHq } from './world/catalog';
+import { isBoard, isHq } from './world/catalog';
 import { generate, type Place } from './world/gen';
 import { TILE } from './world/route';
 
@@ -64,6 +66,7 @@ async function start(): Promise<void> {
   let sim!: Sim;
   let scene!: Scene;
   let ambient!: Ambient;
+  let motorway!: Motorway;
   let freight!: Freight;
   let farms!: Farms;
   const moving = new List(4096);
@@ -77,7 +80,7 @@ async function start(): Promise<void> {
       const l = look(q);
       return l ? [{ ...q, sprite: `${l.sprite}_${l.turn}` }] : isHq(q.type) ? [{ ...q, sprite: 'plaza_0' }] : [];
     });
-    const boards = sim.map.spots.filter((q) => (q.kind === 'billboard' || q.kind === 'metro') && q.grow <= sim.spread(q.city)).map((q) => ({ ...q, w: 1, d: 1, sprite: `${q.kind}_${q.turn}` }));
+    const boards = sim.map.spots.filter((q) => isBoard(q.kind) && q.grow <= sim.spread(q.city)).map((q) => ({ ...q, w: 1, d: 1, sprite: `${q.kind === 'way' ? 'billboard' : q.kind}_${q.turn}` }));
     const hit = pickPlace([...seen, ...boards], atlas, p);
     if (hit) return select(sim.net.places.has(hit) ? { kind: 'site', id: hit } : { kind: 'ad', id: hit });
     const line = ambient.pick(p, cam.zoom);
@@ -178,11 +181,12 @@ async function start(): Promise<void> {
     series++;
     scene = new Scene(atlas, map, sim.state.cities.map((c) => c.population));
     ambient = new Ambient(map, atlas, scene);
+    motorway = new Motorway(map, atlas, scene);
     freight = new Freight(map, atlas, scene);
     farms = new Farms(map, atlas, scene);
     ambient.brand = (city, r) => sim.street(city, r);
     ambient.abroad = { day: () => sim.state.day, deck: (k) => deck(sim, k) };
-    renderer.setMap(map);
+    renderer.setMap(map, map.high && deckMesh(map.high));
     mappedAt = 0;
     mapped = -1;
     rebuild();
@@ -294,11 +298,11 @@ async function start(): Promise<void> {
       line([[x, y + d], [x + w, y + d], [x + w, y]], '#ffffff', 2.5);
     } else if (s?.kind === 'ad') {
       const q = sim.spot(s.id);
-      if (q.kind === 'billboard' || q.kind === 'metro') line([[q.x, q.y + 1], [q.x + 1, q.y + 1], [q.x + 1, q.y]], '#ffffff', 2.5);
+      if (isBoard(q.kind)) line([[q.x, q.y + 1], [q.x + 1, q.y + 1], [q.x + 1, q.y]], '#ffffff', 2.5);
       else if (q.kind === 'tram') line(sim.map.cities[q.city]!.tram.map(([x, y]) => [x + 0.5, y + 0.5]), adColor(q.id) ?? '#8b9298', 3);
     } else if (s?.kind === 'vehicle') {
       const v = sim.state.vehicles.find((o) => o.id === s.id);
-      if (v) line(sim.path(v).pts.map(([x, y]) => [x / TILE, y / TILE]), PRODUCTS[v.product].color, 3.5);
+      if (v) line(sim.path(v).pts.map(([x, y, z = 0]) => [x / TILE - (z * HEIGHT) / HW, y / TILE - (z * HEIGHT) / HW]), PRODUCTS[v.product].color, 3.5);
     }
   };
 
@@ -318,7 +322,7 @@ async function start(): Promise<void> {
       const v = sim.state.vehicles.find((o) => o.id === id);
       if (v) {
         const p = freight.pose(v) ?? sim.pose(v);
-        cam.focus(px(p.x / TILE, p.y / TILE), py(p.x / TILE, p.y / TILE));
+        cam.focus(px(p.x / TILE, p.y / TILE), py(p.x / TILE, p.y / TILE) - (p.z ?? 0) * HEIGHT);
       }
     }
     if (hud.inside.id || hud.mall.id) {
@@ -349,20 +353,24 @@ async function start(): Promise<void> {
     const b = cam.toWorld(canvas.clientWidth, canvas.clientHeight);
     const view: View = { x0: a.x, y0: a.y, x1: b.x, y1: b.y, zoom: cam.zoom };
     rebuild();
-    moving.n = 0;
+    moving.n = scene.under.n = 0;
     const pace = 1 + Math.max(0, speed - 1) * 0.35;
     const anim = speed || founding || !sim.me.hq ? dt * pace : 0;
     freight.update(anim, speed / pace, sim, view);
     const steam = drawVehicles(sim, atlas, scene, moving, freight);
     const trucks = sim.state.vehicles.filter((v) => v.kind !== 'wagon' && v.moving && !freight.owns(v)).map((v) => ({ ...sim.pose(v), speed: (VEHICLES[v.kind].speed * speed) / pace }));
     ambient.update(anim, view, working, steam, trucks);
+    motorway.update(anim, view, trucks, ambient.join);
     ambient.draw(moving, view, adColor);
+    motorway.draw(moving);
     freight.draw(moving, sim, view);
     farms.draw(moving, view, sim.state.day, (id) => sim.def(id).recipes!.map((r, k) => ({ crop: r.out, sown: sim.site(id).sown[k]! })));
     const c = { x: cam.x, y: cam.y, zoom: cam.zoom * dpr };
     const out = scene.compose(moving, c, w, h, drawn);
     drawn = out.data;
     renderer.objects.set(out.data, out.count);
+    scene.under.sort();
+    renderer.under.set(scene.under.data, scene.under.n);
     renderer.render(c, time, scene.parts);
     drawOver(dpr);
     hud.placeMarks(cam);

@@ -314,6 +314,7 @@ export const ADS: Record<AdKind, { name: string; many: string; pull: number; tex
   stop: { name: 'Przystanek', many: 'Przystanki', pull: 0.65, text: 'Podświetlany plakat i wiata w barwach firmy.' },
   metro: { name: 'Wejście do metra', many: 'Wejścia do metra', pull: 1.05, text: 'Słup reklamowy przy wejściu do metra.' },
   billboard: { name: 'Billboard', many: 'Billboardy', pull: 0.8, text: 'Wielka tablica przy ulicy.' },
+  way: { name: 'Billboard przy autostradzie', many: 'Billboardy przy autostradach', pull: 1.2, text: 'Wielka tablica przy autostradzie. Widzą ją kierowcy z całego kraju, a działa w najbliższym mieście.' },
 };
 export const AD_KINDS = Object.keys(ADS) as AdKind[];
 
@@ -363,6 +364,7 @@ export const VEHICLES: Record<VehicleKind, VehicleDef> = {
 export const VEHICLE_KINDS = Object.keys(VEHICLES) as VehicleKind[];
 
 /** Ogólne pociągi: jeżdżą po stałych liniach, a firmy doczepiają do nich swoje wagony. */
+export const WAY_SPEED = 1.6; // o tyle szybciej jedzie się autostradą
 export const TRAIN = { speed: 40, dwell: 5, cars: 9, every: 2600, fee: 8 }; // m/s, s postoju, najwięcej wagonów firm, m między pociągami, zł za tonę i kilometr
 export const WAGONS_MAX = 6; // tyle wagonów można kupić na jedną trasę naraz
 export type WagonType = 'hopper' | 'van' | 'open' | 'tank' | 'box';

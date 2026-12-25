@@ -295,7 +295,8 @@ describe('reklama', () => {
       expect(b).toBeLessThanOrEqual(0.05);
       expect(b).toBeGreaterThan(a);
     }
-    expect(new Set(map.spots.map((q) => q.kind)).size).toBe(Object.keys(ADS).length);
+    // na mapie testów nie ma autostrad, więc i billboardów przy nich
+    expect(new Set(map.spots.map((q) => q.kind)).size).toBe(Object.keys(ADS).length - 1);
   });
 
   it('podnosi przychód sklepów w mieście przez pół roku i jest na wyłączność', () => {

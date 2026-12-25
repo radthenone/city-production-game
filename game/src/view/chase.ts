@@ -26,7 +26,7 @@ export class Chase {
     const l = this.late.get(id);
     if (!l) return null;
     const p = (l.loop ?? l.path).at(l.s - back);
-    return { x: p.x + l.dx, y: p.y + l.dy, heading: p.heading };
+    return { ...p, x: p.x + l.dx, y: p.y + l.dy };
   }
 
   /** Pojazd rusza trasą od miejsca `s`; `from` to punkt, w którym go teraz widać. */

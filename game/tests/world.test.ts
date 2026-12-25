@@ -6,9 +6,9 @@ import { DIRS, follow, TILE } from '../src/world/route';
 import { buildingsOn } from '../src/view/scene';
 
 const SEEDS = [1, 2, 3, 77, 4242, 999_999];
-/** Świat z dziesięcioma miastami i z 48, w których grają starsze zapisy, i obecny ze 109. */
+/** Świat z dziesięcioma miastami, z 48 i ze 109, w których grają starsze zapisy, ze 109 i obecny z autostradami. */
 const small = SEEDS.map((s) => generate(s, 2));
-const large = [generate(12, 3), generate(12), generate(4242)];
+const large = [generate(12, 3), generate(12, 4), generate(4242)];
 const maps = [...small, ...large];
 const reach = (m: MapData, mask: Uint8Array, from: number) => {
   const seen = new Set<number>();

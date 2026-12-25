@@ -1,7 +1,7 @@
 // Symulacja gospodarki i transportu wielu firm. Nie zna WebGL ani DOM, więc da się ją testować.
 import {
   ADS, AD_DAYS, BOX, HQ, HQ_TOP, UPGRADE_DAYS, CITY_ROLE, COLORS, DAY_SECONDS, DAYS_PER_MONTH, IMPORT_MARKUP, IMPORTS, MAKERS, LEVELS, LEVELS_AI, LOAD_SPEED, LOAN_MAX, LOAN_RATE, LOAN_STEP, LOCAL_PULL,
-  FACELIFT, WAGONS_MAX, CARGO, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SELL_BACK, SITES, isService, START_MONEY, TEST_MONEY, LINES, REACH, UNITS, SOW_DAYS, defOf, topLevel, VEHICLES, WORKS_STORE, type Difficulty, type Product, type Recipe, type Retail, type SiteDef, type VehicleKind, UNIT_TRADES, tradesOf, type Trade,
+  FACELIFT, WAGONS_MAX, CARGO, PRODUCTS, PRODUCT_IDS, RETAIL, RETAIL_IDS, RIVALS, SELL_BACK, SITES, isService, START_MONEY, TEST_MONEY, LINES, REACH, UNITS, SOW_DAYS, defOf, topLevel, VEHICLES, WAY_SPEED, WORKS_STORE, type Difficulty, type Product, type Recipe, type Retail, type SiteDef, type VehicleKind, UNIT_TRADES, tradesOf, type Trade,
 } from './config';
 import { CITIES, isHq, isHub, MALL_UNITS, spread, type Hub, type SiteType, type Works } from '../world/catalog';
 import type { City, MapData, Place, Spot } from '../world/gen';
@@ -1666,7 +1666,7 @@ export class Sim {
     let ahead = false;
     for (let i = -1; i <= 1 && !ahead; i++) for (let j = -1; j <= 1 && !ahead; j++) {
       for (const { v: o, p } of near.get(cell(me.x + i * 60, me.y + j * 60)) ?? []) {
-        if (o === v || Math.cos(p.heading - me.heading) < 0.7) continue;
+        if (o === v || Math.cos(p.heading - me.heading) < 0.7 || Math.abs((p.z ?? 0) - (me.z ?? 0)) > 3) continue;
         const dx = p.x - me.x;
         const dy = p.y - me.y;
         const along = dx * cos + dy * sin;
@@ -1675,8 +1675,9 @@ export class Sim {
     }
     v.blocked = ahead ? v.blocked + dt : 0;
     if (ahead && v.blocked < 4) return; // po 4 s przepuszczamy, żeby nie powstał zator
-    const { length } = this.path(v);
-    v.s = Math.min(length, v.s + speed * dt);
+    const path = this.path(v);
+    const { length } = path;
+    v.s = Math.min(length, v.s + speed * (path.quick(v.s) ? WAY_SPEED : 1) * dt);
     v.moving = true;
     if (v.s >= length) {
       this.arrive(v);
