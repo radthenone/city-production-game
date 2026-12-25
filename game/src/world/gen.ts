@@ -1,9 +1,11 @@
 // Generator świata: morze, rzeka, jeziora, miasta z funkcjami, zakłady, drogi, kolej, pola i lasy.
-import { CITIES, CITY_ORDER, FOOT, KIOSKS, NAMES, NEWCOMERS, RETAILERS, MALL_UNITS, isHub, spread, type AdKind, type CityKind, type Newcomer, type SiteType, type Works } from './catalog';
+import { BIG_ORDER, BIG_SITES, CITIES, CITY_ORDER, FOOT, KIOSKS, NAMES, NEWCOMERS, RETAILERS, MALL_UNITS, MORE_NAMES, RURAL, isHub, spread, type AdKind, type CityKind, type Newcomer, type SiteType, type Works } from './catalog';
 import { fbm, hash, Rng } from './rng';
 import { DIRS, findPath, type Cell } from './route';
 
-export const N = 240; // bok mapy w polach
+/** Bok mapy w polach w dawnych układach (1 i 2) i w obecnym. */
+const SMALL = 240;
+const BIG = 480;
 
 export interface Lot {
   x: number;
@@ -102,13 +104,20 @@ const WOOD = 5;
 const PLOT = 6;
 
 const opp = (d: number) => d ^ 2;
+/** Zostawia na liście tylko elementy spełniające warunek, w tej samej kolejności. */
+function keep<T>(list: T[], ok: (q: T) => boolean): void {
+  let k = 0;
+  for (const q of list) if (ok(q)) list[k++] = q;
+  list.length = k;
+}
 
 /** Kolejne próby z innym ziarnem, aż powstanie mapa, na której wszystko jest połączone. */
 /**
- * Układ świata. Każda gra pamięta swój, żeby zapis trafił na te same miasta: 1 = centra handlowe na obrzeżach, 2 = w środku miast.
+ * Układ świata. Każda gra pamięta swój, żeby zapis trafił na te same miasta: 1 = centra handlowe na obrzeżach, 2 = w środku miast,
+ * 3 = mapa cztery razy większa, czterdzieści miast i zakłady także na wsi między nimi.
  * Zmiana, która przesuwa miejsca, dostaje kolejny numer.
  */
-export const LAYOUT = 2;
+export const LAYOUT = 3;
 
 export function generate(seed: number, layout = LAYOUT): MapData {
   for (let k = 0; k < 40; k++) {
@@ -119,7 +128,8 @@ export function generate(seed: number, layout = LAYOUT): MapData {
 }
 
 function attempt(id: number, seed: number, layout: number): MapData | null {
-  const n = N;
+  const big = layout > 2;
+  const n = big ? BIG : SMALL;
   const rng = new Rng(seed);
   const at = (x: number, y: number) => y * n + x;
   const inside = (x: number, y: number) => x >= 0 && y >= 0 && x < n && y < n;
@@ -135,11 +145,19 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
   const toAB = (x: number, y: number): Cell => (seaSide ? [y, x] : [x, y]);
   const fromAB = (a: number, b: number): Cell => (seaSide ? [b, a] : [a, b]);
   const base = n - rng.range(21, 25);
-  const coast = (a: number) => base + (fbm(seed + 5, a * 0.045, 3.3) - 0.5) * 16 + (fbm(seed + 6, a * 0.2, 7.1, 2) - 0.5) * 3;
-  const lakes = Array.from({ length: rng.int(9, 14) }, () => ({ x: rng.range(14, n - 14), y: rng.range(14, n - 14), r: rng.range(3.5, 8.5), s: rng.range(0.6, 1.5) }));
-  const river: Cell[] = [];
-  {
-    let a = rng.range(n * 0.25, n * 0.75);
+  const shore = (a: number) => base + (fbm(seed + 5, a * 0.045, 3.3) - 0.5) * 16 + (fbm(seed + 6, a * 0.2, 7.1, 2) - 0.5) * 3;
+  const known = new Map<number, number>();
+  const coast = (a: number) => {
+    let v = known.get(a);
+    if (v === undefined) known.set(a, (v = shore(a)));
+    return v;
+  };
+  const lakes = Array.from({ length: big ? rng.int(36, 48) : rng.int(9, 14) }, () => ({ x: rng.range(14, n - 14), y: rng.range(14, n - 14), r: big ? 3.5 + 11 * rng.next() ** 2 : rng.range(3.5, 8.5), s: rng.range(0.6, 1.5) }));
+  const mouths: number[] = [];
+  const riverDist = new Float32Array(n * n).fill(9);
+  for (const [lo, hi] of big ? [[0.12, 0.42], [0.58, 0.88]] as const : [[0.25, 0.75]] as const) {
+    const river: Cell[] = [];
+    let a = rng.range(n * lo, n * hi);
     const p = rng.range(0, 6);
     for (let b = -2; b < n; b += 0.5) {
       a += (Math.sin(b * 0.07 + p) * 0.35 + (fbm(seed + 9, b * 0.06, 1.5) - 0.5) * 1.6) * 0.5;
@@ -147,27 +165,31 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
       river.push([a, b]);
       if (b > coast(a) + 3) break;
     }
-  }
-  const mouth = river[river.length - 1]![0];
-  const riverDist = new Float32Array(n * n).fill(9);
-  river.forEach(([a, b], i) => {
-    const w = 0.9 + 0.9 * (i / river.length);
-    const [rx, ry] = fromAB(a, b);
-    for (let y = Math.floor(ry - 6); y <= ry + 6; y++) {
-      for (let x = Math.floor(rx - 6); x <= rx + 6; x++) {
-        if (inside(x, y)) riverDist[at(x, y)] = Math.min(riverDist[at(x, y)]!, Math.hypot(x + 0.5 - rx, y + 0.5 - ry) - w);
+    mouths.push(river[river.length - 1]![0]);
+    river.forEach(([u, b], i) => {
+      const w = 0.9 + (big ? 1.3 : 0.9) * (i / river.length);
+      const [rx, ry] = fromAB(u, b);
+      for (let y = Math.floor(ry - 6); y <= ry + 6; y++) {
+        for (let x = Math.floor(rx - 6); x <= rx + 6; x++) {
+          if (inside(x, y)) riverDist[at(x, y)] = Math.min(riverDist[at(x, y)]!, Math.hypot(x + 0.5 - rx, y + 0.5 - ry) - w);
+        }
       }
-    }
-  });
+    });
+  }
   for (let y = 0; y < n; y++) {
     for (let x = 0; x < n; x++) {
       const [a, b] = toAB(x + 0.5, y + 0.5);
-      let v = Math.min(coast(a) - b, riverDist[at(x, y)]!);
-      for (const l of lakes) {
-        const wob = 0.35 + fbm(seed + 20, x * 0.13, y * 0.13, 3) * 1.3;
-        v = Math.min(v, Math.hypot((x - l.x) * l.s, y - l.y) - l.r * wob);
-      }
-      land[at(x, y)] = Math.max(-6, Math.min(6, v));
+      land[at(x, y)] = Math.max(-6, Math.min(6, coast(a) - b, riverDist[at(x, y)]!));
+    }
+  }
+  // jezioro sprawdza tylko swoją okolicę: dalej i tak wychodzi więcej niż 6
+  for (const l of lakes) {
+    const ry = l.r * 1.65 + 6;
+    const rx = ry / l.s;
+    for (let y = Math.max(0, Math.floor(l.y - ry)); y < Math.min(n, l.y + ry); y++) for (let x = Math.max(0, Math.floor(l.x - rx)); x < Math.min(n, l.x + rx); x++) {
+      const wob = 0.35 + fbm(seed + 20, x * 0.13, y * 0.13, 3) * 1.3;
+      const v = Math.hypot((x - l.x) * l.s, y - l.y) - l.r * wob;
+      if (v < land[at(x, y)]!) land[at(x, y)] = Math.max(-6, v);
     }
   }
   const dry = (x: number, y: number) => inside(x, y) && land[at(x, y)]! > 0.75;
@@ -182,7 +204,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
   // --- położenie miast ----------------------------------------------------------------
   const sites: { kind: CityKind; x: number; y: number }[] = [];
   let quay = { x: 0, y: 0 };
-  for (const kind of CITY_ORDER) {
+  for (const kind of big ? BIG_ORDER : CITY_ORDER) {
     const r = CITIES[kind].radius;
     let best: Cell | null = null;
     let score = -Infinity;
@@ -191,13 +213,19 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
       let y: number;
       if (kind === 'port') {
         const a = rng.range(26, n - 26);
-        if (Math.abs(a - mouth) < 14) continue;
+        if (mouths.some((m) => Math.abs(a - m) < 14)) continue;
         [x, y] = fromAB(a, coast(a) - r - 5);
       } else [x, y] = [rng.range(r + 7, n - r - 7), rng.range(r + 7, n - r - 7)];
       x = Math.round(x);
       y = Math.round(y);
       const gap = Math.min(...sites.map((s) => Math.hypot(s.x - x, s.y - y) - CITIES[s.kind].radius - r), 60);
       if (gap < 15) continue;
+      // rynek i miejsce na centrum handlowe muszą być na suchym
+      if (big) {
+        let wet = false;
+        for (let j = -6; j <= 6 && !wet; j++) for (let i = -6; i <= 6 && !wet; i++) wet = !dry(x + i, y + j);
+        if (wet) continue;
+      }
       let ok = 0;
       let all = 0;
       for (let j = -r; j <= r; j += 2) for (let i = -r; i <= r; i += 2) {
@@ -205,9 +233,12 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
         all++;
         if (dry(x + i, y + j)) ok++;
       }
-      const v = (ok / all) * 100 - Math.abs(gap - 24) * 0.5 + rng.next() * 12;
-      if (ok / all > 0.8 && v > score) [best, score] = [[x, y], v];
+      // na dużej mapie większe miasta stają daleko od siebie, a małe wypełniają luki
+      const room = !big ? -Math.abs(gap - 24) * 0.5 : r > 10 ? Math.min(gap, 60) * 0.9 : -Math.abs(gap - 26) * 0.4;
+      const v = (ok / all) * 100 + room + rng.next() * (big ? 26 : 12);
+      if (ok / all > (big ? 0.86 : 0.8) && v > score) [best, score] = [[x, y], v];
     }
+    if (!best && kind === 'town') continue;
     if (!best) return null;
     sites.push({ kind, x: best[0], y: best[1] });
   }
@@ -264,7 +295,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     const R = prof.radius;
     const shape = (x: number, y: number) => Math.hypot(x - s.x, y - s.y) / (R * (0.82 + fbm(seed + 31 + id, x * 0.13, y * 0.13, 2) * 0.42));
     // przy rynku kwartał w sam raz na centrum handlowe, frontem do jednej z dwóch głównych ulic
-    const central = layout > 1;
+    const central = layout > 1 && s.kind !== 'town';
     const across = hash(seed, id, 41) < 0.5;
     const lines = (c: number, back = 0, ahead = 0) => {
       const out = [c];
@@ -306,7 +337,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
       street[q] = 0;
       road[o]! &= ~(1 << opp(d));
     }
-    const city: City = { id, kind: s.kind, name: rng.pick(NAMES[s.kind].filter((q) => !cities.some((c) => c.name === q))), x: s.x, y: s.y, radius: R, lots: [], tram: [] };
+    const city: City = { id, kind: s.kind, name: rng.pick((big ? [...NAMES[s.kind], ...(MORE_NAMES[s.kind] ?? [])] : NAMES[s.kind]).filter((q) => !cities.some((c) => c.name === q))), x: s.x, y: s.y, radius: R, lots: [], tram: [] };
     cities.push(city);
     // przedłużenia ulic zostają wolne, żeby drogi miały którędy wyjechać z miasta
     for (let y = s.y - R - 6; y <= s.y + R + 6; y++) for (let x = s.x - R - 6; x <= s.x + R + 6; x++) {
@@ -348,7 +379,10 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
       const [w, d] = FOOT[type];
       const from = Math.max(0, cells.findIndex(([x, y]) => shape(x, y) > r0));
       const spot = [...cells.slice(from), ...cells.slice(0, from).reverse()].find(([x, y]) => freeRect(x, y, w, d) && front(x, y, w, d));
-      if (!spot) return null;
+      if (!spot) {
+        if (big) continue;
+        return null;
+      }
       mark(...spot, w, d, PLACE);
       addPlace(type, id, ...spot, w, d, front(...spot, w, d)!, open ? 0 : shape(spot[0] + w / 2, spot[1] + d / 2) + 0.05);
     }
@@ -464,7 +498,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
   const wanted = cities.flatMap((c) => {
     const { shops, later, sites: works } = CITIES[c.kind];
     const malls = Array.from({ length: layout > 1 ? 0 : (shops.mall ?? 0) + (later.mall ?? 0) }, (_, k) => ['mall', c, k < (shops.mall ?? 0) ? 0 : 0.78 + 0.16 * k] as const);
-    return [...malls, ...works.map((type) => [type, c, 0] as const)];
+    return [...malls, ...works.map((type) => [type, c, 0] as const), ...(big ? BIG_SITES[c.kind] : []).map((type) => [type, c, 0] as const)];
   });
   for (const [type, c, grow] of wanted) {
     let done = false;
@@ -485,7 +519,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
         done = true;
       }
     }
-    if (!done) return null;
+    if (!done && !big) return null;
   }
 
   // --- kolej: drzewo rozpinające stacje i jedna pętla ----------------------------------------------
@@ -513,7 +547,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     for (const [i, s] of [seeRail[a]!.cells[0]!, seeRail[a]!.cells[seeRail[a]!.cells.length - 1]!].entries()) {
       const horiz = seeRail[a]!.cells[0]![1] === seeRail[a]!.cells[1]![1];
       const startDir = horiz ? (i ? 1 : 3) : i ? 2 : 0;
-      const p = findPath({ n, cost: railCost, straight: (x, y) => water(x, y) || street[at(x, y)]! > 0 || inTrack.has(at(x, y)), turn: 3.5, startDir }, s, (x, y) => ends.some((e) => e[0] === x && e[1] === y));
+      const p = findPath({ n, cost: railCost, straight: (x, y) => water(x, y) || street[at(x, y)]! > 0 || inTrack.has(at(x, y)), turn: 3.5, startDir, ...(big && { pull: 1 }) }, s, (x, y) => ends.some((e) => e[0] === x && e[1] === y), big ? goalCells[4] : undefined);
       if (p && (!best || p.length < best.length)) best = p;
     }
     if (!best) return false;
@@ -550,7 +584,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     }
   };
   const build = (from: Cell, goal: (x: number, y: number) => boolean, hint?: Cell): Cell[] | null => {
-    const p = findPath({ n, cost: roadCost, straight, turn: 0.8 }, from, (x, y) => goal(x, y) && !straight(x, y), hint);
+    const p = findPath({ n, cost: roadCost, straight, turn: 0.8, ...(big && { pull: 0.5 }) }, from, (x, y) => goal(x, y) && !straight(x, y), hint);
     p?.forEach((c, i) => i && link(road, p[i - 1]!, c));
     return p;
   };
@@ -564,9 +598,24 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     const l = links.sort((a, b) => Math.hypot(a.x - c.x, a.y - c.y) - Math.hypot(b.x - c.x, b.y - c.y))[0]!;
     if (!network.has(at(c.x, c.y)) && !build([c.x, c.y], (x, y) => network.has(at(x, y)), [l.x, l.y])) return null;
     flood(at(c.x, c.y));
+    if (big) continue; // ponowne przejście całej sieci trwałoby na dużej mapie za długo
     network.clear();
     flood(at(cities[1]!.x, cities[1]!.y));
     if (!network.has(at(c.x, c.y))) return null;
+  }
+  // skróty między sąsiednimi miastami, gdy dojazd istniejącą drogą byłby dużo dłuższy
+  if (big) for (const [i, a] of cities.entries()) for (const b of cities.slice(i + 1)) {
+    const len = Math.hypot(a.x - b.x, a.y - b.y);
+    const [mx, my] = [(a.x + b.x) / 2, (a.y + b.y) / 2];
+    if (len > 130 || cities.some((c) => c !== a && c !== b && Math.hypot(c.x - mx, c.y - my) < len / 2)) continue;
+    const cost = (x: number, y: number, d: number) => {
+      const v = roadCost(x, y, d);
+      return v < 0.5 ? 0.6 : v;
+    };
+    findPath({ n, cost, straight, turn: 0.8, pull: 0.75 }, [a.x, a.y], (x, y) => x === b.x && y === b.y, [b.x, b.y])?.forEach((c, k, p) => {
+      if (k) link(road, p[k - 1]!, c);
+      network.add(at(...c));
+    });
   }
   // druga droga między dwoma najbliższymi miastami bez bezpośredniego połączenia dałaby skrót, ale zostawiamy sieć prostą
   for (const p of [...places, ...stations]) {
@@ -575,6 +624,7 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     const c = cities[p.city]!;
     if (!build(p.gate, (x, y) => network.has(at(x, y)), [c.x, c.y])) return null;
     flood(g);
+    if (big) continue;
     network.clear();
     flood(at(cities[1]!.x, cities[1]!.y));
     if (!network.has(g)) return null;
@@ -611,9 +661,9 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
   // --- lasy i pojedyncze drzewa ---------------------------------------------------------------------------
   const trees: Deco[] = [];
   const forest = new Float32Array(n * n);
-  const woods = cities.find((c) => c.kind === 'forest')!;
+  const woods = cities.filter((c) => c.kind === 'forest');
   const dense = (x: number, y: number) =>
-    fbm(seed + 40, x * 0.055, y * 0.055) + 0.13 * Math.max(0, 1 - Math.hypot(x - woods.x, y - woods.y) / 34) + (hash(seed + 41, x, y) - 0.5) * 0.05;
+    fbm(seed + 40, x * 0.055, y * 0.055) + 0.13 * Math.max(0, ...woods.map((c) => 1 - Math.hypot(x - c.x, y - c.y) / 34)) + (hash(seed + 41, x, y) - 0.5) * 0.05;
   // drzewa tuż przed torem albo drogą zasłaniałyby pojazdy
   const hides = (x: number, y: number) => [[1, 0], [0, 1], [1, 1]].some(([i, j]) => {
     const q = at(Math.max(0, x - i!), Math.max(0, y - j!));
@@ -656,10 +706,9 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
       for (let y = 4; y < n - d - 4; y++) for (let x = 4; x < n - w - 4; x++) {
         if (full(x - 1, y - 1, x + w + 1, y + d + 1)) continue;
         const [cx, cy] = [x + w / 2, y + d / 2];
-        const city = Math.min(...cities.map((c) => Math.hypot(c.x - cx, c.y - cy) - c.radius));
-        if (city < 9) continue;
         const v = Math.hypot(capital.x - cx, capital.y - cy);
-        if (v < score) [best, score] = [{ x, y, w, d, turn, gate: turn ? [x + 1, y - 1] : [x + w, y + 1] }, v];
+        if (v >= score || cities.some((c) => Math.hypot(c.x - cx, c.y - cy) - c.radius < 9)) continue;
+        [best, score] = [{ x, y, w, d, turn, gate: turn ? [x + 1, y - 1] : [x + w, y + 1] }, v];
       }
     }
     if (!best) return null;
@@ -671,10 +720,8 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     // także drzewa tuż przed pasem, bo by go zasłoniły
     const veil = (x: number, y: number) => x >= x0 && y >= y0 && x < x0 + w0 + 3 && y < y0 + d0 + 3;
     const gone = (q: Deco) => used[at(q.x, q.y)] === PLACE || road[at(q.x, q.y)]! > 0;
-    for (const list of [fields, trees]) for (let i = list.length - 1; i >= 0; i--) {
-      const { x, y } = list[i]!;
-      if (gone(list[i]!) || (list === trees && (hides(x, y) || veil(x, y)))) list.splice(i, 1);
-    }
+    keep(fields, (q) => !gone(q));
+    keep(trees, (q) => !gone(q) && !hides(q.x, q.y) && !veil(q.x, q.y));
     for (let j = y0; j < y0 + d0 + 3; j++) for (let i = x0; i < x0 + w0 + 3; i++) {
       forest[at(i, j)] = 0;
       if (used[at(i, j)] === WOOD) used[at(i, j)] = FREE;
@@ -698,6 +745,24 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
       ['farm', c], ...(c.kind === 'port' || c.kind === 'mining' ? [['dairy', c] as [Works, City]] : []),
     ]);
     const cleared = new Set<number>();
+    /** Stawia zakład i drogę do niego, jeśli jest miejsce. */
+    const settle = (type: Works, c: City, x: number, y: number, w: number, d: number, turn: 0 | 1): boolean => {
+      if (!wild(x - 1, y - 1, w + 2, d + 2)) return false;
+      const gate: Cell = turn ? [x + w, y + (d >> 1)] : [x + (w >> 1), y + d];
+      mark(x, y, w, d, PLACE);
+      const way = build(gate, (a, b) => network.has(at(a, b)) && !paved[at(a, b)], [c.x, c.y]);
+      if (!way) {
+        mark(x, y, w, d, FREE);
+        return false;
+      }
+      for (const [a, b] of way) {
+        paved[at(a, b)] = used[at(a, b)] = forest[at(a, b)] = 0;
+        cleared.add(at(a, b));
+      }
+      flood(at(...gate));
+      addPlace(type, c.id, x, y, w, d, { turn, gate });
+      return true;
+    };
     const outside = ([type, c]: [Works, City], k: number) => {
       const start = hash(seed + 90, k, c.id) * 6.28;
       for (let r = c.radius + 2; r < c.radius + 24; r += 0.5) for (let i = 0; i < 36; i++) {
@@ -706,24 +771,34 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
         const [w, d] = size(type, turn);
         const x = Math.round(c.x + Math.cos(ang) * r - w / 2);
         const y = Math.round(c.y + Math.sin(ang) * r - d / 2);
-        if (!wild(x - 1, y - 1, w + 2, d + 2)) continue;
-        const gate: Cell = turn ? [x + w, y + (d >> 1)] : [x + (w >> 1), y + d];
-        mark(x, y, w, d, PLACE);
-        const way = build(gate, (a, b) => network.has(at(a, b)) && !paved[at(a, b)], [c.x, c.y]);
-        if (!way) {
-          mark(x, y, w, d, FREE);
-          continue;
-        }
-        for (const [a, b] of way) {
-          paved[at(a, b)] = used[at(a, b)] = forest[at(a, b)] = 0;
-          cleared.add(at(a, b));
-        }
-        flood(at(...gate));
-        addPlace(type, c.id, x, y, w, d, { turn, gate });
-        return;
+        if (settle(type, c, x, y, w, d, turn)) return;
       }
     };
     extra.forEach(outside);
+    // wieś: zakłady rozsiane między miastami, niedaleko dróg i z miejscem na pola dookoła
+    if (big) {
+      const near = new Uint8Array(n * n).fill(99);
+      const queue = [...network].filter((q) => !street[q]);
+      for (const q of queue) near[q] = 0;
+      for (const q of queue) if (near[q]! < 16) for (const [dx, dy] of DIRS) {
+        const o = q + dx + dy * n;
+        if (near[o] !== 99 || !dry(o % n, (o / n) | 0)) continue;
+        near[o] = near[q]! + 1;
+        queue.push(o);
+      }
+      for (let k = 0, built = 0; k < 6000 && built < 220; k++) {
+        const [x, y] = [3 + Math.floor(hash(seed + 92, k, 1) * (n - 10)), 3 + Math.floor(hash(seed + 92, k, 2) * (n - 10))];
+        const off = near[at(x, y)]!;
+        if (off < 4 || off === 99) continue;
+        const type = RURAL[built % RURAL.length]!;
+        const turn = (hash(seed + 93, k, 0) < 0.5 ? 0 : 1) as 0 | 1;
+        const [w, d] = size(type, turn);
+        const room = type === 'farm' || type === 'dairy' ? 13 : 9;
+        if (places.some((p) => Math.abs(p.x + p.w / 2 - x) < room && Math.abs(p.y + p.d / 2 - y) < room)) continue;
+        const c = cities.reduce((a, b) => (Math.hypot(b.x - x, b.y - y) - b.radius < Math.hypot(a.x - x, a.y - y) - a.radius ? b : a));
+        if (Math.hypot(c.x - x, c.y - y) > c.radius + 8 && settle(type, c, x, y, w, d, turn)) built++;
+      }
+    }
     const lay = (p: Place, kind: Plot['kind'], sizes: Cell[]) => {
       let best: Plot | null = null;
       let score = Infinity;
@@ -744,16 +819,14 @@ function attempt(id: number, seed: number, layout: number): MapData | null {
     const NEAR: Partial<Record<CityKind, Works[]>> = { forest: ['papermill'], tech: ['printer'], industry: ['sportworks'], capital: ['printer'], port: ['sportworks', 'papermill'] };
     cities.flatMap((c) => (NEAR[c.kind] ?? []).map((t): [Works, City] => [t, c])).forEach((e, k) => outside(e, extra.length + k));
     // zakłady spożywcze i hale budowlane doszły później, więc stają po tamtych
-    const LATER: Partial<Record<CityKind, Works[]>> = { farming: ['snackworks'], capital: ['snackworks'], tech: ['snackworks'], industry: ['buildhall'], mining: ['buildhall'], port: ['buildhall'] };
+    const LATER: Partial<Record<CityKind, Works[]>> = { farming: ['snackworks'], capital: ['snackworks'], tech: ['snackworks'], industry: ['buildhall'], mining: ['buildhall'], port: ['buildhall'], metro: ['snackworks', 'buildhall'] };
     cities.flatMap((c) => (LATER[c.kind] ?? []).map((t): [Works, City] => [t, c])).forEach((e, k) => outside(e, 100 + k));
     for (const f of plots) for (let j = f.y; j <= f.y + f.d; j++) for (let i = f.x; i <= f.x + f.w; i++) cleared.add(at(i, j));
     // drzewa tuż przed zakładem zasłoniłyby go
     for (const p of places) if (p.type in FOOT && !isHub(p.type) && !street[at(...p.gate)]) for (let j = p.y; j < p.y + p.d + 3; j++) for (let i = p.x; i < p.x + p.w + 3; i++) if (inside(i, j)) cleared.add(at(i, j));
     const under = (q: number) => used[q] === PLACE || used[q] === PLOT || road[q]! > 0;
-    for (const list of [fields, trees]) for (let i = list.length - 1; i >= 0; i--) {
-      const { x, y } = list[i]!;
-      if (under(at(x, y)) || (list === trees && (cleared.has(at(x, y)) || hides(x, y)))) list.splice(i, 1);
-    }
+    keep(fields, ({ x, y }) => !under(at(x, y)));
+    keep(trees, ({ x, y }) => !under(at(x, y)) && !cleared.has(at(x, y)) && !hides(x, y));
     for (const q of cleared) {
       forest[q] = 0;
       if (used[q] === WOOD) used[q] = FREE;
@@ -829,7 +902,9 @@ function pave(n: number, road: Uint8Array, street: Uint8Array, paved: Float32Arr
   const next = (q: number) => DIRS.flatMap(([dx, dy], d) => (road[q]! & (1 << d) ? [q + dx + dy * n] : []));
   for (const c of cities) {
     const up = new Map<number, number>([[c.y * n + c.x, -1]]);
-    for (const q of up.keys()) for (const o of next(q)) if (!up.has(o)) up.set(o, q);
+    // na dużej mapie wystarcza okolica miasta; dalej są już same szosy, które istnieją od początku
+    const near = n > SMALL ? c.radius + 45 : n;
+    for (const q of up.keys()) if (Math.abs((q % n) - c.x) < near && Math.abs(((q / n) | 0) - c.y) < near) for (const o of next(q)) if (!up.has(o)) up.set(o, q);
     const open = (from: number, grow: number) => {
       for (let q = from; q >= 0; q = up.get(q)!) paved[q] = Math.min(paved[q]!, grow);
     };

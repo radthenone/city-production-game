@@ -125,22 +125,47 @@ export interface Search {
   straight: (x: number, y: number) => boolean;
   turn: number;
   startDir?: number;
+  /** Jak mocno szukanie ciągnie do podpowiedzianego celu. */
+  pull?: number;
 }
+
+// Bufory wspólne dla kolejnych poszukiwań: na dużej mapie samo ich zerowanie trwałoby dłużej niż szukanie.
+let dist = new Float32Array(0);
+let prev = new Int32Array(0);
+let done = new Uint8Array(0);
 
 /** Najtańsza trasa z pola na dowolne pole spełniające `goal` (stan = pole i kierunek). */
 export function findPath(o: Search, from: Cell, goal: (x: number, y: number, dir: number) => boolean, hint?: Cell): Cell[] | null {
+  let found: Cell[] | null = null;
+  explore(o, from, (x, y, d, trace) => goal(x, y, d) && !!(found = trace()), hint);
+  return found;
+}
+
+/** Rozchodzi się po polach od najtańszych; `visit` dostaje każde osiągnięte pole i kończy szukanie, zwracając true. */
+function explore(o: Search, from: Cell, visit: (x: number, y: number, dir: number, trace: () => Cell[]) => boolean, hint?: Cell): void {
   const { n } = o;
-  const dist = new Float32Array(n * n * 4).fill(Infinity);
-  const prev = new Int32Array(n * n * 4).fill(-1);
+  if (dist.length < n * n * 4) {
+    dist = new Float32Array(n * n * 4).fill(Infinity);
+    prev = new Int32Array(n * n * 4).fill(-1);
+    done = new Uint8Array(n * n * 4);
+  }
+  const touched: number[] = [];
   const heap = new Heap();
-  const h = (x: number, y: number) => (hint ? (Math.abs(x - hint[0]) + Math.abs(y - hint[1])) * 0.25 : 0);
+  const pull = o.pull ?? 0.25;
+  const h = (x: number, y: number) => (hint ? (Math.abs(x - hint[0]) + Math.abs(y - hint[1])) * pull : 0);
   for (let d = 0; d < 4; d++) {
     if (o.startDir !== undefined && d !== o.startDir) continue;
     const s = (from[1] * n + from[0]) * 4 + d;
     dist[s] = 0;
+    touched.push(s);
     heap.push(h(from[0], from[1]), s);
   }
-  const done = new Uint8Array(n * n * 4);
+  let at = 0;
+  const trace = () => {
+    const out: Cell[] = [];
+    for (let q = at; q >= 0; q = prev[q]!) out.push([(q >> 2) % n, ((q >> 2) / n) | 0]);
+    return out.reverse();
+  };
   while (heap.size) {
     const s = heap.pop();
     if (done[s]) continue;
@@ -149,11 +174,8 @@ export function findPath(o: Search, from: Cell, goal: (x: number, y: number, dir
     const c = s >> 2;
     const x = c % n;
     const y = (c / n) | 0;
-    if (goal(x, y, d) && prev[s]! >= 0) {
-      const out: Cell[] = [];
-      for (let q = s; q >= 0; q = prev[q]!) out.push([(q >> 2) % n, ((q >> 2) / n) | 0]);
-      return out.reverse();
-    }
+    at = s;
+    if (prev[s]! >= 0 && visit(x, y, d, trace)) break;
     const only = o.straight(x, y) && prev[s]! >= 0;
     for (let e = 0; e < 4; e++) {
       if (e === (d ^ 2) || (only && e !== d)) continue;
@@ -165,27 +187,42 @@ export function findPath(o: Search, from: Cell, goal: (x: number, y: number, dir
       const t = (ny * n + nx) * 4 + e;
       const g = dist[s]! + w + (e === d ? 0 : o.turn);
       if (g < dist[t]!) {
+        if (dist[t] === Infinity) touched.push(t);
         dist[t] = g;
         prev[t] = s;
         heap.push(g + h(nx, ny), t);
       }
     }
   }
-  return null;
+  for (const t of touched) {
+    dist[t] = Infinity;
+    prev[t] = -1;
+    done[t] = 0;
+  }
 }
+
+const along = (mask: Uint8Array, n: number, blockedTurn?: (x: number, y: number) => boolean, paved?: Float32Array): Search => ({
+  n,
+  // ulice, które dopiero powstaną, tylko wtedy, gdy nie ma innego dojazdu
+  cost: (x, y, d) => (mask[y * n + x]! & (1 << (d ^ 2)) ? 1 + (paved && paved[y * n + x]! > 0 ? 30 + paved[y * n + x]! * 30 : 0) : Infinity),
+  straight: (x, y) => blockedTurn?.(x, y) ?? false,
+  turn: 0.3,
+});
 
 /** Najkrótsza droga po gotowej sieci (maski połączeń pól). */
 export function follow(mask: Uint8Array, n: number, from: Cell, to: Cell, blockedTurn?: (x: number, y: number) => boolean, paved?: Float32Array): Cell[] | null {
-  return findPath(
-    {
-      n,
-      // ulice, które dopiero powstaną, tylko wtedy, gdy nie ma innego dojazdu
-      cost: (x, y, d) => (mask[y * n + x]! & (1 << (d ^ 2)) ? 1 + (paved && paved[y * n + x]! > 0 ? 30 + paved[y * n + x]! * 30 : 0) : Infinity),
-      straight: (x, y) => blockedTurn?.(x, y) ?? false,
-      turn: 0.3,
-    },
-    from,
-    (x, y) => x === to[0] && y === to[1],
-    undefined,
-  );
+  return findPath(along(mask, n, blockedTurn, paved), from, (x, y) => x === to[0] && y === to[1]);
+}
+
+/** To samo z jednego pola do wielu naraz: jedno szukanie zamiast osobnego na każdy cel. */
+export function followAll(mask: Uint8Array, n: number, from: Cell, to: Cell[]): (Cell[] | null)[] {
+  const want = new Map(to.map(([x, y], i) => [y * n + x, i]));
+  const out: (Cell[] | null)[] = to.map(() => null);
+  explore(along(mask, n), from, (x, y, _, trace) => {
+    const i = want.get(y * n + x);
+    if (i === undefined || out[i]) return false;
+    out[i] = trace();
+    return out.every(Boolean);
+  });
+  return out;
 }

@@ -23,11 +23,13 @@ import { pct1, place, ranking, TABS, watchPlots, windowOf, type Choice, type Nam
 
 export type Selection = { kind: 'site'; id: string } | { kind: 'vehicle'; id: number } | { kind: 'city'; id: number } | { kind: 'ad'; id: string } | null;
 interface Mark {
+  id: string;
   el: HTMLButtonElement;
   x: number;
   y: number;
   type: 'city' | 'site' | 'ad';
   w: number;
+  on: boolean;
 }
 const LOW = 0.24; // poniżej tej skali punkty firm to same znaki
 
@@ -336,7 +338,7 @@ export class Hud {
       el.dataset.a = a;
       el.hidden = true;
       box.append(el);
-      this.marks.set(key, { el, x, y, type, w: 0 });
+      this.marks.set(key, { id: key, el, x, y, type, w: 0, on: false });
     };
     for (const c of this.sim.map.cities) add(`city${c.id}`, 'city', String(c.id), px(c.x, c.y), py(c.x, c.y), 'city');
     for (const p of this.sim.map.places) if (!p.host) add(p.id, 'site', p.id, px(p.x + p.w / 2, p.y + p.d / 2), py(p.x, p.y) - this.roof(p), 'site');
@@ -352,10 +354,11 @@ export class Hud {
       for (const m of this.marks.values()) m.w = 0;
     }
     const choosing = !this.sim.me.hq;
+    const zero = cam.toScreen(0, 0);
     const taken: [number, number, number][] = [];
     const list: { m: Mark; rank: number; sel: boolean; x: number; y: number }[] = [];
     for (const [id, m] of this.marks) {
-      const p = cam.toScreen(m.x, m.y);
+      const p = { x: zero.x + m.x * cam.zoom, y: zero.y + m.y * cam.zoom };
       const sel = (this.selection?.kind === 'site' || this.selection?.kind === 'ad') && this.selection.id === id;
       let on = p.x > -60 && p.x < w + 60 && p.y > 50 && p.y < h + 40;
       let rank = 0;
@@ -374,7 +377,7 @@ export class Hud {
         rank = offer ? 2 : owner === ME ? 2 : owner > 0 ? 3 : 4;
       }
       if (on) list.push({ m, rank: sel ? 0 : rank, sel, ...p });
-      else if (!m.el.hidden) m.el.hidden = true;
+      else if (m.on) m.on = !(m.el.hidden = true);
     }
     list.sort((a, b) => a.rank - b.rank);
     for (const { m, sel, x, y } of list) {
@@ -383,7 +386,11 @@ export class Hud {
       const tall = m.type === 'city' ? 44 : low ? 24 : 40;
       const on = sel || !taken.some(([tx, ty, q]) => Math.abs(tx - x) < q + half + 3 && Math.abs(ty - y) < tall);
       if (on) taken.push([x, y, half]);
-      if (m.el.hidden === on) m.el.hidden = !on;
+      if (m.on !== on) {
+        if (on) this.updateMark(m.id, m);
+        m.on = on;
+        m.el.hidden = !on;
+      }
       if (!on) continue;
       m.el.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -100%)`;
       if (!m.w) m.w = m.el.offsetWidth;
@@ -391,56 +398,59 @@ export class Hud {
   }
   private low = false;
 
+  /** Tylko etykiety na ekranie; pozostałe dostają treść, gdy się na nim pojawią. */
   private updateMarks(): void {
+    for (const [id, m] of this.marks) if (m.on) this.updateMark(id, m);
+  }
+
+  private updateMark(id: string, m: Mark): void {
     const { sim } = this;
-    for (const [id, m] of this.marks) {
-      let state = 'town';
-      let html: string;
-      let color = '';
-      if (m.type === 'ad') {
-        state = 'ad';
-        const a = sim.ad(id);
-        html = `<b><i>${ADS[sim.spot(id).kind].name}</i></b><small>${a ? esc(sim.company(a.owner).name) : zl(sim.adPrice(id))}</small>`;
-      } else if (m.type === 'city') {
-        const c = sim.map.cities[Number(id.slice(4))]!;
-        html = `<b>${c.name}</b><small>${CITIES[c.kind].title}, ${int(Math.round(sim.state.cities[c.id]!.population / 100) * 100)}</small>`;
+    let state = 'town';
+    let html: string;
+    let color = '';
+    if (m.type === 'ad') {
+      state = 'ad';
+      const a = sim.ad(id);
+      html = `<b><i>${ADS[sim.spot(id).kind].name}</i></b><small>${a ? esc(sim.company(a.owner).name) : zl(sim.adPrice(id))}</small>`;
+    } else if (m.type === 'city') {
+      const c = sim.map.cities[Number(id.slice(4))]!;
+      html = `<b>${c.name}</b><small>${CITIES[c.kind].title}, ${int(Math.round(sim.state.cities[c.id]!.population / 100) * 100)}</small>`;
+    } else {
+      const { owner, build, level } = sim.site(id);
+      const def = sim.def(id);
+      const p = sim.place(id);
+      const y = py(p.x, p.y) - this.roof(p); // budynek mógł urosnąć
+      m.y = y;
+      if (isHq(p.type)) {
+        const c = owner >= 0 ? sim.company(owner) : null;
+        color = c?.color ?? '';
+        state = c ? 'own' : 'sale';
+        html = c ? `<b>${logo(c.logo)}<i>Centrala</i></b><small>${build ? `w budowie, ${left(build.until - sim.state.day)}` : `${esc(c.name)}, ${HQ[level - 1]!.name.toLowerCase()}`}</small>` : `<b><i>${def.name}</i></b><small>${zl(sim.hqPrice(id))}</small>`;
+      } else if (!sim.isOpen(id)) {
+        state = 'public';
+        html = `<b><i>${def.name}</i></b><small>w budowie, ${left(sim.site(id).open - sim.state.day)}</small>`;
+      } else if (owner >= 0) {
+        const c = sim.company(owner);
+        color = c.color;
+        state = 'own';
+        const bad = owner === ME && troubles(sim, id).length > 0;
+        html = `<b>${logo(c.logo)}<i>${def.name}</i></b><small>${esc(c.name)}</small>${bad ? '<em title="Coś tu nie działa, kliknij">!</em>' : ''}`;
       } else {
-        const { owner, build, level } = sim.site(id);
-        const def = sim.def(id);
-        const p = sim.place(id);
-        const y = py(p.x, p.y) - this.roof(p); // budynek mógł urosnąć
-        m.y = y;
-        if (isHq(p.type)) {
-          const c = owner >= 0 ? sim.company(owner) : null;
-          color = c?.color ?? '';
-          state = c ? 'own' : 'sale';
-          html = c ? `<b>${logo(c.logo)}<i>Centrala</i></b><small>${build ? `w budowie, ${left(build.until - sim.state.day)}` : `${esc(c.name)}, ${HQ[level - 1]!.name.toLowerCase()}`}</small>` : `<b><i>${def.name}</i></b><small>${zl(sim.hqPrice(id))}</small>`;
-        } else if (!sim.isOpen(id)) {
-          state = 'public';
-          html = `<b><i>${def.name}</i></b><small>w budowie, ${left(sim.site(id).open - sim.state.day)}</small>`;
-        } else if (owner >= 0) {
-          const c = sim.company(owner);
-          color = c.color;
-          state = 'own';
-          const bad = owner === ME && troubles(sim, id).length > 0;
-          html = `<b>${logo(c.logo)}<i>${def.name}</i></b><small>${esc(c.name)}</small>${bad ? '<em title="Coś tu nie działa, kliknij">!</em>' : ''}`;
-        } else {
-          state = def.price === 0 ? 'public' : 'sale';
-          const units = p.type === 'mall' ? this.units(id) : [];
-          const free = units.filter((q) => sim.site(q.id).owner < 0).length;
-          // centrum z moim sklepem ma na mapie mój znak
-          const own = units.some((q) => sim.site(q.id).owner === ME);
-          html = `<b>${own ? logo(sim.me.logo) : ''}<i>${def.name}</i></b>${def.price ? `<small>${zl(def.price)}</small>` : units.length ? `<small>${free ? many(free, 'wolny lokal', 'wolne lokale', 'wolnych lokali') : 'wszystko zajęte'}</small>` : ''}`;
-        }
+        state = def.price === 0 ? 'public' : 'sale';
+        const units = p.type === 'mall' ? this.units(id) : [];
+        const free = units.filter((q) => sim.site(q.id).owner < 0).length;
+        // centrum z moim sklepem ma na mapie mój znak
+        const own = units.some((q) => sim.site(q.id).owner === ME);
+        html = `<b>${own ? logo(sim.me.logo) : ''}<i>${def.name}</i></b>${def.price ? `<small>${zl(def.price)}</small>` : units.length ? `<small>${free ? many(free, 'wolny lokal', 'wolne lokale', 'wolnych lokali') : 'wszystko zajęte'}</small>` : ''}`;
       }
-      if (m.el.dataset.state !== state || m.el.dataset.html !== html || m.el.dataset.color !== color) {
-        Object.assign(m.el.dataset, { state, html, color });
-        m.el.style.setProperty('--firm', color);
-        m.el.innerHTML = html;
-        m.w = 0;
-      }
-      m.el.classList.toggle('sel', (this.selection?.kind === 'site' || this.selection?.kind === 'ad') && this.selection.id === id);
     }
+    if (m.el.dataset.state !== state || m.el.dataset.html !== html || m.el.dataset.color !== color) {
+      Object.assign(m.el.dataset, { state, html, color });
+      m.el.style.setProperty('--firm', color);
+      m.el.innerHTML = html;
+      m.w = 0;
+    }
+    m.el.classList.toggle('sel', (this.selection?.kind === 'site' || this.selection?.kind === 'ad') && this.selection.id === id);
   }
 
   /** Dlaczego punkt nie pracuje na pełnych obrotach. */

@@ -1,9 +1,13 @@
 // Trasy pojazdów po drogach i torach wygenerowanej mapy.
 import type { MapData, Place } from '../world/gen';
-import { follow, lanePath, TILE, type Cell, type Path } from '../world/route';
+import { follow, followAll, lanePath, TILE, type Cell, type Path, type Pose } from '../world/route';
 
 export const ROAD_LANE = 1.8;
 export const RAIL_LANE = 2.3;
+const ALL_DIRECT = 12; // do tylu miast pociąg jeździ między każdą parą bez przesiadki
+/** Tyle metrów jazdy warto nadłożyć, żeby nie czekać na następny pociąg. */
+const CHANGE = 3500;
+const LINES_MAX = 14;
 
 /** Przystanek na linii: miasto i droga od początku linii. */
 export interface Stop {
@@ -73,27 +77,86 @@ export class Network {
   }
 
   private plan: Line[] | null = null;
-  /** Najmniej linii, które razem łączą każde miasto z każdym bez przesiadki. */
+  /** Najmniej linii, które łączą miasta bez przesiadki: na małej mapie każde z każdym, na dużej tyle, by z przesiadkami dojechać wszędzie. */
   get lines(): Line[] {
     if (this.plan) return this.plan;
-    const n = this.map.cities.length;
-    const all: Line[] = [];
+    const { stops, cities, rail } = this.map;
+    const n = cities.length;
+    const city = new Map(stops.map(([x, y], i) => [y * this.map.n + x, i]));
+    // kolejne miasta na trasie z a do b
+    const tours = stops.map((from, a) => followAll(rail, this.map.n, from, stops.filter((_, b) => b !== a)).map((cells) => (cells ?? []).flatMap(([x, y]) => city.get(y * this.map.n + x) ?? [])));
+    const all: { ends: [number, number]; pairs: number[] }[] = [];
     for (let a = 0; a < n; a++) for (let b = a + 1; b < n; b++) {
+      const pairs = [tours[a]![b - 1]!, tours[b]![a]!].flatMap((t) => t.flatMap((p, i) => t.slice(i + 1).map((q) => p * n + q)));
+      all.push({ ends: [a, b], pairs });
+    }
+    const left = new Uint8Array(n * n).fill(1);
+    for (let a = 0; a < n; a++) left[a * n + a] = 0;
+    // na dużej mapie najważniejsze jest połączenie z portem i stolicą (miasta 0 i 1)
+    const large = n > ALL_DIRECT;
+    const worth = (k: number) => (large && (k % n < 2 || k < 2 * n) ? 6 : 1);
+    const chosen: [number, number][] = [];
+    while (chosen.length < (large ? LINES_MAX : Infinity)) {
+      let best: (typeof all)[number] | null = null;
+      let most = 0;
+      for (const l of all) {
+        let gain = 0;
+        for (const k of l.pairs) if (left[k]) gain += worth(k);
+        if (gain > most) [best, most] = [l, gain];
+      }
+      if (!best) break;
+      chosen.push(best.ends);
+      for (const k of best.pairs) left[k] = 0;
+    }
+    // miasto, którego nie mija żadna linia, dostaje własną do stolicy
+    if (large) for (let c = 2; c < n; c++) if (left[c * n + 1] && !chosen.some(([a, b]) => [...tours[a]![b - 1]!, ...tours[b]![a]!].includes(c))) chosen.push([1, c]);
+    return (this.plan = chosen.map(([a, b]) => {
       const [p, q] = [this.rails(a, b), this.rails(b, a)];
-      all.push({ ends: [a, b], ways: [{ path: p, stops: this.along(p) }, { path: q, stops: this.along(q) }] });
+      return { ends: [a, b], ways: [{ path: p, stops: this.along(p) }, { path: q, stops: this.along(q) }] };
+    }));
+  }
+
+  private direct: Float64Array | null = null;
+  /** Najkrótsza jazda jednym pociągiem między miastami w metrach; Infinity, gdy trzeba się przesiąść. */
+  ride(a: number, b: number): number {
+    const n = this.map.cities.length;
+    if (!this.direct) {
+      this.direct = new Float64Array(n * n).fill(Infinity);
+      for (const { ways } of this.lines) for (const { stops } of ways) stops.forEach((p, i) => {
+        for (const q of stops.slice(i + 1)) this.direct![p.city * n + q.city] = Math.min(this.direct![p.city * n + q.city]!, q.s - p.s);
+      });
     }
-    const left = new Set<string>();
-    for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) if (a !== b) left.add(`${a}>${b}`);
-    const pairs = (l: Line) => l.ways.flatMap(({ stops }) => stops.flatMap((p, i) => stops.slice(i + 1).map((q) => `${p.city}>${q.city}`)));
-    const covers = new Map(all.map((l) => [l, pairs(l)]));
-    const out: Line[] = [];
-    while (left.size) {
-      const gain = (l: Line) => covers.get(l)!.filter((k) => left.has(k)).length;
-      const best = all.reduce((p, q) => (gain(q) > gain(p) ? q : p));
-      if (!gain(best)) break;
-      out.push(best);
-      for (const k of covers.get(best)!) left.delete(k);
+    return this.direct[a * n + b]!;
+  }
+
+  private readonly rides = new Map<number, number[]>();
+  /** Dokąd jechać pociągiem z miasta a, żeby jak najszybciej dostać się do b: od razu do b albo do miasta, w którym trzeba się przesiąść. */
+  hop(a: number, b: number): number {
+    let to = this.rides.get(b);
+    if (!to) {
+      // od celu wstecz (Dijkstra): każde miasto pamięta, dokąd z niego jechać
+      const n = this.map.cities.length;
+      to = Array.from({ length: n }, () => -1);
+      const far = to.map(() => Infinity);
+      const open = new Set(to.keys());
+      to[b] = b;
+      far[b] = 0;
+      while (open.size) {
+        let c = -1;
+        for (const i of open) if (c < 0 || far[i]! < far[c]!) c = i;
+        open.delete(c);
+        for (const i of open) {
+          const d = far[c]! + this.ride(i, c) + (c === b ? 0 : CHANGE);
+          if (d < far[i]!) [far[i], to[i]] = [d, c];
+        }
+      }
+      this.rides.set(b, to);
     }
-    return (this.plan = out);
+    return to[a]!;
+  }
+
+  /** Początek trasy pociągu z miasta a do b: tu stoją wagony, które czekają na pociąg. */
+  platform(a: number, b: number): Pose {
+    return this.rails(a, b).at(0);
   }
 }

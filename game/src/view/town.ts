@@ -24,12 +24,21 @@ export class Town {
   spreads: number[] = [];
   private readonly sites: Site[][];
   private checked: number[] = [];
-  private streets = -1;
+  /** Pola ulic każdego miasta, a obok ich kolejność powstawania, żeby od razu wiedzieć, ile ich już jest. */
+  readonly streets: number[][];
+  private readonly order: Float32Array[];
+  private readonly paved: number[];
+  private readonly busy: number[];
 
   constructor(private readonly map: MapData, private readonly atlas: Atlas) {
     this.road = new Uint8Array(map.road);
     this.built = new Uint8Array(map.n * map.n);
     this.sites = map.cities.map(() => []);
+    this.streets = map.cities.map(() => []);
+    for (let q = 0; q < map.n * map.n; q++) if (map.street[q] && map.road[q]) this.streets[map.street[q]! - 1]!.push(q);
+    this.order = this.streets.map((list) => Float32Array.from(list, (q) => map.paved[q]!).sort());
+    this.paved = map.cities.map(() => -1);
+    this.busy = map.cities.map(() => 0);
   }
 
   /** Od razu stan zgodny z liczbą mieszkańców, bez budów: nowa gra albo wczytany zapis. */
@@ -38,24 +47,31 @@ export class Town {
       this.sites[i] = c.lots.map((l) => ({ now: buildingsOn(c, l, populations[i]!, this.map.seed), next: null, from: 0, days: 0 }));
     });
     this.checked = [...populations];
-    this.streets = -1;
+    this.paved.fill(-1);
+    this.busy.fill(0);
     this.grow(populations);
   }
 
-  /** Zwraca, czy coś się zmieniło w budynkach i czy doszły ulice. */
-  update(day: number, populations: number[]): { buildings: boolean; streets: boolean } {
-    let buildings = false;
+  /** Zwraca miasta, w których coś się zmieniło w budynkach, i te, w których doszły ulice. */
+  update(day: number, populations: number[]): { buildings: number[]; streets: number[] } {
+    const buildings: number[] = [];
     for (const [i, c] of this.map.cities.entries()) {
       const check = Math.abs(populations[i]! / this.checked[i]! - 1) > 0.004;
       if (check) this.checked[i] = populations[i]!;
+      else if (!this.busy[i]) continue;
+      let changed = false;
+      this.busy[i] = 0;
       for (const [k, s] of this.sites[i]!.entries()) {
         if (s.next) {
           const half = s.from + s.days / 2;
           if (day >= s.from + s.days) {
             s.now = s.next;
             s.next = null;
-            buildings = true;
-          } else if (s.days > 0 && day >= half && day - half < 1.5) buildings = true;
+            changed = true;
+          } else {
+            this.busy[i]++;
+            if (s.days > 0 && day >= half && day - half < 1.5) changed = true;
+          }
           continue;
         }
         if (!check) continue;
@@ -65,28 +81,28 @@ export class Town {
         s.from = day;
         const big = c.lots[k]!.w * c.lots[k]!.d;
         s.days = next.every((p) => SOFT.test(p.sprite) || s.now.some((q) => same(p, q))) ? 0 : (12 + big * 5) * (0.8 + 0.5 * hash(this.map.seed, k, i));
-        buildings = true;
+        this.busy[i]++;
+        changed = true;
       }
+      if (changed) buildings.push(i);
     }
-    const streets = this.grow(populations);
-    return { buildings: buildings || streets, streets };
+    return { buildings, streets: this.grow(populations) };
   }
 
-  /** Budynki i place budowy w kolejności działek. */
-  each(day: number, draw: (sprite: string, x: number, y: number) => void): void {
-    this.built.fill(0);
+  /** Budynki i place budowy jednego miasta w kolejności działek. */
+  each(i: number, day: number, draw: (sprite: string, x: number, y: number) => void): void {
     const { n } = this.map;
-    for (const [i, c] of this.map.cities.entries()) for (const [k, s] of this.sites[i]!.entries()) {
+    const c = this.map.cities[i]!;
+    for (const [k, s] of this.sites[i]!.entries()) {
       const list = s.next ?? s.now;
       for (const p of list) {
         if (!p.sprite) continue;
         if (!s.next || SOFT.test(p.sprite) || s.now.some((q) => same(p, q))) draw(p.sprite, p.x, p.y);
         else this.works(p, day < s.from + s.days / 2 ? 'dig' : 'rise', draw);
       }
-      if (list.some((p) => p.sprite && !p.sprite.startsWith('copse'))) {
-        const l = c.lots[k]!;
-        for (let y = l.y; y < l.y + l.d; y++) for (let x = l.x; x < l.x + l.w; x++) this.built[y * n + x] = 1;
-      }
+      const full = list.some((p) => p.sprite && !p.sprite.startsWith('copse')) ? 1 : 0;
+      const l = c.lots[k]!;
+      for (let y = l.y; y < l.y + l.d; y++) for (let x = l.x; x < l.x + l.w; x++) this.built[y * n + x] = full;
     }
   }
 
@@ -97,20 +113,25 @@ export class Town {
     for (let j = 0; j < d; j++) for (let i = 0; i < w; i++) draw(`${stage}11_0`, p.x + i, p.y + j);
   }
 
-  private grow(populations: number[]): boolean {
+  private grow(populations: number[]): number[] {
     const { map, road } = this;
     const { n } = map;
     this.spreads = map.cities.map((c, i) => spread(c.kind, populations[i]!));
     const on = (q: number) => map.road[q]! > 0 && (!map.street[q] || map.paved[q]! <= this.spreads[map.street[q]! - 1]!);
-    let count = 0;
-    for (let q = 0; q < n * n; q++) if (on(q)) count++;
-    if (count === this.streets) return false;
-    this.streets = count;
-    for (let q = 0; q < n * n; q++) {
-      let m = on(q) ? map.road[q]! : 0;
-      if (m && map.street[q]) for (let d = 0; d < 4; d++) if (m & (1 << d) && !on(q + DIRS[d]![0] + DIRS[d]![1] * n)) m &= ~(1 << d);
-      road[q] = m;
-    }
-    return true;
+    const out: number[] = [];
+    this.order.forEach((order, i) => {
+      let count = Math.max(0, this.paved[i]!);
+      while (count > 0 && order[count - 1]! > this.spreads[i]!) count--;
+      while (count < order.length && order[count]! <= this.spreads[i]!) count++;
+      if (count === this.paved[i]) return;
+      this.paved[i] = count;
+      out.push(i);
+      for (const q of this.streets[i]!) {
+        let m = on(q) ? map.road[q]! : 0;
+        for (let d = 0; d < 4; d++) if (m & (1 << d) && !on(q + DIRS[d]![0] + DIRS[d]![1] * n)) m &= ~(1 << d);
+        road[q] = m;
+      }
+    });
+    return out;
   }
 }

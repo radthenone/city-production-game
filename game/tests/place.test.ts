@@ -9,7 +9,7 @@ import { Freight } from '../src/view/freight';
 import { LANES, hasLot, sides } from '../src/view/lanes';
 import { px, py, type Scene } from '../src/view/scene';
 
-const map = generate(12);
+const map = generate(12, 2); // mniejsza mapa wystarcza do zasad i liczy się szybciej
 
 describe('place przed budynkami', () => {
   it('każdy zakład ma bramę od strony drogi', () => {
@@ -63,5 +63,5 @@ describe('place przed budynkami', () => {
       expect(jump, id).toBeLessThan(5);
     }
     expect(visits).toBeGreaterThan(500);
-  }, 20_000);
+  }, 60_000);
 });

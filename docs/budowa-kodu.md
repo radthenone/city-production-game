@@ -28,8 +28,13 @@ Vite i TypeScript bez frameworka. Mapa to własny renderer WebGL 2, wnętrza to 
 - `sim/` nie importuje nic z `view/` ani `ui/`. Widok tylko czyta stan gry. Ludzie, dźwigi i dym niczego w nim nie zmieniają.
 - To, co na mapie ma zależeć od rozkładu (statki, samolot, prace na polach), wylicza się z dnia gry, a nie z czasu animacji. Dzięki temu po wczytaniu zapisu wygląda tak samo.
 
+## Płynność w dużym świecie
+
+- Mapa jest rysowana z części (`Part` w `scene.ts`): jedna to teren poza miastami, który powstaje raz, a po jednej ma każde miasto. Po zmianie buduje się od nowa tylko to miasto, a z każdej części rysuje się pas widoczny na ekranie. Nie dodawaj niczego, co co klatkę przegląda całą mapę.
+- Etykiety (`hud.ts`) dostają treść dopiero, gdy są na ekranie. Miasta handlują na zmianę co kilka kroków (`substep` w `sim.ts`), za cały ten czas naraz.
+
 ## Zapis
 
-- Stan jest w `localStorage` jako JSON, z polem `version`. Obecnie wersja 17. Tablice linii (`lines`, `sown`, `runs`, `models`) mają zawsze `UNITS` miejsc.
+- Stan jest w `localStorage` jako JSON, z polem `version`. Obecnie wersja 18. Tablice linii (`lines`, `sown`, `runs`, `models`) mają zawsze `UNITS` miejsc.
 - Zmiana kształtu stanu: podnieś wersję i dopisz przejście ze starszych w `upgradeSave` (`sim.ts`) razem z testem.
 - W zapisie jest numer świata i układu (`world`, `layout`), a nie mapa, więc mapa musi dać się odtworzyć bez zmian.

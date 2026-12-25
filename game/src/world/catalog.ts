@@ -41,7 +41,7 @@ export const FOOT: Record<SiteType | 'station', [number, number]> = {
 };
 export const KIOSKS = 3; // tyle jest wyglądów małego sklepu
 
-export type CityKind = 'capital' | 'port' | 'mining' | 'industry' | 'farming' | 'forest' | 'tech' | 'resort';
+export type CityKind = 'capital' | 'metro' | 'port' | 'mining' | 'industry' | 'farming' | 'forest' | 'tech' | 'resort' | 'town';
 export interface CityProfile {
   title: string;
   /** Największy promień zabudowy w polach. */
@@ -69,6 +69,12 @@ export const CITIES: Record<CityKind, CityProfile> = {
     shops: { kiosk: 7, supermarket: 3, store: 2, mall: 1, carshop: 2 }, later: { kiosk: 3, supermarket: 1, mall: 2 },
     sites: ['mill', 'dairy', 'farm', 'tools', 'electro'], extra: { bookshop: [2, 1], toyshop: [1, 1], sportshop: [1, 1], restaurant: [2, 2], hotel: [2, 1], buildstore: [1, 1] },
     ads: { bus: 4, tram: 2, stop: 6, metro: 5, billboard: 8 },
+  },
+  metro: {
+    title: 'duże miasto', radius: 17, population: 30_000, full: 165_000, works: 0.16, rise: 0.9,
+    shops: { kiosk: 6, supermarket: 2, store: 2, mall: 1, carshop: 2 }, later: { kiosk: 3, supermarket: 1, mall: 1 },
+    sites: ['mill', 'dairy', 'electro', 'furniture', 'printer'], extra: { bookshop: [1, 1], toyshop: [1, 1], sportshop: [1, 1], restaurant: [2, 2], hotel: [1, 1], buildstore: [1, 1] },
+    ads: { bus: 3, tram: 2, stop: 5, metro: 3, billboard: 6 },
   },
   port: {
     title: 'miasto portowe', radius: 15, population: 21_000, full: 120_000, works: 0.3, rise: 0.82,
@@ -112,11 +118,33 @@ export const CITIES: Record<CityKind, CityProfile> = {
     sites: ['dairy', 'farm', 'mill', 'sawmill'], extra: { bookshop: [1, 0], toyshop: [0, 1], sportshop: [1, 0], restaurant: [2, 1], hotel: [2, 1], buildstore: [0, 1] },
     ads: { bus: 1, stop: 3, billboard: 3 },
   },
+  town: {
+    title: 'miasteczko', radius: 8, population: 3_200, full: 19_000, works: 0.06, rise: 0.3,
+    shops: { kiosk: 2, store: 1 }, later: { kiosk: 1, supermarket: 1 },
+    sites: ['farm'], extra: { restaurant: [1, 0], buildstore: [0, 1] },
+    ads: { bus: 1, stop: 1, billboard: 1 },
+  },
 };
 /** Miasta w kolejności stawiania na mapie. */
 export const CITY_ORDER: CityKind[] = ['port', 'capital', 'industry', 'mining', 'farming', 'forest', 'tech', 'resort', 'farming', 'industry'];
+/** Dużą mapę zaczynają wielkie i średnie miasta, a na końcu wypełniają ją małe, których jest najwięcej. */
+export const BIG_ORDER: CityKind[] = [
+  'port', 'capital', 'metro', 'metro', 'metro',
+  'industry', 'tech', 'resort', 'industry', 'tech', 'resort', 'industry', 'tech', 'resort', 'industry',
+  'mining', 'farming', 'forest', 'mining', 'farming', 'forest', 'mining', 'farming', 'forest', 'mining', 'farming', 'forest', 'farming',
+  ...Array<CityKind>(20).fill('town'),
+];
+/** Zakłady, które na dużej mapie dostaje każde miasto poza zwykłym zestawem. */
+export const BIG_SITES: Record<CityKind, Works[]> = {
+  capital: ['farm', 'mill', 'sportworks', 'furniture'], metro: ['farm', 'farm', 'tools', 'sportworks'], port: ['farm', 'dairy', 'steel'], industry: ['farm', 'farm', 'iron', 'mill', 'chem'],
+  tech: ['farm', 'farm', 'mill', 'printer'], resort: ['farm', 'papermill'], mining: ['farm', 'mill', 'steel'], farming: ['farm', 'farm', 'dairy'], forest: ['sawmill', 'mill', 'papermill'], town: [],
+};
+/** Zakłady na wsi, między miastami, w kolejności stawiania. */
+export const RURAL: Works[] = ['farm', 'dairy', 'farm', 'packer', 'farm', 'sawmill', 'farm', 'mill', 'farm', 'coal', 'farm', 'dairy', 'farm', 'packer', 'iron', 'farm', 'oil'];
 
 export const NAMES: Record<CityKind, string[]> = {
+  metro: ['Orlina', 'Bielany Wielkie', 'Radomysł', 'Wierzbno', 'Mostowice', 'Kamień Wielki', 'Gródek', 'Złota Góra'],
+  town: ['Brzezinka', 'Olszany', 'Lipowo', 'Kruszyna', 'Dąbrówka', 'Młynary', 'Pieńki', 'Jaworek', 'Stary Dwór', 'Kalinka', 'Zagórki', 'Wólka', 'Topolno', 'Rybitwy', 'Podlesie', 'Skowronki', 'Zawady', 'Bociany', 'Czereśnia', 'Grabówka', 'Osiek Mały', 'Wierzbinka', 'Chmielów', 'Różanka'],
   capital: ['Wielgorze', 'Królewiec Nowy', 'Starogród', 'Miłograd', 'Złotowice', 'Sławogród'],
   port: ['Solnica', 'Bursztynowo', 'Kotwica', 'Morzany', 'Falmierz', 'Helenowo'],
   industry: ['Żelazna', 'Hutów', 'Stalowiec', 'Kuźnica', 'Dymin', 'Piecowice'],
@@ -125,6 +153,12 @@ export const NAMES: Record<CityKind, string[]> = {
   forest: ['Borowina', 'Sosnowiec Dolny', 'Leśniów', 'Jodłowo', 'Dębina', 'Świerkowo'],
   tech: ['Akademin', 'Nowy Lublin', 'Rektorów', 'Kopernikowo', 'Żaków', 'Mędrzec'],
   resort: ['Zdroje', 'Kryniczno', 'Jeziorany', 'Cieplin', 'Letnisko', 'Słoneczna'],
+};
+
+/** Dalsze nazwy dla dużej mapy; osobno, żeby losowanie na dawnych mapach się nie zmieniło. */
+export const MORE_NAMES: Partial<Record<CityKind, string[]>> = {
+  industry: ['Wielki Piec', 'Tokarnia', 'Walcowo', 'Mechanów'], mining: ['Srebrna', 'Sztolnia', 'Kamionka', 'Łupków'], farming: ['Jęczmiennik', 'Owsianka', 'Ogrody', 'Pastewnik', 'Spichlerz'],
+  forest: ['Bukowiec', 'Modrzewie', 'Grzybowo', 'Jagodno'], tech: ['Instytutowo', 'Biblin', 'Studencin'], resort: ['Pogodna', 'Solanka', 'Zacisze', 'Mineralna'],
 };
 
 /** Jak daleko od rynku sięga zabudowa, w ułamku największego promienia miasta; ponad 1 miasto już tylko rośnie w górę. */

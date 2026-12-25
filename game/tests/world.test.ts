@@ -1,11 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import { CITIES, FOOT, KINDS, MALL_UNITS, NEWCOMERS, spread } from '../src/world/catalog';
 import { generate, type MapData } from '../src/world/gen';
-import { DIRS, follow } from '../src/world/route';
+import { REACH } from '../src/sim/config';
+import { DIRS, follow, TILE } from '../src/world/route';
 import { buildingsOn } from '../src/view/scene';
 
 const SEEDS = [1, 2, 3, 77, 4242, 999_999];
-const maps = SEEDS.map((s) => generate(s));
+/** Świat z dziesięcioma miastami, w którym grają starsze zapisy, i obecny z czterdziestoma ośmioma. */
+const small = SEEDS.map((s) => generate(s, 2));
+const large = [12, 4242].map((s) => generate(s));
+const maps = [...small, ...large];
 const reach = (m: MapData, mask: Uint8Array, from: number) => {
   const seen = new Set<number>();
   const stack = [from];
@@ -20,14 +24,36 @@ const reach = (m: MapData, mask: Uint8Array, from: number) => {
 
 describe('generator świata', () => {
   it('ten sam numer daje ten sam świat, inny numer inny', () => {
-    const again = generate(77);
+    const again = generate(77, 2);
     expect(again.places).toEqual(maps[3]!.places);
     expect(again.road).toEqual(maps[3]!.road);
     expect(maps[0]!.places).not.toEqual(maps[1]!.places);
+    expect(generate(4242).places).toEqual(large[1]!.places);
   });
 
-  it('ma dziesięć miast o ośmiu funkcjach, każde ze stacją, siedzibą dla firmy i sklepami', () => {
-    for (const m of maps) {
+  it('duży świat ma 48 miast, najwięcej małych, a przy każdym farmy, centrum logistyczne i sklep w zasięgu', () => {
+    for (const m of large) {
+      const kinds = (k: string[]) => m.cities.filter((c) => k.includes(c.kind)).length;
+      expect(m.cities).toHaveLength(48);
+      expect(new Set(m.cities.map((c) => c.name)).size).toBe(48);
+      expect(kinds(['town'])).toBeGreaterThan(kinds(['capital', 'port', 'metro']) * 2);
+      expect(m.stations).toHaveLength(48);
+      expect(m.places.length).toBeGreaterThan(1100);
+      expect(m.places.filter((p) => p.type === 'farm').length).toBeGreaterThan(190);
+      for (const c of m.cities) {
+        const here = m.places.filter((p) => p.city === c.id && !p.grow);
+        expect(here.filter((p) => p.type === 'farm').length, c.name).toBeGreaterThanOrEqual(2);
+        for (const type of ['hq', 'packer', 'kiosk']) expect(here.some((p) => p.type === type), `${m.seed} ${c.name} ${type}`).toBe(true);
+        const [hub] = here.filter((p) => p.type === 'packer');
+        const near = (type: string) => Math.min(...here.filter((p) => p.type === type).map((p) => (Math.abs(p.gate[0] - hub!.gate[0]) + Math.abs(p.gate[1] - hub!.gate[1])) * TILE));
+        expect(near('farm'), `${m.seed} ${c.name}`).toBeLessThan(REACH[0]!);
+        expect(near('kiosk'), `${m.seed} ${c.name}`).toBeLessThan(REACH[0]!);
+      }
+    }
+  });
+
+  it('starszy świat ma dziesięć miast o ośmiu funkcjach, każde ze stacją, siedzibą dla firmy i sklepami', () => {
+    for (const m of small) {
       expect(m.cities).toHaveLength(10);
       expect(new Set(m.cities.map((c) => c.name)).size).toBe(10);
       expect(new Set(m.cities.map((c) => c.kind)).size).toBe(8);
@@ -47,8 +73,11 @@ describe('generator świata', () => {
       const first = m.places[0]!.gate;
       const roads = reach(m, m.road, first[1] * m.n + first[0]);
       for (const p of [...m.places, ...m.stations]) expect(roads.has(p.gate[1] * m.n + p.gate[0]), `${m.seed} ${p.id}`).toBe(true);
-      for (const a of m.stops) for (const b of m.stops) if (a !== b) expect(follow(m.rail, m.n, a, b), `tor ${m.seed}`).not.toBeNull();
+      const [a] = m.stops;
+      const tracks = reach(m, m.rail, a![1] * m.n + a![0]);
+      for (const b of m.stops) expect(tracks.has(b[1] * m.n + b[0]), `tor ${m.seed}`).toBe(true);
     }
+    for (const m of small) for (const a of m.stops) for (const b of m.stops) if (a !== b) expect(follow(m.rail, m.n, a, b), `tor ${m.seed}`).not.toBeNull();
   });
 
   it('główne ulice istnieją od początku, a boczne nie powstają w oderwaniu od reszty', () => {
@@ -89,7 +118,11 @@ describe('generator świata', () => {
     for (const m of maps) for (const c of m.cities) {
       const [mall, ...more] = m.places.filter((p) => p.type === 'mall' && p.city === c.id);
       expect(more).toHaveLength(0);
-      if (c.kind === 'capital' || c.kind === 'port') expect(mall!.grow).toBe(0);
+      if (c.kind === 'town') {
+        expect(mall).toBeUndefined(); // na miasteczko to za dużo
+        continue;
+      }
+      if (['capital', 'port', 'metro'].includes(c.kind)) expect(mall!.grow).toBe(0);
       else expect(mall!.grow).toBeGreaterThan(spread(c.kind, CITIES[c.kind].population));
       expect(Math.hypot(mall!.gate[0] - c.x, mall!.gate[1] - c.y)).toBeLessThan(4);
       expect(m.places.filter((p) => p.host === mall!.id).map((p) => p.type)).toEqual(MALL_UNITS);

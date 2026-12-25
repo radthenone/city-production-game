@@ -16,7 +16,7 @@ import { Farms } from './view/farm';
 import { Freight } from './view/freight';
 import { loadAssets, Thumbs } from './view/assets';
 import { MapCamera } from './view/camera';
-import { HH, HW, Renderer } from './view/gl';
+import { HH, HW, Renderer, viewOf } from './view/gl';
 import { List, px, py, Scene } from './view/scene';
 import { drawVehicles, pickPlace, pickVehicle } from './view/fleet';
 import type { Look } from './view/scene';
@@ -132,9 +132,11 @@ async function start(): Promise<void> {
     return a ? sim.company(a.owner).color : null;
   };
   /** Etapy budów, które zmieniają obraz bez zmiany właściciela. */
+  let staged: { map: Sim['map'] | null; list: Place[] } = { map: null, list: [] };
   const phases = () => {
     let out = '';
-    for (const p of sim.map.places) {
+    if (staged.map !== sim.map) staged = { map: sim.map, list: sim.map.places.filter((p) => p.grow || isHq(p.type)) };
+    for (const p of staged.list) {
       if (p.grow) out += sim.stage(p.id);
       else if (isHq(p.type)) {
         const b = sim.site(p.id).build;
@@ -148,9 +150,9 @@ async function start(): Promise<void> {
   const rebuild = () => {
     highlight();
     const now = performance.now();
-    const done = scene.refresh(now, sim.state.day, sim.state.cities.map((c) => c.population), `${series}.${sim.changes}.${phases()}.${litKey}`, look, adColor);
-    if (done.ground) renderer.ground.set(scene.ground.data, scene.ground.n);
-    if (done.objects) renderer.shadows.set(scene.shadows.data, scene.shadows.n);
+    const dpr = Math.min(2, devicePixelRatio || 1);
+    scene.refresh(now, sim.state.day, sim.state.cities.map((c) => c.population), `${series}.${sim.changes}.${phases()}.${litKey}`, look, adColor, viewOf({ x: cam.x, y: cam.y, zoom: cam.zoom * dpr }, canvas.width, canvas.height));
+    renderer.load(scene.parts);
     if (mapped !== scene.version && now - mappedAt > 4000) {
       mapped = scene.version;
       mappedAt = now;
@@ -161,7 +163,6 @@ async function start(): Promise<void> {
     sim = new Sim(sim.map, state);
     series++;
     scene.settle(state.cities.map((c) => c.population));
-    renderer.ground.set(scene.ground.data, scene.ground.n);
     hud.load(sim);
   };
   const view = (city: number) => {
@@ -182,7 +183,6 @@ async function start(): Promise<void> {
     ambient.brand = (city, r) => sim.street(city, r);
     ambient.abroad = { day: () => sim.state.day, deck: (k) => deck(sim, k) };
     renderer.setMap(map);
-    renderer.ground.set(scene.ground.data, scene.ground.n);
     mappedAt = 0;
     mapped = -1;
     rebuild();
@@ -363,7 +363,7 @@ async function start(): Promise<void> {
     const out = scene.compose(moving, c, w, h, drawn);
     drawn = out.data;
     renderer.objects.set(out.data, out.count);
-    renderer.render(c, time);
+    renderer.render(c, time, scene.parts);
     drawOver(dpr);
     hud.placeMarks(cam);
     if ((uiClock += dt) > 0.2) {

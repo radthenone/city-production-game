@@ -8,7 +8,7 @@ import { abroad, deck, fill, freeBoxes, freight, giveUp, next, ordersOf, place, 
 import { CITIES, isHq, type SiteType } from '../src/world/catalog';
 import { generate } from '../src/world/gen';
 
-const map = generate(12);
+const map = generate(12, 2); // mniejsza mapa wystarcza do zasad i liczy się szybciej
 /** Świat bez konkurentów: sprawdzamy same zasady. */
 const alone = () => newState(map, { ...DEFAULT_FOUNDING, rivals: 0 });
 const office = (s: Sim, city = 1) => s.map.places.find((p) => p.type === 'hq' && p.city === city && s.site(p.id).owner < 0)!.id;
@@ -101,7 +101,7 @@ describe('gospodarka', () => {
     for (const c of old.companies) delete (c.sold as Partial<typeof c.sold>).greens;
     for (const p of map.places) if (p.type === 'packer') delete old.sites[p.id];
     sim = new Sim(map, upgradeSave(old));
-    expect(sim.state.version).toBe(17);
+    expect(sim.state.version).toBe(18);
     expect(sim.site('dairy1').stock).toEqual({ rawmilk: 12 });
     expect(sim.sitesOf(ME).filter((p) => p.type === 'packer')).toHaveLength(1);
     sim.step(4 * month);
@@ -420,7 +420,7 @@ describe('transport', () => {
   it('zapis i odczyt daje ten sam dalszy przebieg, także decyzji konkurentów', () => {
     sim = begin(newState(map));
     sim.step(2 * month);
-    const copy = new Sim(generate(sim.state.world), JSON.parse(JSON.stringify(sim.state)) as State);
+    const copy = new Sim(generate(sim.state.world, sim.state.layout), JSON.parse(JSON.stringify(sim.state)) as State);
     sim.step(2 * month);
     copy.step(2 * month);
     expect(copy.state).toEqual(sim.state);
@@ -686,7 +686,7 @@ describe('projekty towarów i usługi', () => {
     Object.assign(old.sites[lot], { stock: { car: 5 }, cars: { suv: 3, mini: 2 } });
     for (const c of old.companies) Object.assign(c, { designs: { mini: 0, suv: 12 }, soldCars: { suv: 7 } });
     const next = new Sim(map, upgradeSave(old));
-    expect(next.state.version).toBe(17);
+    expect(next.state.version).toBe(18);
     expect(next.design(ME, 'suv')).toMatchObject({ product: 'car', form: 'suv', day: 12, sold: 7 });
     expect(Object.fromEntries(next.kindsAt(lot, 'car'))).toEqual({ suv: 3, mini: 2 });
   });

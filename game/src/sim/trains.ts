@@ -1,7 +1,7 @@
 // Ogólne pociągi: jeżdżą po stałych liniach, a na stacjach doczepiają i odczepiają wagony firm.
 import { TRAIN, WAGON_LENGTH, WAGON_OF, type WagonType } from './config';
 import type { Line, Network, Stop } from './network';
-import type { Path, Pose } from '../world/route';
+import { TILE, type Path, type Pose } from '../world/route';
 import type { Sim, Vehicle } from './sim';
 
 export interface Train {
@@ -69,14 +69,21 @@ export function partsOf(sim: Sim, t: Train): Part[] {
   return out;
 }
 
-/** Miasto, w którym zestaw wagonów ma wysiąść. */
+/** Miasto, do którego jadą wagony. */
 const goal = (sim: Sim, v: Vehicle) => sim.place(v.phase === 'toDropoff' ? v.to : v.from).city;
 /** Miasto, w którym wagony stoją albo czekają na pociąg. */
-export const yard = (sim: Sim, v: Vehicle) => sim.place(v.phase === 'toDropoff' || v.phase === 'loading' ? v.from : v.to).city;
+export const yard = (sim: Sim, v: Vehicle) => (v.halt >= 0 ? v.halt : sim.place(v.phase === 'toDropoff' || v.phase === 'loading' ? v.from : v.to).city);
+
+/** Czy pociąg dowiezie wagony do miasta `to`; jadący tam dużym objazdem przepuszczają. */
+const suits = (sim: Sim, from: Stop, to: number, ahead: Stop[]): boolean => {
+  const q = ahead.find((o) => o.city === to);
+  return !!q && q.s - from.s < sim.net.ride(from.city, to) * 1.3 + 600;
+};
 
 /** Ile sekund do najbliższego pociągu, który zabierze te wagony; do podpowiedzi w panelu. */
 export function nextTrain(sim: Sim, v: Vehicle): number {
-  const [a, b] = [yard(sim, v), goal(sim, v)];
+  const a = yard(sim, v);
+  const b = sim.net.hop(a, goal(sim, v));
   let best = Infinity;
   for (const t of sim.state.trains) {
     let s = 0;
@@ -84,7 +91,7 @@ export function nextTrain(sim: Sim, v: Vehicle): number {
       const { path, stops } = sim.net.lines[t.line]!.ways[(t.way + k) % 2]!;
       const at = k ? 0 : t.s;
       const i = stops.findIndex((q) => q.city === a && q.s >= at - 1);
-      if (i >= 0 && stops.slice(i + 1).some((q) => q.city === b)) {
+      if (i >= 0 && suits(sim, stops[i]!, b, stops.slice(i + 1))) {
         best = Math.min(best, (s + stops[i]!.s - at) / TRAIN.speed + (k ? stops.length : i) * TRAIN.dwell * 0.6);
         break;
       }
@@ -96,15 +103,16 @@ export function nextTrain(sim: Sim, v: Vehicle): number {
 
 function couple(sim: Sim, t: Train, stop: Stop, ahead: Stop[]): void {
   let free = TRAIN.cars - t.sets.reduce((a, id) => a + (sim.vehicle(id)?.count ?? 0), 0);
-  const cities = new Set(ahead.map((q) => q.city));
-  const waiting = sim.state.vehicles.filter((v) => v.kind === 'wagon' && v.train < 0 && (v.phase === 'toDropoff' || v.phase === 'toPickup') && yard(sim, v) === stop.city && cities.has(goal(sim, v)));
+  const waiting = sim.state.vehicles.filter((v) => v.kind === 'wagon' && v.train < 0 && (v.phase === 'toDropoff' || v.phase === 'toPickup') && yard(sim, v) === stop.city && suits(sim, stop, sim.net.hop(stop.city, goal(sim, v)), ahead));
   for (const v of waiting.sort((a, b) => b.wait - a.wait)) {
     if (v.count > free) continue;
     free -= v.count;
     v.train = t.id;
     v.wait = 0;
     t.sets.push(v.id);
-    const far = Math.abs(ahead.find((q) => q.city === goal(sim, v))!.s - stop.s) / 1000;
+    const off = sim.net.hop(stop.city, goal(sim, v));
+    v.halt = off === goal(sim, v) ? -1 : off;
+    const far = Math.abs(ahead.find((q) => q.city === off)!.s - stop.s) / 1000;
     sim.book(v.owner, 'vehicles', -v.cargo * TRAIN.fee * far);
   }
 }
@@ -113,17 +121,25 @@ function uncouple(sim: Sim, t: Train, city: number): void {
   t.sets = t.sets.filter((id) => {
     const v = sim.vehicle(id);
     if (!v) return false;
-    if (goal(sim, v) !== city) return true;
+    if ((v.halt >= 0 ? v.halt : goal(sim, v)) !== city) return true;
     v.train = -1;
+    if (v.halt >= 0) return false; // przesiadka: wagony czekają tu na następny pociąg
     v.phase = v.phase === 'toDropoff' ? 'unloading' : 'loading';
     v.wait = 0;
     return false;
   });
 }
 
+const NEAR = 200;
+const cellOf = (p: Pose, wide: number) => (Math.floor(p.y / NEAR) + 1) * wide + Math.floor(p.x / NEAR) + 1;
+
 export function runTrains(sim: Sim, dt: number): void {
   const { trains } = sim.state;
   const poses: Pose[] = trains.map((t) => pathOf(sim.net, t).at(t.s));
+  // siatka co 200 m, żeby każdy skład sprawdzał tylko sąsiadów, a nie wszystkie pociągi w kraju
+  const wide = Math.ceil((sim.map.n * TILE) / NEAR) + 2;
+  const near: number[][] = [];
+  poses.forEach((p, i) => (near[cellOf(p, wide)] ??= []).push(i));
   for (const t of trains) {
     const { path, stops } = wayOf(sim.net, t);
     if (t.wait > 0) {
@@ -141,7 +157,7 @@ export function runTrains(sim: Sim, dt: number): void {
       continue;
     }
     // zator na rozjeździe: po 9 s czekania pociąg przez 4 s jedzie mimo wszystko
-    if (t.held > 13 || !ahead(sim, t, trains, poses)) t.held = 0;
+    if (t.held > 13 || !ahead(sim, t, trains, poses, near, wide)) t.held = 0;
     else if ((t.held += dt) < 9) continue;
     const stop = stops[t.next] ?? { city: -1, s: path.length };
     t.s = Math.min(t.s + TRAIN.speed * dt, stop.s);
@@ -152,13 +168,14 @@ export function runTrains(sim: Sim, dt: number): void {
 }
 
 /** Czy przed lokomotywą, na tym samym torze, jest inny skład. */
-function ahead(sim: Sim, t: Train, trains: Train[], poses: Pose[]): boolean {
+function ahead(sim: Sim, t: Train, trains: Train[], poses: Pose[], near: number[][], wide: number): boolean {
   const me = poses[t.id]!;
   const [cos, sin] = [Math.cos(me.heading), Math.sin(me.heading)];
-  for (const o of trains) {
-    if (o === t) continue;
-    const p = poses[o.id]!;
-    if (Math.abs(p.x - me.x) + Math.abs(p.y - me.y) > 190) continue;
+  const mid = cellOf(me, wide);
+  for (let j = -1; j < 2; j++) for (let k = -1; k < 2; k++) for (const i of near[mid + j * wide + k] ?? []) {
+    const p = poses[i]!;
+    const o = trains[i]!;
+    if (o === t || Math.abs(p.x - me.x) + Math.abs(p.y - me.y) > 190) continue;
     const path = pathOf(sim.net, o);
     for (const { back } of partsOf(sim, o)) {
       if (back > o.s + 1) break; // ogon, który wystaje za początek linii

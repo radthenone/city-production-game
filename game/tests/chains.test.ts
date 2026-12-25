@@ -6,7 +6,7 @@ import { troubles } from '../src/sim/trouble';
 import type { SiteType, Works } from '../src/world/catalog';
 import { generate } from '../src/world/gen';
 
-const map = generate(12);
+const map = generate(12, 2); // mniejsza mapa wystarcza do zasad i liczy się szybciej
 const day = DAY_SECONDS;
 let sim: Sim;
 const goodsIn = (v: Vehicle[]) => v.reduce((a, q) => a + q.cargo, 0);
