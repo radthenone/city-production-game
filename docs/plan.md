@@ -17,6 +17,6 @@ Każda część to osobny PR i nowa wersja do zagrania. Po skończeniu przenieś
 1. **Więcej wyrobów** w fabryce narzędzi (jak w markecie budowlanym), w fabryce elektroniki i w zakładzie chemicznym.
 2. **Układ sklepów** bardziej prawdziwy: rząd kas przy wejściu, równe alejki, pełne ściany.
 3. **Branże jak w Capitalism.** Hodowla świń, bydła i owiec, ubojnia, zakłady mięsne, wełna i ubrania, elektronika i inne.
-4. **Handel jak w Capitalism.** Mały sklep wystawia półki. Supermarket może się wyspecjalizować (meble, budowlany, spożywczy, odzież). Do centrum handlowego można wejść i obejrzeć pasaż z lokalami. Licytacje punktów wystawionych przez konkurentów i oferty wykupu, na które mogą się zgodzić.
+4. **Handel jak w Capitalism.** Mały sklep wystawia półki. Supermarket może się wyspecjalizować (meble, budowlany, spożywczy, odzież). Licytacje punktów wystawionych przez konkurentów i oferty wykupu, na które mogą się zgodzić.
 5. **Świat cztery razy większy** (480 na 480 pól), płynny na telefonie, z autostradami, węzłami, wiaduktami, mostami i billboardami przy nich.
 6. **Żywsze i bogatsze miasta.** Statki na jeziorach, plaże, molo, główna ulica, hotele, luksusowe centrum, kina, teatr, parki, place, zabytki, atrakcje. Miasta portowe bardziej przemysłowe. Każde ma się czymś wyróżniać, a nazwy zostają losowe.
