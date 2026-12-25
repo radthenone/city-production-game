@@ -2,6 +2,7 @@ import { beforeEach, describe, expect, it } from 'vitest';
 import { ADS, AD_DAYS, CARS, DAY_SECONDS, EXPORT_DAYS, HQ, IMPORT_MARKUP, PARTNERS, PLANES, REACH, SELL_BACK, SHIPS, SITES, TEST_MONEY, UNIT_TRADES, UPGRADE_DAYS, VEHICLES } from '../src/sim/config';
 import { designDays, type Draft } from '../src/sim/projects';
 import { DEFAULT_FOUNDING, ME, newState, Sim, total, upgradeSave, type State, type Vehicle } from '../src/sim/sim';
+import { troubles } from '../src/sim/trouble';
 import { findPlace, ITEMS } from '../src/sim/room';
 import { abroad, deck, fill, freeBoxes, freight, giveUp, next, ordersOf, place, quote, shipPhase, type Deal } from '../src/sim/trade';
 import { CITIES, isHq, type SiteType } from '../src/world/catalog';
@@ -569,6 +570,74 @@ describe('modele samochodów', () => {
     expect(old).toBeLessThan(0.95);
     expect(sim.redraw('mini')).toBe(true);
     expect(sim.fresh(mini)).toBeGreaterThan(old);
+  });
+});
+
+describe('projekty towarów i usługi', () => {
+  const rich = () => {
+    sim.me.money = 1e8;
+    huge();
+  };
+  const bed: Draft = { product: 'furniture', form: 'bed', name: ' Sen  Królewski ', grade: 'premium', color: '#2f6fc4', parts: ['soft'] };
+
+  it('zaprojektowany mebel schodzi z linii i sprzedaje się drożej niż zwykły', () => {
+    rich();
+    const works = map.places.find((p) => p.type === 'furniture')!.id;
+    const shop = nearest('store', works);
+    sim.buySite(works);
+    sim.buySite(shop);
+    const d = sim.draw(bed)!;
+    expect(d.name).toBe('Sen Królewski');
+    sim.step((designDays('furniture') + 1) * DAY_SECONDS);
+    expect(sim.setModel(works, d.id)).toBe(true);
+    sim.site(works).stock.wood = 80;
+    sim.step(5 * DAY_SECONDS);
+    expect(sim.site(works).kinds.furniture![d.id]).toBeGreaterThan(0);
+    sim.step(5 * DAY_SECONDS); // poza koniec miesiąca, bo wtedy zeruje się bilans
+    const income = (m: string) => {
+      Object.assign(sim.site(shop), { stock: { furniture: 40 }, kinds: { furniture: { [m]: 40 } } });
+      const [a, b] = [sim.me.sold.furniture, sim.me.month.shop];
+      sim.step(5 * DAY_SECONDS);
+      return (sim.me.month.shop - b) / (sim.me.sold.furniture - a);
+    };
+    expect(income(d.id) / income('')).toBeGreaterThan(1.1);
+    expect(d.sold).toBeGreaterThan(0);
+  });
+
+  it('projektu z obcymi częściami albo bez pieniędzy nie da się zamówić', () => {
+    rich();
+    expect(sim.draw({ ...bed, parts: ['nie-ma-takiej'] })).toBeNull();
+    expect(sim.draw({ ...bed, form: 'suv' })).toBeNull();
+    sim.me.money = 10;
+    expect(sim.draw(bed)).toBeNull();
+  });
+
+  it('restauracja zamienia produkty na posiłki i sprzedaje je na miejscu', () => {
+    rich();
+    const id = map.places.find((p) => p.type === 'restaurant')!.id;
+    sim.site(id).open = 0;
+    sim.buySite(id);
+    expect(troubles(sim, id).join()).toContain('Brakuje surowca');
+    for (const p of sim.def(id).accepts) sim.site(id).stock[p] = sim.capacity(id, p);
+    sim.step(10 * DAY_SECONDS);
+    expect(sim.me.sold.meal).toBeGreaterThan(0);
+    expect(sim.goodsOf(id, ME)).not.toContain('meal');
+  });
+
+  it('zapis z dawnymi projektami aut zachowuje modele i auta na placu', () => {
+    const old = JSON.parse(JSON.stringify(sim.state));
+    old.version = 13;
+    const lot = map.places.find((p) => p.type === 'carshop')!.id;
+    for (const st of Object.values(old.sites) as Record<string, unknown>[]) {
+      delete st.kinds;
+      st.cars = {};
+    }
+    Object.assign(old.sites[lot], { stock: { car: 5 }, cars: { suv: 3, mini: 2 } });
+    for (const c of old.companies) Object.assign(c, { designs: { mini: 0, suv: 12 }, soldCars: { suv: 7 } });
+    const next = new Sim(map, upgradeSave(old));
+    expect(next.state.version).toBe(14);
+    expect(next.design(ME, 'suv')).toMatchObject({ product: 'car', form: 'suv', day: 12, sold: 7 });
+    expect(Object.fromEntries(next.kindsAt(lot, 'car'))).toEqual({ suv: 3, mini: 2 });
   });
 });
 

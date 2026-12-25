@@ -15,6 +15,7 @@ import { giveUp, hubOf, place as sign, wayOf, type Deal, type Way } from '../sim
 import { adjust, hubBox, NEW_DEAL, suggest } from './trade';
 import { Inside } from './inside';
 import { blankDraft, editDraft, produceAll } from './projects';
+import { Mall } from './mall';
 import type { Place } from '../world/gen';
 import { $, badge, bar, cap, esc, firm, ICONS, int, km, left, live, logo, many, Pane, pct, short, signed, swatch, tons, zl } from './parts';
 import { pct1, place, ranking, TABS, watchPlots, windowOf, type Choice, type Names, type Tab } from './windows';
@@ -38,6 +39,8 @@ export class Hud {
   speed = 1;
   /** Wnętrze punktu, do którego gracz wszedł. */
   readonly inside = new Inside({ goods: (id) => this.goods(id), lines: (id) => this.lines(id), changed: () => this.refresh(true), name: (id) => this.name(id) });
+  /** Pasaż centrum handlowego, po którym gracz chodzi. */
+  readonly mall = new Mall({ pick: (id) => this.on.select(id ? { kind: 'site', id } : null), closed: () => { if (this.selection?.kind === 'site' && this.sim.place(this.selection.id).host) this.on.select(null); } });
   private kind: VehicleKind = 'truck_small';
   private wagons = 2; // ile wagonów w nowym zestawie
   private deal: Deal = NEW_DEAL;
@@ -89,6 +92,7 @@ export class Hud {
         this.setSpeed(this.speed ? 0 : 1);
       } else if (e.code === 'Escape') {
         if (this.choice) this.open(null);
+        else if (this.mall.id && !this.selection) this.mall.close();
         else this.on.select(null);
       } else if (['Digit1', 'Digit2', 'Digit3'].includes(e.code)) this.setSpeed([1, 2, 4][Number(e.code.slice(5)) - 1]!);
     });
@@ -97,6 +101,7 @@ export class Hud {
   /** Podpina nowy świat. */
   load(sim: Sim): void {
     this.inside.close();
+    this.mall.close();
     this.sim = sim;
     this.selection = this.choice = null;
     this.panel.key = this.window.key = this.goalKey = '';
@@ -160,7 +165,10 @@ export class Hud {
     const quit = this.quit;
     this.setQuit('');
     if (['site', 'city', 'vehicle', 'ad', 'show'].includes(what)) this.inside.close();
+    // z pasażu wychodzi się na mapę, chyba że wybór dotyczy lokalu w tym samym centrum
+    if (['city', 'vehicle', 'ad', 'show', 'cities'].includes(what) || (what === 'site' && sim.place(a).host !== this.mall.id)) this.mall.close();
     switch (what) {
+      case 'mall': void this.mall.open(sim, a, this.name(a)); return this.on.select(null);
       case 'speed': return this.setSpeed(Number(a));
       case 'zoom': return this.on.zoom(Number(a));
       case 'close': case 'cities': return this.on.select(null);
@@ -653,7 +661,7 @@ export class Hud {
       const def = sim.def(id);
       let h = `${this.head(sim.place(id).sprite, def.name, def.text)}<button class="link" data-do="city" data-a="${city.id}">${city.name}, ${CITIES[city.kind].title}</button>`;
       if (!sim.isOpen(id)) return `${h}<p class="hint">Miasto dopiero to buduje. ${live(() => cap(left(sim.site(id).open - sim.state.day)))}, potem będzie można kupić lokale.</p></div>`;
-      return `${h}<h3>Lokale</h3><ul class="list places">${this.units(id).map((p, k) => {
+      return `${h}<button class="go" data-do="mall" data-a="${id}">Wejdź do środka</button><h3>Lokale</h3><ul class="list places">${this.units(id).map((p, k) => {
         const st = sim.site(p.id);
         const d = sim.def(p.id);
         const c = st.owner >= 0 ? sim.company(st.owner) : null;

@@ -32,6 +32,7 @@ COWS = ("milking", "feeder", "rack_milk", "cow", "yard_trough")
 WORKS = ("rack_", "pallet", "lift_sheet")
 FARM = ("yard_", "field_", "harvester", "tractor", "farmer", "floor_grass", "floor_dirt", "floor_cobble")
 SHOP = ("bread", "milk_", "greens", "spuds", "soap", "toys", "tools", "bikes", "tv", "agd", "furniture", "checkout", "desk", "trolleys", "cart_sheet", "guest", "clerk", "seller")
+MALL = ("mall_",)
 HALL = ("wall", "floor", "rack", "plant", "vending", "poster", "lounge")
 
 
@@ -39,12 +40,12 @@ HALL = ("wall", "floor", "rack", "plant", "vending", "poster", "lounge")
 LEISURE = ("books", "games", "notes", "scooters", "mopeds", "fitness", "kayaks", "tents")
 DEPOT = tuple(f"{k}_{p}_" for k in ("rack", "pallet") for p in ("milkbox", "milk", "bread", "spuds", "greens", "soap", "toys", "tools", "tv", "agd", "furniture", "paper", "bikes", "car") + LEISURE if (k, p) != ("rack", "milk"))
 NEW = (("press", ("papermaker", "offset")), ("service", ("stove", "laundry", "meal", "stay")), ("homes", ("furniture~",)), ("leisure", LEISURE), ("depot", DEPOT + ("bread~", "soap~", "toys~", "tools~", "greens~")))
-GROUPS = ("hall", "shop", "cars", "works", "farm", "cows", "leisure", "homes", "depot", "service", "press")
+GROUPS = ("hall", "shop", "cars", "works", "farm", "cows", "leisure", "homes", "depot", "service", "press", "mall")
 
 
 def group(name):
     """Do czego należy obrazek: gra pobiera i trzyma w pamięci tylko grupy potrzebne w danym budynku."""
-    for g, heads in (*NEW, ("cows", COWS), ("works", WORKS), ("farm", FARM), ("cars", ("car_",)), ("shop", SHOP), ("hall", HALL)):
+    for g, heads in (*NEW, ("mall", MALL), ("cows", COWS), ("works", WORKS), ("farm", FARM), ("cars", ("car_",)), ("shop", SHOP), ("hall", HALL)):
         if name.startswith(heads):
             return g
     return "works"
